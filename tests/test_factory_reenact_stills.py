@@ -156,6 +156,7 @@ def test_tag_is_on_by_default_and_a_real_render_writes_the_receipt(clip, still, 
     scenes.attach(clip, "station", still, kind="generated", made_with="test model")
     data = render.scene_data(clip, "9x16", "reenact", parallax=False, front=False, sharpen=False)
     assert data["sceneTag"] is True
+    monkeypatch.setattr(render, "ffmpeg", lambda: "ffmpeg")       # no encoder runs here
     monkeypatch.setattr(render, "capture", lambda *a, **k: None)
     monkeypatch.setattr(render, "run", lambda *a, **k: a[-1].write_bytes(b"encoded"))
     monkeypatch.setattr(render.tools, "run", lambda *a, **k: None)
