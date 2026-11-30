@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
 
-from . import campaign, color, cutout, depth, tools, upscale
+from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, run, sidecar_env
 
 SHAPES = {"9x16": (1080, 1920), "4x5": (1080, 1350), "1x1": (1080, 1080), "16x9": (1920, 1080)}
@@ -152,9 +152,21 @@ def pack_data(pack: str | dict) -> tuple[dict, dict, list[str]]:
             errors.append(f"{key} must be {' or '.join(choices)}")
     if pack.get("captions") == "pop" and "look" not in pack:
         errors.append("captions pop needs a look: desk, editorial or newsroom")
+    for key in ("scenes", "cap_glow"):
+        if key in pack and type(pack[key]) is not bool:
+            errors.append(f"{key} must be true or false")
+    if "cap_accents" in pack:
+        colors = pack["cap_accents"]
+        if not isinstance(colors, list) or not colors or any(
+                not isinstance(c, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colors):
+            errors.append("cap_accents needs one or more six-digit hex colors")
+    for key in ("vignette_strength", "logo_opacity", "cap_center", "cap_center_other", "cap_accent_glow", "cap_white_glow"):
+        bound = 100 if key.endswith("_glow") else 1
+        if key in pack and (type(pack[key]) not in (float, int) or not 0 <= pack[key] <= bound):
+            errors.append(f"{key} must be a number from 0 to {bound}")
     pos, height = pack.get("logo_pos", "top-right"), pack.get("logo_h", 72)
-    if pos not in ("top-left", "top-right", "bottom-right"):
-        errors.append("logo_pos must be top-left, top-right or bottom-right")
+    if pos not in ("top-left", "top-right", "bottom-right", "under-captions"):
+        errors.append("logo_pos must be top-left, top-right, bottom-right or under-captions")
     if type(height) not in (int, float) or not math.isfinite(height) or height <= 0:
         errors.append("logo_h must be a positive number")
     if "logo" in pack:
@@ -162,6 +174,15 @@ def pack_data(pack: str | dict) -> tuple[dict, dict, list[str]]:
         if src:
             assets["logo"] = {"file": pack["logo"], "src": src, "pos": pos, "h": height}
     return pack, assets, errors
+
+
+def project_logo(project: Path, pack: dict, assets: dict) -> dict:
+    logo = project / "logo.png"
+    if pack.get("logo_pos") == "under-captions" and logo.is_file():
+        from myzing.color.media import sha256
+        return {**assets, "logo": {"file": logo.name, "sha256": sha256(logo), "src": logo.resolve().as_uri(), "pos": "under-captions",
+                                   "h": pack.get("logo_h", 72)}}
+    return assets
 
 
 def check_pack(pack: str | dict) -> list[str]:
@@ -264,6 +285,18 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
     return duration, shots, quotes(shots, words.get("words", []))
 
 
+def story_cut(pack, rows) -> bool:
+    """The speaker-and-stills cut: always for a glow pack, otherwise only once a still is attached."""
+    return bool(pack.get("scenes") and (pack.get("cap_glow") or any(r.get("status") == "attached" for r in rows)))
+
+
+def clip_timeline(plan, words, pack, rows, limit=None):
+    if story_cut(pack, rows):
+        duration = round((words["words"][-1]["oe"] if words.get("words") else words.get("duration", 0)) + .45, 3)
+        return duration, scenes.shots(rows, duration), []
+    return timeline(plan, words, pack.get("look"), limit)
+
+
 def picture_crop(files: list[Path]) -> list[int] | None:
     from PIL import Image
     boxes = []
@@ -313,8 +346,12 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     brief = campaign.read(d.parent)
     if theme.get("look"):
         check_brief(d)
-    duration, shots, moments = timeline(plan, words, theme.get("look") if not speaker_only else None,
-                                       brief.get("max_seconds") if brief else None)
+    rows = scenes.inventory(d, plan.get("scenes", [])) if theme.get("scenes") and not speaker_only else []
+    duration, shots, moments = clip_timeline(plan, words, {} if speaker_only else theme, rows, brief.get("max_seconds"))
+    story = story_cut(theme, rows)
+    if story and type(cfg.get("scene_tag", True)) is not bool:
+        raise FactoryError("scene_tag must be true or false")
+    assets = project_logo(d.parent, theme, assets)
     cams = cam["cams"]
     if len(cams) > 1:
         tail = cams[-1]
@@ -346,7 +383,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     except (OSError, ValueError, TypeError):
         pages = set()
     visuals = {}
-    for vid, v in plan.get("visuals", {}).items():
+    for vid, v in ({} if story else plan.get("visuals", {})).items():
         p, moved, credit = Path(v["path"]), None, v.get("credit", "")
         card = False
         if theme.get("look"):
@@ -397,7 +434,9 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             **({"mattesDir": lifted["dir"].resolve().as_uri()} if lifted else {}),
             "visuals": visuals, "hookHtml": re.sub(r"\*([^*]+)\*", r"<b>\1</b>", hook),
             "hookUntil": plan.get("hook_until", 3.0), "duration": duration,
-            **({"audioUntil": shots[-1]["from"]} if theme.get("look") and not speaker_only else {}),
+            **({"audioUntil": shots[-1]["from"]} if theme.get("look") and not speaker_only and not story else {}),
+            **({"scenes": rows, "scenesDir": (d / "scenes").resolve().as_uri(), "sceneTag": cfg.get("scene_tag", True)}
+               if story and not speaker_only else {}),
             **({"disclosure": overlay} if overlay else {}),
             "sourceTag": json.loads(source.read_text(encoding="utf-8")).get("tag", "") if source.is_file() else "",
             "W": W, "H": H, "aspect": shape, "theme": theme, **assets}
@@ -523,4 +562,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     for fd in (d / "vis").glob("*"):                   # visual frames are extracted again on every render
         if fd.is_dir():
             shutil.rmtree(fd, ignore_errors=True)
+    if not speaker_only and ("scenes" in data or (d / "scenes/requests.json").is_file()):
+        from .receipt import record_render
+        record_render(d, out, pack, data)
     return out

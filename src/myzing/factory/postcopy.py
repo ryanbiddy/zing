@@ -11,6 +11,21 @@ from .tools import NO_HOOK, data_path
 FIELDS = ("x", "instagram", "tiktok", "youtube_title", "first_comment")
 PATTERNS = ("name_claim", "how_why", "superlative", "quote", "question")
 
+SCENE_DISCLOSURE = "Scenes are AI-generated reenactments, not real footage."
+
+
+def disclose_scenes(post: dict, receipt: dict) -> dict:
+    generated = any(r.get("provenance") == "generated" for r in receipt.get("items", []))
+    out = dict(post)
+    for field in ("x", "instagram", "tiktok", "first_comment"):
+        if field not in out or (not generated and SCENE_DISCLOSURE not in out[field]):
+            continue
+        lines = [line for line in out[field].splitlines() if line.strip() != SCENE_DISCLOSURE]
+        if generated:
+            lines.append(SCENE_DISCLOSURE)
+        out[field] = "\n".join(lines)
+    return out
+
 
 def brand_line(brand: dict | None) -> str:
     if not brand:

@@ -757,7 +757,7 @@ GIPHY, KLIPY and Tenor are not used: their terms forbid baking clips into video.
 
 ## Style packs
 
-`--pack desk | editorial | newsroom | pop | zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
+`--pack desk | editorial | newsroom | pop | reenact | zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
 (`zing factory packs`). A pack is one JSON file in `myzing/_data/factory/themes/`.
 `desk` is the default for podcast runs. `launch` stays the default for launch films.
 `zing` uses 78px heavy white capitals per 1080px of the frame's short side, a dark outline and a soft shadow.
@@ -816,6 +816,30 @@ words per line. Each new line pops into place in the accent color. The first lin
 white when the second appears, then the next pair starts in the same spot. In 9:16 the
 pack aims to place captions below the lowest chin or the framed picture. In 16:9 they
 sit in the lower third. A custom pack with `"captions": "pop"` also needs a `look`.
+
+### Reenact a spoken story
+
+Start a factory project with `--pack reenact`. The speaker opens the clip. A still can take over the frame as the interview audio continues, then the picture cuts back to the speaker. The newest caption line glows red, green or cyan. Both lines stay in the same spot across the cut. To add a faint mark beneath them, put your logo in the project folder as `logo.png`.
+
+Run the project and answer its plan prompt as usual. For a narrative clip, the planner can add a `scenes` list. Each scene has an `id`, a `prompt`, and inclusive `first_word` and `last_word` indices. The prompt numbers the words starting at zero. Leave the list empty for commentary. Each still must illustrate something the speaker says. Describe people by role, approximate age, clothes and setting. Repeat each recurring character’s description verbatim. Exclude real names, requests for a person’s likeness, and lettering in the image.
+
+The first 2.5 seconds belong to the speaker. Each still gets 2 to 5 seconds, with at least 1.5 seconds of speaker between scenes unless both illustrate the same sentence. Together the stills can cover up to half the speech. The validator checks word bounds, timing and repeated character descriptions. The editor judges what the picture implies.
+
+After the plan is finalized, open `clip01/scenes/requests.json` for the prompts, shared style, requested pixel size, word spans and times. Make or choose the stills yourself, or give those requests to your agent. Zing reads local files. Attach one by its requested id, for example `arrival`:
+
+```bash
+zing factory scenes list talk/clip01 --json
+zing factory scenes attach talk/clip01 arrival station.png --kind generated --made-with "your image model"
+zing factory render talk/clip01 --shape 9x16 --pack reenact
+```
+
+Use a single-frame PNG, JPEG or WebP with at least 720 pixels on its shorter side. Video and animation are unsupported. Every attachment needs a `--made-with` credit. Use `--kind own` for your own picture. For `--kind photo`, also give the original `--source` URL and `--license` text. Zing copies the still to `scenes/<id>.<ext>` and saves its dimensions, byte count, SHA-256 and provenance in `scenes/manifest.json`. Attach again to replace it. A missing or changed attachment leaves the speaker visible, and the receipt names the skipped request.
+
+After attaching images, use the render command above for one shape, or `zing factory run talk --clips 1` to refresh all the project’s shapes. For an existing clip with an older plan, set the project pack to `reenact`, run `zing factory redo talk clip01-plan`, then run the project and answer the new plan prompt.
+
+The picture pushes in 4% over its hold. Landscape delivery centers a portrait image over a blurred copy so the subject fits. Each rendered scene gets a timed receipt entry with its prompt and credit. The render saves a `.receipt.json` beside the video and a `.post.json` when copy is available. The project pack also updates the clip’s usual `receipt.json` and `post.json`. Generated scenes add the line “Scenes are AI-generated reenactments, not real footage.” to the social copy and first comment. The small on-screen label reads “AI REENACTMENT.” To hide the label, pass `--no-scene-tag` at project creation or set `"scene_tag": false` in `factory.json`. The receipt records `"scene_tag": "off"` and the copy keeps its disclosure.
+
+Custom packs can enable scene requests with `"scenes": true`. To use the reenact caption treatment, start with its pack JSON. The caption center is 52% of frame height in portrait and 76% in square and landscape. Adjust `cap_center`, `cap_center_other`, `cap_accents`, `cap_accent_glow`, `cap_white_glow`, `vignette_strength` or `logo_opacity` there.
 
 ### Footage color
 
@@ -909,9 +933,10 @@ Font files can be `.ttf`, `.otf`, `.woff` or `.woff2`. Use the family in
 The bundled families are Inter, Anton, IBM Plex Sans, Instrument Serif and Lilita One.
 Font weight defaults to 400 and style to `normal`.
 
-Logos can be `.svg` or `.png`. Choose `top-left`, `top-right` or `bottom-right`.
+Logos can be `.svg` or `.png`. Choose `top-left`, `top-right`, `bottom-right` or `under-captions`.
 The default is `top-right` at 72 pixels high in a 1080-wide frame. The logo scales
-with the frame and keeps one spot for the whole clip. It steps below the source tag
+with the frame. The under-caption position stays visible at the pack’s `logo_opacity` (default 0.35).
+A corner logo steps below the source tag
 and above a headline panel, and hides for a moment when the hook, a caption or a quote
 is drawn where it sits. Launch end cards show the logo once, centered above the brand name.
 
