@@ -25,6 +25,12 @@ Rules:
 - The hook comes from the scout; you may tighten it (max 7 words, *asterisks* on 1–3 key words).
 - The words come from a speech model and can mishear. When you are sure a name, place, company or term was misheard (e.g. "Middle least policy" for "Middle East policy", a known person's name misspelled), list it in "fixes" and use the corrected form everywhere on screen. Only sound-alike corrections: never a number, never a change of meaning, never a guess. [] when there are none.
 
+[SCENES]
+For a narrative clip, let the speaker open and carry the story. Use one solo shot from 0 and an optional "scenes" list. Leave scenes empty for commentary or explanation. Each scene is a still of exactly what this sentence describes. No invented events, text in the image, real names, lookalikes or requests for a real person's likeness. The sensitive-subject rules still apply.
+Use the [zero-based word numbers] below. Each scene needs an id, inclusive first_word and last_word, and a prompt. Hold each image for 2 to 5 seconds, starting at or after 2.5 seconds. Keep total scene time to half the speech or less. Leave at least 1.5 seconds of speaker between scenes unless both illustrate one continuous sentence.
+Describe people by role, rough age, clothing and place. Give each recurring figure one description in the top-level "characters" object. List the role keys in each scene's "characters" array and paste each description into its prompt word for word. Request stills without lettering. An absent picture leaves the speaker on screen.
+With scenes, the layout-change rule above does not apply: the one solo shot holds for the whole clip and visual_requests stays empty. Add these two keys to the JSON object below: "characters": {"<role>": "<description>"} and "scenes": [{"id": str, "first_word": int, "last_word": int, "characters"?: ["<role>"], "prompt": str}].
+[/SCENES]
 Return ONLY a JSON object, no prose, no code fence:
 {"hook": str, "hook_until": seconds (2.5–3.5), "sensitive": bool, "sensitive_reason"?: str,
  "fixes": [{"heard": "<exact words as in WORDS>", "meant": "<the corrected words>"}],

@@ -58,6 +58,11 @@ body{font-family:Inter,sans-serif;color:var(--ink);position:relative}
 #disclosure{position:absolute;display:none;z-index:20;text-align:center;pointer-events:none}
 #disclosure span{display:inline-block;padding:16px 24px;border-radius:14px;background:#111;color:#fff;font:700 36px/1.25 Inter,sans-serif;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 
+#sceneStill{position:absolute;inset:0;overflow:hidden;display:none;z-index:7;background:#111}
+#sceneStill img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#sceneBlur{filter:blur(32px) brightness(.65);transform:scale(1.1)}
+#sceneTag{position:absolute;display:none;z-index:12;top:2.5%;left:3%;padding:.24em .52em;
+  color:var(--tag-ink);background:var(--tag-bg);font:700 26px/1.2 ZingCaption,sans-serif;letter-spacing:.06em}
 #logo{position:absolute;display:none;object-fit:contain;pointer-events:none}
 html[data-look] #spk:not(.front){background:var(--navy)}
 html[data-look] #top,html[data-look] #gfx{background:transparent;border:0}
@@ -115,6 +120,9 @@ html[data-aspect="9x16"] #pill,html[data-aspect="9x16"] #cap{left:90px;right:90p
 html[data-aspect="9x16"] #pill span{max-width:97%;overflow-wrap:anywhere}
 html[data-aspect="9x16"] #label{max-width:900px}
 html[data-aspect="9x16"] #label .n,html[data-aspect="9x16"] #label .r{white-space:normal;overflow-wrap:anywhere}
+html[data-scenes] #vig{z-index:8}
+html[data-scenes] #cap,html[data-scenes] #logo{z-index:10}
+html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[data-scenes] #panel{display:none!important}
 </style></head>
 <body>
 <div class="layer" id="top"><img id="topBlur"><div id="topWin"><img id="topImg"></div></div>
@@ -138,10 +146,14 @@ html[data-aspect="9x16"] #label .n,html[data-aspect="9x16"] #label .r{white-spac
 <div id="srctag"></div>
 <div id="disclosure"><span></span></div>
 
+<div id="sceneStill"><img id="sceneBlur"><img id="scenePhoto"></div>
+<div id="sceneTag">AI REENACTMENT</div>
 <img id="logo">
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
+const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
+if (D.scenes) document.documentElement.dataset.scenes = 'true';
 const STILL = TH0.motion === 'still', BAND = TH0.captions === 'band', POP = TH0.captions === 'pop', STYLE = TH0.look;
 if (STYLE) document.documentElement.dataset.look = STYLE;
 if (BAND) document.documentElement.dataset.captions = 'band';
@@ -498,6 +510,7 @@ function fitCaption(box, gi) {
   box.style.fontSize = capSizes.get(gi) + 'px';
 }
 function geometry(layout) {
+  if (layout === 'scene') layout = 'solo';
   if (STYLE) {
     const strip = STYLE === 'newsroom' && ASPECT !== '16x9';
     const full = {x:0,y:0,w:SW,h:SH9}, box = strip ? {x:0, y:600*SH9/1920, w:SW, h:608*SH9/1920} : full;
@@ -624,6 +637,14 @@ function placeLogo(hookOn, hook) {
   const el = $('logo'), gap = 24*SW/1080, left = D.logo.pos === 'top-left', bottom = D.logo.pos === 'bottom-right';
   let h = Math.min(D.logo.h*SW/1080, SH9/4), w = h*el.naturalWidth/el.naturalHeight;
   const fit = Math.min(1, (SW-2*gap)/w); w *= fit; h *= fit;
+  if (D.logo.pos === 'under-captions') {
+    if (POP) preparePop();
+    const edge = POP ? popTop + 2*popSpec().lead : $('cap').getBoundingClientRect().bottom || SH9*.78;
+    place(el, {x:(SW-w)/2, y:Math.min(SH9-h-gap, edge+gap/2), w, h});
+    el.style.opacity = TH0.logo_opacity ?? .35;
+    el.style.zIndex = 10;
+    return;
+  }
   const x = left ? gap : SW-gap-w;
   let y = bottom ? SH9-gap-h : gap;
   const tag = left && !bottom && inked($('srctag')), panel = bottom && PANEL && $('panel').getBoundingClientRect();
@@ -753,7 +774,7 @@ let tight;
 function tightBox() {
   if (tight !== undefined) return tight;
   tight = null;
-  if (ASPECT !== '9x16' || !STYLE || STYLE === 'newsroom') return tight;
+  if (GLOW || ASPECT !== '9x16' || !STYLE || STYLE === 'newsroom') return tight;
   const full = {x:0,y:0,w:SW,h:SH9}, k = SH9/1920;
   const room = POP ? 12*k+popSpec().lead*2 : bandSpec().size*2.1;   // what the captions need under a chin
   let faces = 0, close = 0;
@@ -827,7 +848,8 @@ function preparePop() {
     popPages.push(pair ? [a, b] : [a]); i += pair ? 2 : 1;
   }
   const {wide, scale, lead} = popSpec(), k = SH9/1920;
-  if (wide) popTop = SH9*.93-lead*2;
+  if (GLOW) popTop = SH9*(ASPECT === '9x16' ? TH0.cap_center ?? .52 : TH0.cap_center_other ?? .76)-lead;
+  else if (wide) popTop = SH9*.93-lead*2;
   else if (tightBox()) popTop = tight.y+tight.h+24*k;
   else {   // on the chest: under the lowest chin of the clip, never over a face
     let chin = 0;
@@ -842,11 +864,11 @@ function popState(t) {   // the page on screen at t, the lines of it that have l
   const page = popPages[pi], next = popPages[pi+1], end = page && page[page.length-1].to;
   const until = page ? next && next[0].from-end < 1.5 ? next[0].from : end+.5 : 0;
   const shown = page ? page.filter(l => l.from <= t) : [];
-  return {page, shown, active:shown[shown.length-1], visible:!!page && t < until};
+  return {page, pageIndex:pi, shown, active:shown[shown.length-1], visible:!!page && t < until};
 }
 function drawPop(t, visible=true) {
   const cap = $('cap'), box = cap.firstChild, {scale, size, lead, width, family, weight} = popSpec();
-  const {page, shown, active, visible:up} = popState(t);
+  const {page, pageIndex, shown, active, visible:up} = popState(t);
   cap.style.opacity = visible && up ? 1 : 0;
   if (!page) return;
   cap.style.left = '0'; cap.style.right = 'auto'; cap.style.width = SW+'px'; cap.style.top = popTop+'px'; cap.style.transform = 'none';
@@ -858,7 +880,11 @@ function drawPop(t, visible=true) {
       const y = size*.82+i*lead, cy = y-fs*.35, on = line === active;
       const from = Math.min(CAP.pop_from, Math.max(1, (SW-stroke-16*scale)/Math.max(1, wide*fs/size)));
       const s = on ? mix(from, 1, easeOut(lin(t, line.from, line.from+CAP.pop_ms/1000))) : 1;
-      return `<text x="${SW/2}" y="${y}" text-anchor="middle" transform="translate(${SW/2} ${cy}) scale(${s}) translate(${-SW/2} ${-cy})" fill="${on ? TH0.cap_on || '#FFD23F' : TH0.cap_ink || '#FFFFFF'}" font-family="${esc(family)}" font-size="${fs}" font-weight="${weight}" style="paint-order:stroke fill;stroke:${TH0.cap_stroke || '#000000'};stroke-width:${stroke};stroke-linejoin:round">${esc(line.text)}</text>`;
+      const accents = TH0.cap_accents || ['#FF2D2D','#39FF14','#22E5FF'];
+      const ink = on ? GLOW ? accents[pageIndex % accents.length] : TH0.cap_on || '#FFD23F' : TH0.cap_ink || '#FFFFFF';
+      const radius = (on ? TH0.cap_accent_glow ?? 18 : TH0.cap_white_glow ?? 6)*scale;
+      const glow = GLOW ? `;filter:drop-shadow(0 0 ${radius}px ${ink})` : '';
+      return `<text x="${SW/2}" y="${y}" text-anchor="middle" transform="translate(${SW/2} ${cy}) scale(${s}) translate(${-SW/2} ${-cy})" fill="${esc(ink)}" font-family="${esc(family)}" font-size="${fs}" font-weight="${weight}" style="paint-order:stroke fill;stroke:${TH0.cap_stroke || '#000000'};stroke-width:${stroke};stroke-linejoin:round${esc(glow)}">${esc(line.text)}</text>`;
     }).join('')+'</svg>';
 }
 function headlineText() { return (D.hookHtml || '').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\*/g,''); }
@@ -1020,6 +1046,28 @@ function drawTakeaway(g, end=false) {
   }
   el.innerHTML = svg(ink);
 }
+async function drawScene(t, shot) {
+  const still = $('sceneStill'), tag = $('sceneTag');
+  const entry = D.scenes?.find(r => r.id === shot.scene)?.attachment;
+  still.style.display = entry ? 'block' : 'none';
+  tag.style.display = entry?.kind === 'generated' && D.sceneTag !== false ? 'block' : 'none';
+  if (entry) {
+    const src = entry.src || D.scenesDir+'/'+entry.file, photo = $('scenePhoto'), blur = $('sceneBlur');
+    const fit = ASPECT === '16x9' && entry.height > entry.width;
+    await setImg(photo,src);
+    if (fit) await setImg(blur,src);
+    blur.style.display = fit ? 'block' : 'none';
+    photo.style.objectFit = fit ? 'contain' : 'cover';
+    photo.style.transform = `scale(${1+.04*lin(t,shot.from,shot.to)})`;
+    tag.style.fontSize = (26*Math.min(SW,SH9)/1080)+'px';
+  }
+  const strength = TH0.vignette_strength;
+  if (strength != null) {
+    const vig = $('vig');
+    vig.style.display = strength ? 'block' : 'none';
+    vig.style.background = `radial-gradient(ellipse at center,transparent 34%,rgba(0,0,0,${strength}) 100%)`;
+  }
+}
 async function seekLook(t) {
   const shot = shotAt(t), cam = camAt(t), G = geometry(shot.layout), s = lookScale(), wide = ASPECT === '16x9';
   const news = STYLE === 'newsroom', g = shot.graphic || {}, end = g.kind === 'endcard' && shot.layout === 'graphic';
@@ -1071,7 +1119,7 @@ async function seekLook(t) {
   scrim.style.background = `linear-gradient(to bottom,rgba(0,0,0,.45),transparent ${520*SH9/1920}px,transparent ${980*SH9/1920}px,rgba(0,0,0,.55) ${1560*SH9/1920}px)`;
   scrim.style.zIndex = shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card && !picture ? 3 : '';   // over a full-bleed photo too
   const rule = $('rule'); place(rule,news && !wide ? {x:0,y:1208*SH9/1920,w:SW,h:4*s} : null); rule.style.background = '#FFD23F';
-  drawHeadline(t,card || graphic && !end,end);
+  if (!D.scenes) drawHeadline(t,card || graphic && !end,end);
   (POP ? drawPop : drawBand)(t,!graphic);
   const lab = $('label'), name = shot.label;
   lab.style.display = name?.name && name.role && t-shot.from<3 && !card && !end && t>=headlineUntil() ? 'block' : 'none';
@@ -1084,7 +1132,8 @@ async function seekLook(t) {
   const notice = D.disclosure, disclosure = $('disclosure');
   disclosure.style.display = notice && t>=notice.from && t<notice.to ? 'block' : 'none';
   if (notice) { disclosure.firstChild.textContent = notice.text; disclosure.style.left = '32px'; disclosure.style.width = SW-64+'px'; disclosure.style.top = '80px'; }
-  if (end) $('logo').style.display = 'none'; else placeLogo(t<headlineUntil(),'header');
+  if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
+  if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<headlineUntil(),'header');
   return true;
 }
 
@@ -1294,7 +1343,8 @@ window.seek = async function(t) {
     disclosure.style.top = y + 'px';
   }
 
-  if (layout === 'graphic' && shot.graphic?.kind === 'endcard') $('logo').style.display = 'none';
+  if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
+  if (layout === 'graphic' && shot.graphic?.kind === 'endcard' && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none';
   else placeLogo(hookOn, G.hook);
   return true;
 };

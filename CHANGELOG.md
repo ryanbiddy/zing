@@ -4,7 +4,7 @@
 
 ## 1.0.0rc1
 
-Release candidate for Zing v1. These notes cover merged PRs #401 through #604
+Release candidate for Zing v1. These notes cover merged PRs #401 through #605
 on main, newest first.
 
 ### Changes since #452
@@ -22,6 +22,7 @@ on main, newest first.
 - Keep a finished story render and its build status when Windows is slow to release files.
 - Frame tight close-ups in 9:16 desk and editorial clips so captions sit below the speaker.
 - Use larger type on list cards when the items fit.
+- Add the `reenact` factory pack. Attach stills to spoken lines, keep the interview audio, and credit each image on the clip receipt. Generated scenes carry a disclosure in the post copy.
 - Add the `pop` pack. Each new caption line pops into place in Lilita One capitals.
 - Keep the first word of a `headline` story inside the frame when it pops in.
 - Add `zing story` to turn a sourced script into a narrated paper-cutout video.

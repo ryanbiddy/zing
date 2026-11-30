@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .render import theme, timeline
+from . import scenes
+from .render import clip_timeline, theme
 
 KINDS = ("picture", "graphic", "quote", "name tag", "title")
 
@@ -40,33 +41,62 @@ def _seconds(items: list[dict]) -> float:
     return round(total, 3)
 
 
-def added(clipdir: Path) -> dict:
+def record_render(d: Path, output: Path, pack: str | dict, data: dict) -> None:
+    """Keep credits with each cut, including when a different shape is re-rendered later."""
+    from .pipeline import _write
+    from .postcopy import disclose_scenes
+    record = added(d, pack=data["theme"], scene_rows=data.get("scenes"), scene_tag=data.get("sceneTag"))
+    _write(output.with_suffix(".receipt.json"), record)
+    post = _read(d / "post.json", None)
+    if post is not None:
+        post = disclose_scenes(post, record)
+        _write(output.with_suffix(".post.json"), post)
+    if pack == _read(d.parent / "factory.json", {}).get("pack", "desk") and output.parent == d:
+        _write(d / "receipt.json", record)
+        if post is not None:
+            _write(d / "post.json", post)
+
+
+def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
     d = Path(clipdir)
     plan = _read(d / "plan.json", {"shots": []})
     words = _read(d / "words.json", {"words": [], "duration": 0})
     cfg = _read(d.parent / "factory.json", {})
-    pack = theme(cfg["pack"]) if cfg.get("pack") else {}
+    if pack is None:
+        pack = theme(cfg["pack"]) if cfg.get("pack") else {}
+    if scene_rows is None:
+        scene_rows = scenes.inventory(d, plan.get("scenes", [])) if pack.get("scenes") else []
+    by_id = {r["id"]: r for r in scene_rows}
     brief = _read(d.parent / "brief.json", {})
-    duration, shots, quotes = timeline(plan, words, pack.get("look"), brief.get("max_seconds"))
+    duration, shots, quotes = clip_timeline(plan, words, pack, scene_rows, brief.get("max_seconds"))
     visdir = d / "visuals"
     requests = _read(visdir / "requests.json", []) or _read(d / "plan-raw.json", {}).get("visual_requests", [])
     requests = {r["id"]: r for r in requests}
     manifest = _read(visdir / "manifest.json", {})
     items = []
 
-    def put(a, b, kind, what, source="said in the clip", license=""):
+    def put(a, b, kind, what, source="said in the clip", license="", **details):
         a, b = round(max(0, a), 3), round(min(duration, b), 3)
         spans = [(a, b)]
         for q in quotes if kind != "quote" else []:    # a quote takes over the screen
             spans = [(x, y) for lo, hi in spans for x, y in ((lo, min(hi, q["from"])), (max(lo, q["to"]), hi)) if y > x]
         for a, b in spans:
             if b > a and what:
-                items.append({"from": a, "to": b, "kind": kind, "what": what, "source": source, "license": license})
+                items.append({"from": a, "to": b, "kind": kind, "what": what, "source": source, "license": license, **details})
 
     for q in quotes:
         put(q["from"], q["to"], "quote", _text([" ".join(w["w"] for w in words["words"][q["a"]:q["b"] + 1])]))
     for s in shots:
         a, b = s["from"], s["to"]
+        if s.get("layout") == "scene":
+            row = by_id[s["scene"]]
+            entry = row["attachment"]
+            source = entry["source"]
+            if entry["kind"] != "photo":
+                credit = "generated image, supplied by the user" if entry["kind"] == "generated" else "user's own image"
+                source = f"{credit} ({entry['made_with']})"
+            put(a, b, "scene", row["prompt"], source, entry["license"], scene_id=row["id"], provenance=entry["kind"],
+                made_with=entry["made_with"], sha256=entry["sha256"])
         if s.get("layout") == "split" and s.get("visual") in plan.get("visuals", {}):
             rid = s["visual"]
             v, r = plan["visuals"][rid], requests.get(rid, {})
@@ -85,5 +115,10 @@ def added(clipdir: Path) -> dict:
             put(a, min(b, a + 3.4), "name tag", _text([label["name"]]))
     items.sort(key=lambda s: (s["from"], s["to"], s["kind"]))
     total = _seconds(items)
+    kinds = (*KINDS, "scene") if scene_rows else KINDS
+    tag = cfg.get("scene_tag", True) if scene_tag is None else scene_tag
     return {"duration": duration, "added": total, "share": round(total / duration, 2) if duration else 0,
-            "by_kind": {k: _seconds([s for s in items if s["kind"] == k]) for k in KINDS}, "items": items}
+            "by_kind": {k: _seconds([s for s in items if s["kind"] == k]) for k in kinds}, "items": items,
+            **({"scene_tag": "on" if tag else "off",
+                "skipped_scenes": [{"id": r["id"], "reason": r["status"]} for r in scene_rows if r["status"] != "attached"]}
+               if scene_rows else {})}

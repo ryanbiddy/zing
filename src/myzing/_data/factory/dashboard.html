@@ -708,7 +708,7 @@ function rightsIssues(c) {
 function receiptBlock(c) {
   const r = c.receipt;
   if (!r) return el("p", { class: "hint", text: "Receipt appears after planning." });
-  const counts = ["picture", "graphic", "quote", "name tag", "title"].map(kind => {
+  const counts = ["picture", "graphic", "quote", "name tag", "title", "scene"].map(kind => {
     const n = new Set(r.items.filter(i => i.kind === kind).map(i => JSON.stringify([i.what, i.source, i.license]))).size;
     return n ? plural(n, kind, kind + "s") : null;
   }).filter(Boolean);

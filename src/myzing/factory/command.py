@@ -69,6 +69,7 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
                           "Launch assembles films from several spans of a demo or interview")
     new.add_argument("--shapes", type=_shapes, default=None, help="any of 9x16,4x5,1x1,16x9 (default 9x16,1x1; launch 16x9,1x1,9x16)")
     new.add_argument("--pack", default=None, help="style pack (see 'zing factory packs'; default desk, launch for launch films)")
+    new.add_argument("--no-scene-tag", action="store_true", help="hide the on-screen AI reenactment label")
     new.add_argument("--4k", dest="uhd", action="store_true", help="render every shape at twice its usual width and height")
     new.add_argument("--brand-name", help="the product's name for the title and end card in launch mode")
     new.add_argument("--brand-url", help="the product's url for the end card in launch mode")
@@ -96,6 +97,7 @@ def _settings(args: argparse.Namespace) -> dict:
                 vocab=[term for group in (args.vocab or []) for term in group.split(",")],
                 mode=args.mode or "context", public=args.public, parallax=args.parallax, cutout=args.cutout,
                 upscale=args.upscale, uhd=args.uhd, offline=args.offline, visuals=args.visuals,
+                **({"scene_tag": False} if args.no_scene_tag else {}),
                 **_color_values(args),
                 **{k: v for k, v in {"shapes": args.shapes, "pack": args.pack, "moments": args.moments,
                                      "focus": args.focus, "show": args.show, "rank": args.rank}.items() if v is not None},
@@ -197,6 +199,19 @@ def run(argv: list[str]) -> int:
                      help="stand the speaker in front of the pictures for this render (default: the project's setting)")
     ren.add_argument("--no-upscale", dest="sharpen", action="store_const", const=False, default=None,
                      help="render small photos at their own size for this render")
+    scenes = commands.add_parser("scenes", help="inspect or attach stills requested for a clip")
+    actions = scenes.add_subparsers(dest="action", required=True)
+    inspect = actions.add_parser("list")
+    attach = actions.add_parser("attach")
+    for action in (inspect, attach):
+        action.add_argument("clipdir", type=Path)
+        action.add_argument("--json", action="store_true", help="print JSON (default)")
+    attach.add_argument("id")
+    attach.add_argument("file", type=Path)
+    attach.add_argument("--made-with", required=True)
+    attach.add_argument("--kind", required=True, choices=("generated", "photo", "own"))
+    attach.add_argument("--source", default="")
+    attach.add_argument("--license", default="")
     exp = commands.add_parser("export", help="export layers and a timeline for Premiere Pro or DaVinci Resolve")
     exp.add_argument("clipdir", type=Path, help="the finished clip folder")
     exp.add_argument("--shape", default="9x16", choices=("9x16", "4x5", "1x1", "16x9"), help="frame shape (default 9x16)")
@@ -293,6 +308,15 @@ def run(argv: list[str]) -> int:
                 result = edit.word(args.project, args.clip, int(args.word[0]), args.word[1])
             else:
                 result = edit.rerender(args.project, args.clip, args.render, args.pack or "desk", **_color_values(args))
+        elif args.command == "scenes":
+            from . import scenes
+            if not (args.clipdir / "plan.json").is_file():
+                raise ValueError("the clip needs a finalized plan")
+            if args.action == "list":
+                result = scenes.inventory(args.clipdir, scenes.planned(args.clipdir))
+            else:
+                result = scenes.attach(args.clipdir, args.id, args.file, kind=args.kind, made_with=args.made_with,
+                                       source=args.source, license=args.license)
         elif args.command == "color":
             result = {"color": pipeline.configure_color(args.project, **_color_values(args))}
         elif args.command == "redo":
@@ -308,8 +332,12 @@ def run(argv: list[str]) -> int:
                     raise ValueError(f"{args.clip.parent} is not a factory project")
                 pipeline._write(path, {**cfg, "uhd": True})
             render.warn_uhd(args.clip.parent, say=lambda m: print(m, file=sys.stderr, flush=True))
-            result = {"rendered": str(render.render(args.clip, args.shape, args.pack, parallax=args.parallax, front=args.front,
-                                                            sharpen=args.sharpen, **_color_values(args)))}
+            output = render.render(args.clip, args.shape, args.pack, parallax=args.parallax, front=args.front,
+                                   sharpen=args.sharpen, **_color_values(args))
+            result = {"rendered": str(output)}
+            if render.theme(args.pack).get("scenes"):
+                report = args.clip / "receipt.json" if cfg.get("pack") == args.pack else Path(output).with_suffix(".receipt.json")
+                result["skipped_scenes"] = pipeline._read(report, {}).get("skipped_scenes", [])
         elif args.command == "review":
             from .review import build
             result = {"review": str(build(args.project))}

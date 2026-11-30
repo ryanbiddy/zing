@@ -13,7 +13,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import campaign, color, context, cut, jev, network, pick, plan, postcopy, render, review, scout, source, transcript_sync, visuals
+from . import campaign, color, context, cut, jev, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
 
@@ -21,7 +21,7 @@ MODES = ("context", "fun", "documentary", "launch")
 SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": "desk", "public": False, "parallax": True,
             "cutout": False, "upscale": True, "uhd": False, "brand": None, "focus": None, "show": None, "vocab": [],
             "news": None, "offline": False, "visuals": None, "rights": "unknown", "channel": None, "source": None,
-            "uoink_ref": None, "no_sync_check": False, "rank": None,
+            "uoink_ref": None, "no_sync_check": False, "rank": None, "scene_tag": True,
             "color_look": "source", "color_strength": .5, "color_exposure": 0.0,
             "color_temperature": 0.0, "color_tint": 0.0}
 BENCH = 8                                           # the scout also lists up to this many runners-up to make by hand
@@ -76,6 +76,8 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     settings.update(color.normalize(settings))
     if not isinstance(settings.get("offline", False), bool):
         raise FactoryError("offline must be true or false")
+    if type(settings.get("scene_tag", True)) is not bool:
+        raise FactoryError("scene_tag must be true or false")
     if settings.get("rank") not in (None, "jev"):
         raise FactoryError("rank must be jev")
     if not isinstance(settings.get("no_sync_check", False), bool):
@@ -536,10 +538,12 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
         except NeedsAnswer:
             waiting.append(f"{task}-copy")
     heard = _read(d / "words-heard.json", w)
+    pack = render.theme(cfg.get("pack", SETTINGS["pack"]))
     _checkpoint(stop)
     try:
         raw = plan.check(judge.ask(f"{task}-plan", plan.prompt(m, heard, cfg["mode"], cfg.get("brand"), cfg.get("vocab"),
-                                                               news=cfg.get("news"))), w["words"][-1]["oe"])
+                                                               news=cfg.get("news"), allow_scenes=pack.get("scenes") is True)),
+                         heard["words"][-1]["oe"], words=heard["words"], theme=pack)
     except NeedsAnswer:
         return waiting + [f"{task}-plan"]
     _write(d / "plan-raw.json", raw)
@@ -576,7 +580,10 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
                 found = pick.chosen(visdir, reqs, manifest, saved["picks"])
     final_path = d / "plan.json"
     inputs = [project / "answers" / f"{task}-{kind}.json" for kind in ("plan", "pick")] + [visdir / "picks.json"]
-    if _stage(final_path) is None or any(p.is_file() and p.stat().st_mtime > final_path.stat().st_mtime for p in inputs):
+    final = _stage(final_path)
+    requested = scenes.requests(raw, heard["words"], pack)
+    if (final is None or requested != final.get("scenes", [])
+            or any(p.is_file() and p.stat().st_mtime > final_path.stat().st_mtime for p in inputs)):
         plan.finalize(d, raw, found, cfg.get("brand"), cfg.get("news"))
         _forget_context(d, judge)
     try:
@@ -587,6 +594,8 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     post = _read(d / "post.json")
     if post is not None:
         updated = {**postcopy.require_tags(post, brief), "rights": src.get("rights", "unknown")}
+        if pack.get("scenes") or any(postcopy.SCENE_DISCLOSURE in post.get(k, "") for k in postcopy.FIELDS):
+            updated = postcopy.disclose_scenes(updated, _read(d / "receipt.json", {}))
         if updated != post:
             _write(d / "post.json", updated)
     elif brief:
@@ -594,7 +603,10 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     _arms(d, m, cfg, updated if post is not None else {})
     render.check_brief(d)
     theme, assets, _ = render.pack_data(cfg["pack"])
-    brand = {"theme": theme, **assets}
+    brand = {"theme": theme, **render.project_logo(project, theme, assets)}
+    scene_rows = scenes.inventory(d, scenes.planned(d)) if theme.get("scenes") else []
+    if not render.story_cut(theme, scene_rows):       # the render data carries rows only for the speaker-and-stills cut
+        scene_rows = []
     for shape in cfg["shapes"]:
         _checkpoint(stop)
         tag = render.suffix(shape, cfg["pack"])
@@ -604,6 +616,8 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
         if (not out.is_file() or out.stat().st_mtime < final_path.stat().st_mtime
                 or (data_file.is_file() and data_file.stat().st_mtime_ns > out.stat().st_mtime_ns)
                 or saved.get("scale", 1) != render.scale(cfg)
+                or saved.get("scenes", []) != scene_rows
+                or ("sceneTag" in saved and saved["sceneTag"] != cfg.get("scene_tag", True))
                 or not _color_current(saved, cfg)
                 or saved.get("disclosure") != campaign.disclosure(brief)
                 or any(saved.get(k) != brand.get(k) for k in ("theme", "fonts", "logo"))):
@@ -727,7 +741,15 @@ def _check_answer(project: Path, task: str, value: dict) -> None:
         scout.check(value, segments[-1]["e"] if segments else None, brief=campaign.read(project),
                     mode=cfg.get("mode", "context"))
     elif kind == "plan":
-        plan.check(value)
+        if value.get("scenes"):
+            if not re.fullmatch(r"clip[0-9]+-plan", task):
+                raise ValueError(f"bad plan task {task!r}")
+            d = project / task.rsplit("-", 1)[0]
+            cfg = _read(project / "factory.json", {})
+            heard = _read(d / "words-heard.json") or _read(d / "words.json", {})
+            plan.check(value, words=heard.get("words"), theme=render.theme(cfg.get("pack", "desk")))
+        else:
+            plan.check(value)
     elif kind == "copy":
         missing = [k for k in postcopy.FIELDS if not isinstance(value.get(k), str)]
         if missing:
@@ -772,6 +794,7 @@ def redo(project: Path, task: str) -> None:
         Judge(project).forget(f"{clip}-pick")
         shutil.rmtree(d / "visuals", ignore_errors=True)
         shutil.rmtree(d / "mattes", ignore_errors=True)
+        (d / "scenes" / "requests.json").unlink(missing_ok=True)
         (d / "plan.json").unlink(missing_ok=True)
         (d / "receipt.json").unlink(missing_ok=True)
         _forget_context(d)

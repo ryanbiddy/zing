@@ -95,6 +95,10 @@ def text(project: Path, clip: str, field: str, text: str, *, context=None, reren
     if raw is None:
         post = _read(d / "post.json", {})
         post[field] = value
+        from .postcopy import disclose_scenes
+        receipt = _read(d / "receipt.json", {})
+        if "scene_tag" in receipt:
+            post = disclose_scenes(post, receipt)
         _write(d / "post.json", post)
         if (d / "plan.json").is_file() and (d / "words.json").is_file():
             render.check_brief(d, stop=False)            # required tags and banned terms in the new copy

@@ -7,6 +7,7 @@ import math
 import re
 from pathlib import Path
 
+from . import scenes
 from .tools import NO_HOOK, data_path
 
 LAYOUTS = ("solo", "split", "graphic")
@@ -16,10 +17,11 @@ SMALL = ("zero one two three four five six seven eight nine ten eleven twelve th
 TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 
 
-def words_block(words: list[dict]) -> str:
+def words_block(words: list[dict], *, indexed: bool = False) -> str:
     out, line = [], []
-    for w in words:
-        line.append(f"{w['os']:.2f}:{w['w']}")
+    for i, w in enumerate(words):
+        prefix = f"[{i}]" if indexed else ""
+        line.append(f"{prefix}{w['os']:.2f}:{w['w']}")
         if len(line) == 10 or re.search(r"[.?!]$", w["w"]):
             out.append(" ".join(line))
             line = []
@@ -29,15 +31,16 @@ def words_block(words: list[dict]) -> str:
 
 
 def prompt(moment: dict, words: dict, mode: str = "context", brand: dict | None = None,
-           vocab: list[str] | None = None, news: dict | None = None) -> str:
+           vocab: list[str] | None = None, news: dict | None = None, *, allow_scenes: bool = False) -> str:
     from .postcopy import brand_line, news_line
     text = data_path("prompts", "plan.md").read_text(encoding="utf-8")
+    text = re.sub(r"\[SCENES\]\n(.*?)\[/SCENES\]\n", r"\1" if allow_scenes else "", text, flags=re.S)
     spellings = ("SPELLINGS: " + ", ".join(vocab) + "\n"
                  "Names and terms in SPELLINGS are spelled exactly so; a near-miss in WORDS is a fix.\n") if vocab else ""
     for k, v in {"{TOPIC}": moment.get("topic", ""), "{HOOK}": moment["hook"] or NO_HOOK,
                  "{DURATION}": f"{words['duration']:.1f}",
                  "{BRAND}": brand_line(brand), "{SPELLINGS}": spellings, "{NEWS}": news_line(news, links=True),
-                 "{WORDS}": words_block(words["words"]),
+                 "{WORDS}": words_block(words["words"], indexed=allow_scenes),
                  "{STYLE}": data_path("prompts", f"style-{mode}.md").read_text(encoding="utf-8").strip()}.items():
         text = text.replace(k, v)
     return text
@@ -56,9 +59,10 @@ def visual_id(value, used: set[str]) -> str:
     return safe
 
 
-def check(plan: dict, last_word: float | None = None) -> dict:
+def check(plan: dict, last_word: float | None = None, *, words=None, theme=None) -> dict:
     if not isinstance(plan.get("hook"), str) or not isinstance(plan.get("shots"), list) or not plan["shots"]:
         raise ValueError("plan needs a hook and a non-empty shots list")
+    scenes.requests(plan, words or [], theme or {})
     shots = []
     for s in plan["shots"]:
         if s.get("layout") not in LAYOUTS or not isinstance(s.get("from"), (int, float)):
@@ -229,11 +233,16 @@ def finalize(clipdir: Path, plan: dict, found: dict[str, dict], brand: dict | No
              news: dict | None = None) -> dict:
     """Drop what can't be shown honestly: unspoken graphics and splits without a usable visual become solo."""
     from .receipt import added
-    from .pipeline import _write
+    from .pipeline import _read, _write
+    from .render import theme
     from . import campaign, postcopy
     d = Path(clipdir)
     heard = d / "words-heard.json"                     # the speech model's words, kept once a fix changes them
     data = json.loads((heard if heard.is_file() else d / "words.json").read_text(encoding="utf-8"))
+    scene_requests = []
+    if plan.get("scenes"):
+        cfg = _read(d.parent / "factory.json", {})
+        scene_requests = scenes.requests(plan, data["words"], theme(cfg.get("pack", "desk")))
     words, pairs, log = apply_fixes(data["words"], plan.get("fixes"))
     manual = d / "word-fixes.json"
     fixes = json.loads(manual.read_text(encoding="utf-8")) if manual.is_file() else []
@@ -312,6 +321,10 @@ def finalize(clipdir: Path, plan: dict, found: dict[str, dict], brand: dict | No
     if hook_bad:
         log.append(f"hook number not spoken {hook_bad}: review the hook")
     final["fact_check"] = log or ["every drawn number and quote is in the clip's words"]
+    if scene_requests:
+        final["scenes"] = scene_requests
+    if scene_requests or (d / "scenes" / "requests.json").is_file():
+        _write(scenes.scene_folder(d) / "requests.json", scene_requests)
     _write(d / "plan.json", final)
     (d / "receipt.json").write_text(json.dumps(added(d), indent=1, ensure_ascii=False), encoding="utf-8")
     return final
