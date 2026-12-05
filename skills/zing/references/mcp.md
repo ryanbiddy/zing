@@ -1,6 +1,6 @@
 # MCP surface
 
-The current server has 51 tools. Inspect the connected client's tool schemas for
+The current server has 55 tools. Inspect the connected client's tool schemas for
 arguments and defaults; a client may prefix these names. Do not replace real
 tool calls with invented CLI commands. `zing serve-mcp --print-config` prints
 absolute interpreter paths for setup; launch the server on the media's machine.
@@ -44,6 +44,10 @@ client's SDK to supply them. There is no HTTP MCP endpoint.
 | `story_check` | Read `directory/story.json`; return `valid`, `look`, `problems`, `warnings` and `notes`. Each message has `path` and `message`. No media work runs. |
 | `story_build` | Check, narrate, prepare cast portraits and any cut heads, prepare images, render and write a receipt in the background. Accepts provider, voice, speed, lines_dir, out, synthetic_voice, no_sfx and an optional look override, which does not rewrite the file. ElevenLabs sends narration text to its service using the user's configured key; Kokoro and supplied lines stay local. |
 | `story_status` | Read draft, running, done, failed or interrupted state for a story directory. Done includes video and receipt paths. Failed returns `ok: false` with an error. |
+| `lesson_new` | Create an empty plan and lesson from the topic. |
+| `lesson_check` | Check just the plan with `plan_only=true`, or check the script and timing too. |
+| `lesson_build` | Start narration, frame checks and video rendering. |
+| `lesson_status` | Poll for a video, receipt or build failure. |
 | `match_start` | Background reference-plus-clips workflow; brief/answers, seed, resume, and explicit URL consent. Local models only; returns a project path for polling. |
 | `match_status` | Actual progress, ready count, comparison, failures and logs. `cancel=true` stops this server's owned match worker and descendants. |
 | `build_profile` | Aggregate studied sources with coverage and unjudged-source warnings. |

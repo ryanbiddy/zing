@@ -2180,6 +2180,83 @@ def h_cover_render(directory: str, style: str = "all", size: str = "all", scale:
         return _err(str(exc))
 
 
+def h_lesson_new(directory: str, topic: str) -> dict[str, Any]:
+    """Create plan.json and lesson.json in an empty folder. Fill the plan before drawing."""
+    from myzing.lesson.command import new
+    from myzing.lesson import LessonError
+    try:
+        return _ok(**new(Path(directory), topic=topic), hint="Write the plan and call lesson_check with plan_only=true.")
+    except (LessonError, OSError, ValueError) as exc:
+        return _err(str(exc))
+
+
+def h_lesson_check(directory: str, plan_only: bool = False) -> dict[str, Any]:
+    """Check the plan, spoken words, drawing cues and any recorded timing. Returns problems and warnings."""
+    from myzing.lesson.contract import check
+    return _ok(**check(Path(directory).expanduser(), plan_only=plan_only))
+
+
+_LESSON_AUDIO = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus")
+_LESSON_INPUTS = {
+    "look": ("a theme .json file", (".json",)),
+    "lines_dir": ("a folder of line WAVs", None),
+    "take": ("an audio or video recording", _LESSON_AUDIO + (".mp4", ".mov", ".m4v", ".webm", ".mkv")),
+    "music": ("an audio file", _LESSON_AUDIO),
+}
+
+
+def _lesson_path(root: Path, name: str, value: str) -> Path:
+    """MCP callers write only inside the lesson folder and read only existing inputs of the right kind."""
+    path = Path(value).expanduser()
+    path = (path if path.is_absolute() else root / path).resolve()
+    if name == "out":
+        if path.suffix.lower() != ".mp4":
+            raise ValueError("out must be a .mp4 path")
+        if not path.is_relative_to(root):
+            raise ValueError(f"out must stay inside the lesson folder {root}; use the zing lesson CLI to write elsewhere")
+        return path
+    kind, suffixes = _LESSON_INPUTS[name]
+    valid = path.is_dir() if suffixes is None else path.is_file() and path.suffix.lower() in suffixes
+    if not valid:
+        raise ValueError(f"{name} must be {kind}: {path}")
+    return path
+
+
+def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "lines", "qwen"] | None = None,
+                   voice: str | None = None, speed: float = 1.0, lines_dir: str | None = None,
+                   take: str | None = None, human: bool = False, look: str | None = None,
+                   music: str | None = None, music_credit: str | None = None, sheet: bool = False,
+                   out: str | None = None) -> dict[str, Any]:
+    """Build in the background. Measures each spoken line before rendering. ElevenLabs sends text to its service.
+
+    Relative paths start at the lesson folder. out is a .mp4 inside that folder. look is a theme .json,
+    lines_dir a folder of line WAVs, take and music existing audio files.
+    """
+    from myzing.lesson import jobs
+    from myzing.factory.tools import FactoryError
+    try:
+        root = Path(directory).expanduser().resolve()
+        paths = {k: _lesson_path(root, k, v) for k, v in
+                 (("lines_dir", lines_dir), ("take", take), ("look", look), ("music", music), ("out", out)) if v}
+        return _ok(**jobs.build(root, background=True, provider=provider, voice=voice,
+                                speed=speed, human=human, sheet=sheet, music_credit=music_credit, **paths),
+                   hint="Poll lesson_status(directory) for the video and receipt.")
+    except (FactoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
+
+
+def h_lesson_status(directory: str) -> dict[str, Any]:
+    """Read the lesson's draft, running, done, interrupted or failed status and output paths."""
+    from myzing.lesson import LessonError, jobs
+    try:
+        result = jobs.status(Path(directory))
+        if result.get("state") == "failed":
+            return {**result, **_err(result.get("error") or "Lesson build failed")}
+        return _ok(**result)
+    except (LessonError, OSError, ValueError, KeyError) as exc:
+        return _err(str(exc))
+
+
 def h_story_new(directory: str, topic: str, look: Literal["cutout", "headline", "scrapbook", "comic"] = "cutout") -> dict[str, Any]:
     """Create a starter story for the calling agent to report and write."""
     from myzing.story import StoryError, command
@@ -2320,6 +2397,14 @@ def _tool_annotations():
                                        idempotent_hint=True, open_world_hint=False),
         "cover_render": ToolAnnotations(read_only_hint=False, destructive_hint=True,
                                         idempotent_hint=True, open_world_hint=False),
+        "lesson_new": ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                      idempotent_hint=False, open_world_hint=False),
+        "lesson_check": ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                        idempotent_hint=True, open_world_hint=False),
+        "lesson_build": ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                                        idempotent_hint=False, open_world_hint=True),
+        "lesson_status": ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                         idempotent_hint=True, open_world_hint=False),
         "story_new": ToolAnnotations(read_only_hint=False, destructive_hint=False,
                                       idempotent_hint=False, open_world_hint=False),
         "story_check": ToolAnnotations(read_only_hint=True, destructive_hint=False,
@@ -2722,6 +2807,11 @@ def build_server():
     tool(name="cover_new", description=h_cover_new.__doc__)(h_cover_new)
     tool(name="cover_check", description=h_cover_check.__doc__)(h_cover_check)
     tool(name="cover_render", description=h_cover_render.__doc__)(h_cover_render)
+
+    tool(name="lesson_new", description=h_lesson_new.__doc__)(h_lesson_new)
+    tool(name="lesson_check", description=h_lesson_check.__doc__)(h_lesson_check)
+    tool(name="lesson_build", description=h_lesson_build.__doc__)(h_lesson_build)
+    tool(name="lesson_status", description=h_lesson_status.__doc__)(h_lesson_status)
 
     tool(
         name="story_new",

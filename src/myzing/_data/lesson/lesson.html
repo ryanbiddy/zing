@@ -1,0 +1,318 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Zing lesson</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-lesson'; style-src 'unsafe-inline'; font-src data:; img-src data:">
+<style>
+html,body{margin:0;background:#111}
+svg{display:block;width:1080px;height:1920px}
+#world *, #ui *{transform-box:fill-box;transform-origin:center}
+text{font-family:LessonBody,"Segoe UI",sans-serif;font-weight:700;fill:var(--ink)}
+.disp{font-family:LessonDisplay,"Segoe UI",sans-serif;font-weight:800;font-stretch:88%;letter-spacing:-1.2px}
+.tagc{font-family:LessonDisplay,"Segoe UI",sans-serif;font-weight:700;font-stretch:75%;letter-spacing:2.5px}
+</style>
+<svg id="stage" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+  <rect id="paper" width="1080" height="1920" fill="#F4EDE0"/>
+  <g id="world" style="transform-box:view-box;transform-origin:0 0"></g>
+  <rect id="tint" width="1080" height="1920" fill="#E4472B" opacity="0" style="mix-blend-mode:multiply"/>
+  <g id="ui" style="transform-box:view-box;transform-origin:0 0"></g>
+  <g id="capband" style="transform-box:view-box;transform-origin:0 0"></g>
+  <g id="endcard" opacity="0"></g>
+  <rect id="progress" x="0" y="0" width="0" height="12" fill="#17171C"/>
+</svg>
+<script nonce="lesson">
+"use strict";
+// One deterministic page: build(lesson, timings) once, then seek(t) draws the frame for second t.
+// Every element has property tracks (opacity, position, scale, rotation, draw, colours, numeric attributes, text).
+// A frame is each track evaluated at t, so frames can be rendered in any order.
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const mix = (a, b, p) => a + (b - a) * p;
+const EASE = {
+  linear: p => p,
+  out: p => 1 - Math.pow(1 - p, 3),
+  inout: p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2,
+  back: p => { const c = 1.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); },
+};
+const hex = c => { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const mixHex = (a, b, p) => { const x = hex(a), y = hex(b); return "#" + x.map((v, i) => Math.round(mix(v, y[i], p)).toString(16).padStart(2, "0")).join(""); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let GROUND, theme;
+// real drawn width of a string, so plates always fit their words
+const tw = (s, size, disp) => { const e = document.createElementNS(NS, "text"); e.setAttribute("font-size", size); if (disp) e.setAttribute("class", "disp"); e.textContent = s; $("ui").appendChild(e); const w = e.getComputedTextLength(); e.remove(); return w; };
+let L = null, T = null, tracks = {}, base = {}, caps = [], DUR = 0;
+const TERM_SLOTS = [];
+let TERM_PARK = [], SCENES = [];
+const STAGE = { x: 60, y: 310, w: 960, h: 1230 };   // where a scene's picture goes: under the term row, above the captions
+// park the learned terms left to right at one readable size; wrap to a second row when they do not fit one
+function parkTerms(terms) {
+  const ws = terms.map(t => tw(t, 118, true) + 90), gap = 14, left = 60, room = 960;
+  for (const k of [.36, .33, .3]) {
+    if (ws.reduce((a, w) => a + w * k, 0) + gap * (ws.length - 1) <= room) {
+      let x = left; return ws.map(w => { const c = { k, x: x + w * k / 2, y: 262 }; x += w * k + gap; return c; });
+    }
+  }
+  const k = .33, out = []; let x = left, row = 0;
+  for (const w of ws) { if (x + w * k > left + room) { row++; x = left; } out.push({ k, x: x + w * k / 2, y: 250 + row * 62 }); x += w * k + gap; }
+  return out;
+}
+// scale and centre each scene so its whole drawing fills the stage, whatever coordinates it was written in
+function fitScenes() {
+  SCENES = [];
+  for (const g of [...$("world").children]) {
+    if (!g.id || !/^sc/.test(g.id)) continue;
+    SCENES.push(g.id);
+    const inner = document.createElementNS(NS, "g"); inner.id = g.id + "__fit";
+    while (g.firstChild) inner.appendChild(g.firstChild);
+    g.appendChild(inner);
+    inner.style.transformBox = "view-box"; inner.style.transformOrigin = "0 0";
+    if (g.dataset.fit === "off") continue;
+    const b = inner.getBBox(); if (!b.width || !b.height) continue;
+    const k = Math.min(STAGE.w / b.width, STAGE.h / b.height, 1.6);
+    const tx = STAGE.x + (STAGE.w - b.width * k) / 2 - b.x * k, ty = STAGE.y + (STAGE.h - b.height * k) / 2 - b.y * k;
+    inner.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(4)})`;
+    g.dataset.fitScale = k.toFixed(3);
+  }
+}
+
+function key(el, prop, t0, dur, to, ease, from) {
+  ((tracks[el] ||= {})[prop] ||= []).push({ t0, dur: dur || 0, to, ease: EASE[ease || "out"], from });
+}
+function valueAt(el, prop, t) {
+  let v = base[el]?.[prop];
+  for (const k of tracks[el]?.[prop] || []) {
+    if (t < k.t0) break;
+    if (k.from !== undefined) v = k.from;
+    const p = k.dur ? clamp((t - k.t0) / k.dur) : 1;
+    if (typeof k.to === "number") v = mix(+v || 0, k.to, k.ease(p));
+    else if (typeof k.to === "string" && k.to[0] === "#" && prop !== "text") v = mixHex(v || k.to, k.to, clamp(k.ease(p)));
+    else v = k.to;
+    if (p < 1) break;
+  }
+  return v;
+}
+// when does a word of the line get said? Estimated from its place in the text (the voice is made line by line).
+function wordTime(line, tm, at) {
+  if (typeof at === "number") return tm.start + at;
+  if (at === "end") return tm.end;
+  if (at === "after") return tm.end + .12;
+  const i = line.text.toLowerCase().indexOf(String(at).toLowerCase());
+  if (i < 0) throw new Error(`anchor "${at}" is not in line "${line.text}"`);
+  if (tm.words) return tm.words[Math.min(tm.words.length - 1, line.text.slice(0, i).split(/\s+/).filter(Boolean).length)].s;   // real word times
+  return tm.start + (tm.end - tm.start) * i / line.text.length;
+}
+const DEFAULTS = { o: 1, x: 0, y: 0, s: 1, r: 0, draw: 1 };
+
+let ACTIVE = null;   // the scene group on screen while ops are compiled
+function mk(parent, html) { const g = document.createElementNS(NS, "g"); g.innerHTML = html; const el = g.firstElementChild;
+  (parent === "world" && ACTIVE && $(ACTIVE + "__fit") || $(parent)).appendChild(el); return el; }
+
+function compileOp(op, t) {
+  const sound = {term:"stamp",tint:"stamp",verdict:"stamp",draw:"whoosh",show:"pop",fade:"pop",label:"pop",text:"pop"}[op.do];
+  if (sound) window.lessonEffects.push({kind:sound, at:t});
+  const el = op.el, d = op.dur, e = op.ease;
+  if ((op.do === "fade" || op.do === "show") && SCENES.includes(el)) ACTIVE = el;
+  switch (op.do) {
+    case "show": key(el, "o", t, d ?? .22, 1, "out"); key(el, "s", t, d ?? .34, 1, "back", op.from ?? .82); break;
+    case "fade": key(el, "o", t, d ?? .35, op.to ?? 1, "out"); break;
+    case "hide": key(el, "o", t, d ?? .22, 0, "out"); break;
+    case "dim": key(el, "o", t, d ?? .3, op.to ?? .2, "out"); break;
+    case "pulse": key(el, "s", t, .16, op.to ?? 1.16, "out"); key(el, "s", t + .16, .3, 1, "inout"); break;
+    case "shake": for (let i = 0; i < 5; i++) key(el, "x", t + i * .07, .07, (base[el]?.x || 0) + (i === 4 ? 0 : (i % 2 ? -1 : 1) * 14), "inout"); break;
+    case "draw": key(el, "o", t, 0, 1); key(el, "draw", t, d ?? .5, 1, e || "inout", 0); break;
+    case "undraw": key(el, "draw", t, d ?? .3, 0, "inout"); break;
+    case "text": key(el, "text", t, 0, op.text); if (op.pulse !== false) { key(el, "s", t, .12, 1.14, "out"); key(el, "s", t + .12, .25, 1, "inout"); } break;
+    case "tint": key("tint", "o", t, .25, op.to ?? .3, "out"); if (op.hold !== 0) key("tint", "o", t + (op.hold ?? 1.6), .4, 0, "inout"); break;
+    case "camera": for (const p of ["cx", "cy", "z"]) if (op[p] !== undefined) key("@camera", p, t, d ?? .8, op[p], e || "inout"); break;
+    case "set": for (const [p, v] of Object.entries(op.to)) key(el, p, t, d ?? .5, v, e || "inout", op.from?.[p]); break;
+    case "label": {   // a yellow label with a pointer, drawn by the stage so every lesson gets the same one
+      const id = "lab" + Object.keys(base).length, w = tw(op.text, 52, true) + 56, x = op.x - w / 2;
+      const [tx, ty] = op.to || [op.x, op.y + 110];
+      mk("world", `<g id="${id}"><path d="M${op.x} ${op.y + 34} L${tx} ${ty}" stroke="${theme.colors.ink}" stroke-width="7" stroke-linecap="round" fill="none"/>
+        <circle cx="${tx}" cy="${ty}" r="11" fill="${theme.colors.ink}"/>
+        <rect x="${x}" y="${op.y - 42}" width="${w}" height="84" rx="14" fill="${theme.colors.yellow}" stroke="${theme.colors.ink}" stroke-width="6"/>
+        <text x="${op.x}" y="${op.y + 19}" text-anchor="middle" class="disp" font-size="52">${esc(op.text)}</text></g>`);
+      base[id] = { ...DEFAULTS, o: 0 };
+      key(id, "o", t, .2, 1); key(id, "s", t, .34, 1, "back", .7);
+      if (op.hold) key(id, "o", t + op.hold, .25, 0);
+      break;
+    }
+    case "verdict": {   // a tick or a cross badge
+      const id = "ver" + Object.keys(base).length, ok = op.ok, r = op.r || 54;
+      mk("world", `<g id="${id}"><circle cx="${op.x}" cy="${op.y}" r="${r}" fill="${ok ? theme.colors.green : theme.colors.red}" stroke="${theme.colors.ink}" stroke-width="6"/>
+        <path d="${ok ? `M${op.x - r * .42} ${op.y + 2} l${r * .3} ${r * .3} l${r * .55} ${-r * .62}` : `M${op.x - r * .36} ${op.y - r * .36} l${r * .72} ${r * .72} M${op.x + r * .36} ${op.y - r * .36} l${-r * .72} ${r * .72}`}"
+        stroke="#fff" stroke-width="${r * .22}" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>`);
+      base[id] = { ...DEFAULTS, o: 0 };
+      key(id, "o", t, .12, 1); key(id, "s", t, .36, 1, "back", .3);
+      if (op.hold) key(id, "o", t + op.hold, .25, 0);
+      break;
+    }
+    case "term": {   // "that's the X": a plate lands mid-frame, holds, then parks in the row of terms learned so far
+      const i = TERM_SLOTS.length, id = "term" + i, w = tw(op.text, 118, true) + 90;
+      const slot = TERM_PARK[i], k = slot.k, sx = slot.x, sy = slot.y;
+      TERM_SLOTS.push(id);
+      mk("ui", `<g id="${id}"><rect x="${540 - w / 2}" y="${810}" width="${w}" height="170" rx="22" fill="${theme.colors.yellow}" stroke="${theme.colors.ink}" stroke-width="8"/>
+        <rect x="${540 - w / 2 + 10}" y="${820 + 170 - 4}" width="${w}" height="14" rx="7" fill="${theme.colors.ink}" opacity=".18" data-shadow=""/>
+        <text x="540" y="${810 + 124}" text-anchor="middle" class="disp" font-size="118">${esc(op.text)}</text></g>`);
+
+      base[id] = { ...DEFAULTS, o: 0 };
+      const land = Math.min(1, 940 / w);   // a long term lands smaller so it stays inside the frame
+      key(id, "o", t, .12, 1); key(id, "s", t, .38, land, "back", .5 * land);
+      const hold = op.hold ?? 1.05;
+      if (ACTIVE) { key(ACTIVE, "o", t - .05, .2, .1, "out"); key(ACTIVE, "o", t + hold + .5, .25, 1, "out"); }   // the scene comes back only once the term has parked
+      key(id, "s", t + hold, .5, k, "inout"); key(id, "x", t + hold, .5, sx - 540, "inout"); key(id, "y", t + hold, .5, sy - 895, "inout");
+      break;
+    }
+    default: throw new Error("unknown op " + op.do);
+  }
+}
+
+// seconds until an operation's change is fully on screen (the defaults in compileOp); the tight check samples then
+function settle(op) {
+  const d = op.dur;
+  switch (op.do) {
+    case "show": return d ?? .34;
+    case "fade": return d ?? .35;
+    case "hide": return d ?? .22;
+    case "dim": return d ?? .3;
+    case "pulse": return .46;
+    case "shake": return .35;
+    case "draw": return d ?? .5;
+    case "undraw": return d ?? .3;
+    case "text": return op.pulse === false ? 0 : .37;
+    case "tint": return .25;
+    case "camera": return d ?? .8;
+    case "set": return d ?? .5;
+    case "label": return .34;
+    case "verdict": return .36;
+    case "term": return .38;
+    default: return 0;
+  }
+}
+
+// with music: things that pop (appear, swap, land, get named) move to the nearest half beat, at most an eighth of a second
+const HITS = new Set(["show", "fade", "hide", "label", "verdict", "tint", "term", "text"]);
+function onBeat(op, t) {
+  const g = T.grid; if (!g || !HITS.has(op.do) || (typeof op.at === "number" && op.at === 0 && !op.delay)) return t;
+  const q = g.period / 2; return g.offset + Math.round((t - g.offset) / q) * q;
+}
+window.build = async (lesson, timings, baseUrl, look) => {
+  theme = look;
+  window.lessonEffects = [];
+  window.lessonOps = [];
+  document.documentElement.style.setProperty("--ink", look.colors.ink);
+  for (const [role, family] of [["body", "LessonBody"], ["display", "LessonDisplay"]]) {
+    const face = new FontFace(family, "url(" + look.fonts[role] + ")", {weight:"100 900", stretch:"75% 100%"});
+    document.fonts.add(await face.load());
+  }
+  const palette = new Map(Object.entries(look.palette).map(([name, value]) => [value.toLowerCase(), look.colors[name]]));
+  const paint = value => value.replace(/#[0-9a-f]{6}/gi, hex => palette.get(hex.toLowerCase()) || hex);
+  for (const beat of lesson.beats) for (const line of beat.lines) for (const op of line.ops || []) {
+    if (op.do === "set") for (const props of [op.to, op.from]) for (const key of ["attr:fill", "attr:stroke"]) {
+      if (props?.[key]) props[key] = paint(props[key]);
+    }
+  }
+  $("progress").setAttribute("fill", look.colors.blue);
+  $("tint").setAttribute("fill", look.colors.red);
+  L = lesson; T = timings; DUR = timings.duration;
+  $("world").innerHTML = paint(lesson.stage);
+  window.lessonScale = Object.fromEntries(["font-size","stroke-width"].map(key => [
+    key, [...new Set([...$("world").querySelectorAll("[" + key + "]")].map(el => Number.parseFloat(el.getAttribute(key))))]
+  ]));
+  tracks = Object.create(null); TERM_SLOTS.length = 0; ACTIVE = null;
+  await document.fonts.ready;
+  // the topic stays on screen for the whole lesson, in every scene
+  $("ui").innerHTML = "";
+  GROUND = look.grounds[lesson.ground] || look.grounds.paper; $("paper").setAttribute("fill", GROUND);
+  {
+    const words = look.wordmark.trim().split(/\s+/);
+    const last = words.pop(), first = words.join(" "), x = 60 + (first ? tw(first, 40, true) + 6 : 0);
+    mk("ui", `<g id="wm"><text x="60" y="96" class="disp" font-size="40">${esc(first)}</text>
+      <rect x="${x}" y="58" width="${tw(last,40,true)+16}" height="50" rx="9" fill="${look.colors.yellow}"/>
+      <text x="${x+8}" y="96" class="disp" font-size="40">${esc(last)}</text>
+      <text x="1020" y="92" text-anchor="end" class="tagc" font-size="28">${esc(lesson.tag || "EXPLAINED")}</text></g>`);
+  }
+  if (lesson.topic) {
+    const size = Math.min(62, 62 * 900 / tw(lesson.topic, 62, true)), w = tw(lesson.topic, size, true) + 36;
+    mk("ui", `<g id="topic"><rect x="52" y="128" width="${w}" height="86" rx="12" fill="${theme.colors.ink}"/>
+      <text x="70" y="${171 + size * .34}" class="disp" font-size="${size.toFixed(1)}" style="fill:${theme.colors.yellow}">${esc(lesson.topic)}</text></g>`);
+  }
+  const endWords = look.end_card.trim().split(/\s+/), rows = [];
+  for (const word of endWords) {
+    const prev = rows.at(-1);
+    if (prev && tw(prev + " " + word, 144, true) < 920) rows[rows.length-1] += " " + word;
+    else rows.push(word);
+  }
+  $("endcard").innerHTML = `<rect width="1080" height="1920" fill="${look.colors.yellow}"/>
+    ${rows.map((row,i) => `<text x="72" y="${960+(i-(rows.length-1)/2)*168}" class="disp"
+      font-size="${Math.min(144,144*920/tw(row,144,true))}">${esc(row)}</text>`).join("")}
+    <text x="72" y="1700" font-size="40">${timings.human_voice === true ? "" : "Narration is an AI voice."}</text>`;
+  const outroTopic = $("topic").cloneNode(true);
+  outroTopic.removeAttribute("id");
+  $("endcard").appendChild(outroTopic);
+  fitScenes(); ACTIVE = SCENES.find(id => $(id).dataset.o === "1") || null; TERM_PARK = parkTerms(lesson.terms || []);
+  base = { tint: { o: 0 }, "@camera": { cx: 540, cy: 960, z: 1 } };
+  for (const el of $("world").querySelectorAll("[id]")) {
+    if (el.id.endsWith("__fit")) continue;
+    base[el.id] = { ...DEFAULTS, o: el.dataset.o !== undefined ? +el.dataset.o : 1, draw: el.dataset.draw !== undefined ? +el.dataset.draw : 1 };
+    if (el.tagName === "text" || el.dataset.text !== undefined) base[el.id].text = el.textContent;
+    for (const a of ["width", "height", "stroke-width", "fill", "stroke", "x", "y", "r"]) if (el.dataset.tween?.split(" ").includes(a)) base[el.id]["attr:" + a] = isNaN(+el.getAttribute(a)) ? el.getAttribute(a) : +el.getAttribute(a);
+    if (el.dataset.draw !== undefined) { el.setAttribute("pathLength", "1"); el.setAttribute("stroke-dasharray", "1 1"); }
+  }
+  caps = [];
+  lesson.beats.forEach((beat, bi) => beat.lines.forEach((line, li) => {
+    const tm = timings.beats[bi].lines[li];
+    (line.ops || []).forEach((op, index) => {
+      const t = onBeat(op, wordTime(line, tm, op.at ?? 0) + (op.delay || 0));
+      compileOp(op, t);
+      window.lessonOps.push({ beat: bi, line: li, index, at: t, settled: t + settle(op) });
+    });
+    // captions: one or two words at a time, in one fixed band
+    const words = line.text.split(/\s+/), groups = [];
+    for (const w of words) { const g = groups[groups.length - 1]; if (g && g.length < 2 && (g.join(" ") + " " + w).length <= 14 && !/[.,?!]$/.test(g[g.length - 1])) g.push(w); else groups.push([w]); }
+    let ci = 0, wi = 0;
+    for (const g of groups) {
+      const txt = g.join(" ");
+      let a = tm.start + (tm.end - tm.start) * ci / line.text.length;
+      ci += txt.length + 1;
+      let b = Math.min(tm.end + .25, tm.start + (tm.end - tm.start) * ci / line.text.length);
+      if (tm.words) { a = tm.words[wi].s; b = tm.words[wi + g.length - 1].e + .12; }
+      wi += g.length;
+      caps.push({ a, b, text: txt.replace(/[.,]$/, "") });
+    }
+  }));
+  for (const el of Object.values(tracks)) for (const list of Object.values(el)) list.sort((a, b) => a.t0 - b.t0);
+  for (let i = 0; i < caps.length - 1; i++) if (caps[i + 1].a - caps[i].b < .3) caps[i].b = caps[i + 1].a;
+  $("capband").innerHTML = `<text id="cap" x="540" y="1668" text-anchor="middle" font-size="76" font-weight="800" fill="${theme.colors.ink}" stroke="${GROUND}" stroke-width="14" paint-order="stroke" stroke-linejoin="round"></text>`;
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(i => i.decode().catch(() => { })));
+  window.seek(0);
+  return { duration: DUR, elements: Object.keys(base).length, captions: caps.length };
+};
+
+window.seek = t => {
+  for (const id of Object.keys(base)) {
+    if (id === "@camera") continue;
+    const el = $(id); if (!el) continue;
+    const b = base[id], v = p => valueAt(id, p, t);
+    const o = v("o");
+    el.setAttribute("opacity", o);
+    el.style.display = o <= .001 ? "none" : "";
+    if (id === "tint") continue;
+    const x = v("x") || 0, y = v("y") || 0, s = v("s") ?? 1, r = v("r") || 0;
+    el.style.transform = (x || y || s !== 1 || r) ? `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})` : "";
+    if (el.dataset.draw !== undefined) el.setAttribute("stroke-dashoffset", 1 - clamp(v("draw")));
+    if (b.text !== undefined) { const txt = v("text"); if (el.textContent !== txt) el.textContent = txt; }
+    for (const p of Object.keys(b)) if (p.startsWith("attr:")) { const val = v(p); el.setAttribute(p.slice(5), typeof val === "number" ? Math.max(0, val).toFixed(2) : val); }
+  }
+  $("progress").setAttribute("width", (1080 * clamp(t / DUR)).toFixed(1));
+  const eo = T.outro_start ? clamp((t - T.outro_start - .15) / .3) : 0;
+  $("endcard").setAttribute("opacity", eo); $("endcard").style.display = eo ? "" : "none";
+  const cx = valueAt("@camera", "cx", t), cy = valueAt("@camera", "cy", t), z = valueAt("@camera", "z", t);
+  $("world").style.transform = `translate(540px,960px) scale(${z}) translate(${-cx}px,${-cy}px)`;
+  const c = caps.find(c => t >= c.a && t < c.b), cap = $("cap");
+  cap.textContent = c ? c.text : "";
+  if (c) { const p = clamp((t - c.a) / .1); cap.style.transformBox = "fill-box"; cap.style.transformOrigin = "center"; cap.style.transform = `scale(${mix(1.12, 1, EASE.out(p))})`; }
+};
+</script>

@@ -4,7 +4,7 @@ const { chromium } = require(require.resolve("playwright-core", { paths: [proces
 const fs = require("fs"), path = require("path"), { pathToFileURL } = require("url");
 
 (async () => {
-  const [scene, dataPath, outdir] = process.argv.slice(2);
+  const [scene, dataPath, outdir, mode] = process.argv.slice(2);
   const data = JSON.parse(fs.readFileSync(dataPath, "utf8"));
   fs.mkdirSync(outdir, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.ZING_BROWSER_PATH,
@@ -19,6 +19,11 @@ const fs = require("fs"), path = require("path"), { pathToFileURL } = require("u
     await page.goto(pathToFileURL(path.resolve(scene)).href);
     await page.evaluate(d => window.build(d.story, d.timings, d.base, d.vocabulary), data);
     if (error) throw error;
+    if (mode === "lesson-tight") {
+      const report = await require("../lesson/tight.cjs")(page, data.story, data.timings, outdir, data.sheet);
+      console.log(JSON.stringify(report));
+      return;
+    }
     const times = data.stills || Array.from({ length: Math.ceil(data.timings.duration * 30) }, (_, i) => i / 30);
     for (let i = 0; i < times.length; i++) {
       await page.evaluate(t => window.seek(t), times[i]);

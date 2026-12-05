@@ -202,6 +202,8 @@ opts into OCR with pre-provisioned assets; missing assets still fail the gate.
 
 The optional audio-ml doctor check verifies the CED asset hashes and sherpa-onnx package presence without inference or network access.
 
+For lessons, `lesson beat sync` checks for librosa. The `lesson Qwen voice` check looks for a local model and interpreter. Run `zing lesson voice` to test synthesis.
+
 AUD1 real-model replay: set ZING_AUD1_REAL=1, ZING_AUD1_MEDIA to hash-verified acceptance copies, and ZING_AUD1_WHISPER to a complete local tiny model directory; run pytest -q tests/test_audio_tagging_real.py. See [Audio](AUDIO.md). Tests never download these assets.
 
 Screen demos: `screen-cursor` checks the local recorder (Windows stdlib; macOS optional `myzing[screen]` / PyObjC, MIT). Linux capture is unsupported; planning from UI activity works on all FFmpeg platforms. See [Screen demos](SCREEN-DEMO.md).

@@ -49,6 +49,7 @@ Node 20+, the sidecar or a browser is missing or unusable.
 | `zing factory` | `setup` (install the pinned Node sidecar), `new` a project from a local episode (+ optional SRT/VTT), `run` it (host judge writes prompts; `--judge claude` asks Claude Code's CLI and logs cost), `status`, `answer`, `redo` (including `clipNN-context` to repeat a context check), `clip` (a stretch by start and end, or a scout runner-up) and `trim` (new in and out points), `render`, `color` (show/save footage preset and strength; cinematic-cool runs before captions, source resets it), `review`, `approval` (local guest approval HTML with `--out FILE`), `serve` (local review dashboard: rate, see context flags, make clips from the transcript, trim), `learn-style` (a pack from a clip you like, checked against a sample render), `fetch-depth` (optional depth model that moves photos; `--no-parallax` keeps them flat), `fetch-cutout` (`--cutout` stands the speaker in front of pictures), `fetch-upscale` (sharper small photos), `packs` (lists `desk` (the default), `editorial` and `newsroom` looks with still cameras and a fixed caption band, plus `story` (photo and spoken facts), `pop`, `reenact`, `zing`, `newsdesk`, `swiss`, `headline`, `documentary` and `launch`; pick one with `--pack`; `--check NAME` checks local font and logo files and font families; exits 1 on errors), `doctor`. Nothing is posted. |
 | `zing channels` | `color CHANNEL` shows/saves footage-color defaults for future projects. Watch sources, advance local projects, check approval, queue clips and make post kits and digests. YouTube uploads and owner analytics need a connection. Publishing defaults to off. |
 | `zing cover` | Create a cover from a local frame or video with `new`, fill in the source and text, then `check` and `render`. Use `styles` for the fields and sizes, and `prompt` for writing guidance. |
+| `zing lesson` | Plan, voice and render a sourced concept lesson. Use `check --plan-only` before drawing and `tight --sheet` to inspect each spoken line. |
 | `zing story` | Start and build a narrated video with `cutout`, `headline`, `scrapbook` or `comic`: `new`, `prompt`, `check`, `voice`, `heads`, `images`, `find`, `fetch`, `render`, `build`. `new`, `check`, `heads`, `render` and `build` accept `--look NAME`. No source footage or publishing. |
 | `zing playbook` | Scout niches and view growth from public metadata. List/import contrasting Shorts, measure local media, request blind Gemini notes, and distill patterns. Video fetching requires `measure --download`; `notes` sends public URLs using `GEMINI_API_KEY`. CLI only; no automatic publication. |
 | `zing fonts` | List/fetch the pinned font library or rank candidates from saved caption geometry; matching stays offline. |
@@ -1004,3 +1005,10 @@ pick, replace
 
 Automatic 9:16 match crops use the median of the largest face height in each
 sampled reference frame with faces.
+
+## Concept lessons
+
+Run `zing lesson new DIR --topic "Why does bread rise?"`, then `zing lesson prompt`.
+Fill the plan and run `zing lesson check DIR --plan-only` before drawing. Check the
+script, run `voice`, and inspect `tight --sheet`. The `build` command repeats
+the gates and writes the video and receipt. Each subcommand accepts `--json`.
