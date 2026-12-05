@@ -43,8 +43,22 @@ def test_story_is_a_graphic_and_normalizes_both_visual_ids():
 
 @pytest.mark.parametrize("graphic", [[story()], "story"])
 def test_story_graphic_must_be_an_object(graphic):
-    with pytest.raises(ValueError, match="bad graphic in shot at 6"):
+    with pytest.raises(ValueError, match="graphic.*at 6.*object"):
         plan.check(answer(graphic), 12)
+
+
+@pytest.mark.parametrize("layout,graphic", [("solo", {"kind": "story"}), ("split", "story"), ("solo", None)])
+def test_graphic_requires_graphic_layout(layout, graphic):
+    raw = answer()
+    raw["shots"][1].update(layout=layout, graphic=graphic)
+    with pytest.raises(ValueError, match="graphic.*at 6.*graphic layout"):
+        plan.check(raw, 12)
+
+
+@pytest.mark.parametrize("until", [True, "3", float("nan"), float("inf"), -float("inf")])
+def test_hook_until_must_be_finite_even_without_a_hook(until):
+    with pytest.raises(ValueError, match="hook_until.*finite"):
+        plan.check({"hook": "", "hook_until": until, "shots": [{"from": 0, "layout": "solo"}]})
 
 
 @pytest.mark.parametrize("field, value, message", [
@@ -151,7 +165,9 @@ def test_rejected_plan_explains_pending_task_and_accepts_correction(tmp_path, mo
     bad = answer(story(photo="unknown"))
     if source == "cache":
         Judge(tmp_path).save("clip01-plan", bad)
-    monkeypatch.setattr(Judge, "_claude", lambda *args: json.dumps(bad))
+        monkeypatch.setattr(Judge, "_claude", lambda *args: pytest.fail("called Claude after rejecting the cache"))
+    else:
+        monkeypatch.setattr(Judge, "_claude", lambda *args: json.dumps(bad))
 
     assert command.run(["run", str(tmp_path), "--judge", "claude"]) == 0
     output = capsys.readouterr()
@@ -179,6 +195,59 @@ def test_story_claim_and_facts_check_spoken_numbers_and_words():
     assert "3" in plan.fact_check(story(claim="Acme reached $3 billion"), spoken)
     assert "bought" in plan.fact_check(story(facts=[{"text": "Acme bought 20 people", "at": 6.2}]), spoken)
     assert "rival" in plan.fact_check(story(claim="Acme bought a rival"), spoken, {"name": "Acme bought a rival"})
+
+
+def test_story_grounds_verbatim_alphanumeric_tokens():
+    spoken = words("Acme grew 10x in the 1990s and won 1st place.")
+    graphic = {"kind": "story", "claim": "Acme grew 10x in the 1990s",
+               "facts": [{"text": "Acme won 1st place", "at": 6.2}]}
+    assert plan.fact_check(graphic, spoken) == []
+
+
+@pytest.mark.parametrize("token", ["10x", "1990s", "1st", "4K", "Q4", "$2.75B"])
+def test_story_requires_the_whole_alphanumeric_token(token):
+    graphic = {"kind": "story", "claim": token, "facts": []}
+    assert plan.fact_check(graphic, words(token + ".")) == []
+    assert plan.fact_check(graphic, words("10 x 1990 s 1 st 4 K Q $2.75 B"))
+
+
+@pytest.mark.parametrize("contents", ["{", "{}", "[]", "null", '{"reason": 42}'])
+def test_pending_ignores_invalid_rejection_and_answer_replaces_it(tmp_path, contents):
+    from myzing.factory import pipeline
+    from myzing.factory.judge import Judge
+
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "clip01-plan.md").write_text("Make a plan.", encoding="utf-8")
+    path = pending / "clip01-plan.rejected.json"
+    path.write_text(contents, encoding="utf-8")
+    item, = Judge(tmp_path).pending()
+    assert "reason" not in item and "rejected_answer_path" not in item
+    with pytest.raises(pipeline.FactoryError, match="rejected"):
+        pipeline.answer(tmp_path, "clip01-plan", "no JSON")
+    item, = Judge(tmp_path).pending()
+    assert item["reason"] == "the answer has no JSON object"
+    assert json.loads(path.read_text(encoding="utf-8"))["answer"] == "no JSON"
+
+
+@pytest.mark.parametrize("location", ["symlink", "outside"])
+def test_pending_reads_only_regular_local_rejections(tmp_path, monkeypatch, location):
+    from myzing.factory.judge import Judge
+
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "clip01-plan.md").write_text("Make a plan.", encoding="utf-8")
+    rejection = pending / "clip01-plan.rejected.json"
+    rejection.write_text('{"reason": "old reason"}', encoding="utf-8")
+    # Supply path metadata so both checks run even on Windows without symlink privileges.
+    if location == "symlink":
+        is_symlink = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda p: p == rejection or is_symlink(p))
+    else:
+        resolve = Path.resolve
+        monkeypatch.setattr(Path, "resolve", lambda p: tmp_path / "other.json" if p == rejection else resolve(p))
+    item, = Judge(tmp_path).pending()
+    assert "reason" not in item and "rejected_answer_path" not in item
 
 
 @pytest.mark.parametrize("spoken, displayed, accepted", [

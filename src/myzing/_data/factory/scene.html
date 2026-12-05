@@ -171,6 +171,11 @@ const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
 const STILL = TH0.motion === 'still', BAND = TH0.captions === 'band', POP = TH0.captions === 'pop', STYLE = TH0.look;
+const HEADLINE_UNTIL = D.headlineUntil ?? (STYLE ? 5.5 : D.hookHtml ? D.hookUntil ?? 3 : 0);
+function isStoryShot(s) {
+  const g = s?.graphic;
+  return s?.layout === 'graphic' && g != null && typeof g === 'object' && !Array.isArray(g) && g.kind === 'story';
+}
 if (STYLE) document.documentElement.dataset.look = STYLE;
 if (BAND) document.documentElement.dataset.captions = 'band';
 const CAP_SHORT = CAP_DEFAULT || TH0.cap_side === 'short';   // size by the short side, so 16x9 is not 1.8x bigger
@@ -224,7 +229,7 @@ document.fonts.load(`${TH0.cap_weight || 900} 40px ${JSON.stringify(TH0.cap_font
 if (POP) document.fonts.load(`${TH0.cap_weight || 400} 40px ${JSON.stringify(TH0.cap_font || 'Lilita One')}`);
 if (STYLE) for (const font of ['700 40px ZingCaption','800 40px ZingCaption','700 40px "IBM Plex Sans"',
   '400 40px "IBM Plex Sans"','400 40px "Instrument Serif"','italic 400 40px "Instrument Serif"']) document.fonts.load(font);
-if ((D.shots || []).some(s => s.graphic?.kind === 'story')) {
+if ((D.shots || []).some(isStoryShot)) {
   document.fonts.load(`400 40px ${JSON.stringify(TH0.story_font)}`);
   document.fonts.load(`700 40px ${JSON.stringify(TH0.story_font)}`);
 }
@@ -288,13 +293,13 @@ function ring(w, h, seed) { const pts = []; for (let k = 0; k <= 48; k++) { cons
 
 const shotAt = t => {
   const shot = D.shots.find(s => t >= s.from && t < s.to) || D.shots[D.shots.length-1];
-  if (shot?.graphic?.kind !== 'story') return shot;
+  if (!isStoryShot(shot)) return shot;
   // Editable exports keep a current full-frame speaker underneath the opaque card layer.
   if (['speaker','matte'].includes(document.documentElement.dataset.layer))
     return {...shot, layout:'solo', graphic:null, label:null};
   // Guard hand-edited scene data too; never displace the opening headline.
-  const after = Math.max(2, STYLE ? headlineUntil() : D.hookUntil || 0);
-  const count = D.shots.filter(s => s.graphic?.kind === 'story' && s.from <= shot.from).length;
+  const after = Math.max(2, HEADLINE_UNTIL);
+  const count = D.shots.filter(s => isStoryShot(s) && s.from <= shot.from).length;
   return shot.from < after || t >= shot.from+6 || count > 2 ? {...shot, layout:'solo', graphic:null, label:null} : shot;
 };
 const camAt = t => D.cams.find(c => t >= c.from && t < c.to) || D.cams[D.cams.length-1];
@@ -693,7 +698,7 @@ function placeLogo(hookOn, hook) {
 function captionState(t) {
   if (POP) preparePop(); else if (BAND) prepareBand();
   const shot = shotAt(t);
-  const story = shot.layout === 'graphic' && shot.graphic?.kind === 'story';
+  const story = isStoryShot(shot);
   const Q = !story && (D.quotes || []).find(q => t >= q.from && t < q.to);
   const layout = Q ? 'quote' : shot.layout;   // solo | split | graphic, or a quote moment over whatever shot is up
   const G = geometry(layout);
@@ -958,10 +963,6 @@ function wrapped(text, size, width, family, weight, italic=false, min=1, max=4) 
 }
 function svg(lines) { return `<svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH9}" viewBox="0 0 ${SW} ${SH9}">${lines}</svg>`; }
 function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, SH9/1920); }
-function headlineUntil() {
-  const end = W.find(w => w.oe>=4 && sentenceEnd(w.w));
-  return Math.min(5.5, end ? end.oe : 5.5);
-}
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
 function headlineLayout() {
@@ -976,7 +977,7 @@ function headlineLayout() {
 }
 function drawHeadline(t, card, end) {
   const {news,desk,wide,s,family,weight,x,top,lay,lead} = headlineLayout(), hook = $('hook'), kicker = $('kicker');
-  hook.style.opacity = !card && (news || !end && t<headlineUntil()) ? 1 : 0;
+  hook.style.opacity = !card && (news || !end && t<HEADLINE_UNTIL) ? 1 : 0;
   hook.style.transform = 'none'; hook.style.left = '0'; hook.style.top = '0'; hook.style.width = SW+'px'; hook.style.height = SH9+'px';
   let ink = '';
   if (news && wide) ink += `<rect width="${SW}" height="${top+104*s+lay.lines.length*lead}" fill="#000000" fill-opacity=".55"/>`;
@@ -1263,7 +1264,7 @@ async function seekLook(t) {
   if (shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
     let b = G.top;
-    if (flat) { const y = Math.max(330*SH9/1920,t<headlineUntil() ? headlineLayout().bottom+24*s : 0);
+    if (flat) { const y = Math.max(330*SH9/1920,t<HEADLINE_UNTIL ? headlineLayout().bottom+24*s : 0);
       const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
       b = {x:90*SW/1080,y,w:900*SW/1080,h}; }
     place(top,b); top.style.border = STYLE === 'editorial' && flat ? `${2*s}px solid #F2F0EB` : '0';
@@ -1297,7 +1298,7 @@ async function seekLook(t) {
   if (!D.scenes) drawHeadline(t,card || graphic && !end,end);
   (POP ? drawPop : drawBand)(t,!graphic);
   const lab = $('label'), name = shot.label;
-  lab.style.display = name?.name && name.role && t-shot.from<3 && !card && !end && t>=headlineUntil() ? 'block' : 'none';
+  lab.style.display = name?.name && name.role && t-shot.from<3 && !card && !end && t>=HEADLINE_UNTIL ? 'block' : 'none';
   if (name?.name && name.role) { lab.querySelector('.n').textContent = name.name; lab.querySelector('.r').textContent = name.role;
     lab.style.left = 72*SW/1080+'px'; lab.style.top = (news ? G.spk.y+G.spk.h-160*s : 300*SH9/1920)+'px';
     lab.style.background = news ? 'rgba(17,17,17,.85)' : 'transparent'; lab.style.transform = 'none'; lab.style.opacity = 1; }
@@ -1308,13 +1309,13 @@ async function seekLook(t) {
   disclosure.style.display = notice && t>=notice.from && t<notice.to ? 'block' : 'none';
   if (notice) { disclosure.firstChild.textContent = notice.text; disclosure.style.left = '32px'; disclosure.style.width = SW-64+'px'; disclosure.style.top = '80px'; }
   if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
-  if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<headlineUntil(),'header');
+  if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<HEADLINE_UNTIL,'header');
   return true;
 }
 
 window.seek = async function(t) {
   const storyShot = shotAt(t);
-  if (storyShot.layout === 'graphic' && storyShot.graphic?.kind === 'story') return drawStory(storyShot,t);
+  if (isStoryShot(storyShot)) return drawStory(storyShot,t);
   delete document.documentElement.dataset.story;
   $('story').style.display = 'none';
   if (STYLE) return seekLook(t);

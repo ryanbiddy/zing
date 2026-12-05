@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path, PureWindowsPath
 
 from . import campaign, color, cutout, depth, scenes, tools, upscale
+from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, run, sidecar_env
 
 SHAPES = {"9x16": (1080, 1920), "4x5": (1080, 1350), "1x1": (1080, 1080), "16x9": (1920, 1080)}
@@ -61,7 +62,7 @@ def theme(name: str) -> dict:
 
 def card_theme(pack: dict, shots: list[dict]) -> dict:
     """A story card can also appear in an older or user-defined pack."""
-    if any((s.get("graphic") or {}).get("kind") == "story" for s in shots):
+    if any(is_story_shot(s) for s in shots):
         defaults = json.loads(data_path("themes", "story.json").read_text(encoding="utf-8"))
         return {**{k: v for k, v in defaults.items() if k.startswith("story_")}, **pack}
     return pack
@@ -260,7 +261,9 @@ def story_window(shot: dict, last: float, headline: float, warnings: list[str] |
 
 def timeline(plan: dict, words: dict, look: str | None = None, limit: float | None = None) -> tuple[float, list[dict], list[dict]]:
     duration = round(words["words"][-1]["oe"] + 0.45, 3) if words.get("words") else words.get("duration", 0)
-    shots = sorted((dict(s) for s in plan["shots"]), key=lambda s: s["from"])
+    shots = sorted((renderable_shot(s) for s in plan["shots"]), key=lambda s: s["from"])
+    if shots and is_story_shot(shots[0]) and shots[0]["from"] > 0:
+        shots.insert(0, {"from": 0, "layout": "solo"})  # Keep the card at its spoken time.
     card = next((s["from"] for s in shots if (s.get("graphic") or {}).get("kind") == "endcard"), None)
     if card is not None:                               # an end card holds for three seconds, bounded even for a
         last = words["words"][-1]["oe"] if words.get("words") else duration   # hand-edited plan
@@ -271,9 +274,7 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
     if shots:
         shots[0]["from"] = 0
     last = words["words"][-1]["oe"] if words.get("words") else words.get("duration", 0)
-    headline = (min(5.5, next((w["oe"] for w in words.get("words", [])
-                              if w["oe"] >= 4 and re.search(r'''[.!?]["'\u201d\u2019)]*$''', w["w"])), 5.5))
-                if look else plan.get("hook_until", 3.0))
+    headline = headline_until(plan, words.get("words", []), look)
     if look:
         endcard = limit is None or last + 1.8 <= limit
         duration = round(last + 1.8, 3) if endcard else duration
@@ -284,7 +285,7 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
             if g.get("kind") == "endcard":
                 continue
             s["to"] = min(s["to"], last)
-            if g.get("kind") == "story":
+            if is_story_shot(s):
                 story = story_window(s, last, headline)
                 if story and stories < 2 and not any(c["to"] > story["from"] for c in cards):
                     cards.append(story)
@@ -327,7 +328,7 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
         return duration, shots, []
     bounded, stories = [], []
     for s in shots:
-        if s.get("layout") == "graphic" and (s.get("graphic") or {}).get("kind") == "story":
+        if is_story_shot(s):
             story = story_window(s, last, headline) if len(stories) < 2 else None
             if story:
                 bounded.append(story)
@@ -384,9 +385,9 @@ def picture_face(path: Path) -> list[float] | None:
         return None
     try:
         import numpy as np
-        from PIL import Image
+        from PIL import Image, ImageOps
         with Image.open(path) as img:
-            img = img.convert("RGB")
+            img = ImageOps.exif_transpose(img).convert("RGB")
             img.thumbnail((960, 960))
             faces = YuNetDetector(download=False).detect(np.asarray(img)[:, :, ::-1].copy())
         if faces:
@@ -433,11 +434,11 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
     from .visuals import story_asset
-    story_ids = {s["graphic"][key] for s in plan["shots"] if (s.get("graphic") or {}).get("kind") == "story"
-                 for key in ("photo", "logo") if s["graphic"].get(key)}
+    story_graphics = [s["graphic"] for s in plan["shots"] if is_story_shot(s)]
+    story_ids = {g[key] for g in story_graphics for key in ("photo", "logo") if g.get(key)}
     usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
     for s in shots:
-        if (s.get("graphic") or {}).get("kind") == "story":
+        if is_story_shot(s):
             s["graphic"] = {k: v for k, v in s["graphic"].items() if k not in ("photo", "logo") or v in usable}
     theme = card_theme(theme, shots)
     cams = cam["cams"]
@@ -502,10 +503,13 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
                             "credit": credit, "fit": v.get("fit"), **({"move": True} if moved else {})}
             box = picture_crop(sorted(fd.glob("*.jpg")))
         else:
-            w, h = Image.open(p).size
+            with Image.open(p) as img:
+                w, h = img.size
+                if vid in story_ids and img.getexif().get(274) in (5, 6, 7, 8):
+                    w, h = h, w
             visuals[vid] = {"src": p.resolve().as_uri(), "w": w, "h": h, "credit": credit, "fit": v.get("fit")}
             box = None if vid in story_ids else picture_crop([p])
-            if vid in story_ids and any((s.get("graphic") or {}).get("photo") == vid for s in shots):
+            if vid in story_ids and any(is_story_shot(s) and s["graphic"].get("photo") == vid for s in shots):
                 face = picture_face(p)
                 if face:
                     visuals[vid]["face"] = face
@@ -527,7 +531,8 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             **({"overlays": cam["overlays"]} if cam.get("overlays") else {}),
             **({"mattesDir": lifted["dir"].resolve().as_uri()} if lifted else {}),
             "visuals": visuals, "hookHtml": re.sub(r"\*([^*]+)\*", r"<b>\1</b>", hook),
-            "hookUntil": plan.get("hook_until", 3.0), "duration": duration,
+            "hookUntil": headline_until(plan, words["words"], None),
+            "headlineUntil": headline_until(plan, words["words"], theme.get("look")), "duration": duration,
             **({"audioUntil": shots[-1]["from"]} if theme.get("look") and not speaker_only and not story else {}),
             **({"scenes": rows, "scenesDir": (d / "scenes").resolve().as_uri(), "sceneTag": cfg.get("scene_tag", True)}
                if story and not speaker_only else {}),
@@ -656,7 +661,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     for fd in (d / "vis").glob("*"):                   # visual frames are extracted again on every render
         if fd.is_dir():
             shutil.rmtree(fd, ignore_errors=True)
-    has_cards = any((s.get("graphic") or {}).get("kind") == "story" for s in data.get("shots", []))
+    has_cards = any(is_story_shot(s) for s in data.get("shots", []))
     if not speaker_only and (has_cards or "scenes" in data or (d / "scenes/requests.json").is_file()):
         from .receipt import record_render
         record_render(d, out, pack, data)

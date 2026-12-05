@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from myzing.factory import pick, pipeline, plan as planner, receipt, render, visuals
+from myzing.factory.render import picture_face
 
 
 @pytest.fixture(autouse=True)
@@ -65,6 +66,117 @@ def scene(clip, shape="9x16", pack="story"):
 
 def cards(data):
     return [s for s in data["shots"] if (s.get("graphic") or {}).get("kind") == "story"]
+
+
+@pytest.mark.parametrize("layout,graphic", [("solo", {"kind": "story", "photo": "person"}),
+                                           ("split", "story"), ("graphic", ["story"])])
+@pytest.mark.parametrize("pack", ["story", "zing"])
+def test_invalid_graphics_are_ignored_downstream(clip, layout, graphic, pack, monkeypatch):
+    raw, words = read(clip / "plan.json"), read(clip / "words.json")
+    raw["shots"][1].update(layout=layout, graphic=graphic)
+    if layout == "split":
+        raw["shots"][1]["visual"] = "person"
+    pipeline._write(clip / "plan.json", raw)
+    monkeypatch.setattr(visuals, "story_asset", lambda *args: pytest.fail("processed an invalid story"))
+    look = render.theme(pack).get("look")
+    for shots in (render.timeline(raw, words, look)[1], scene(clip, pack=pack)["shots"],
+                  planner.finalize(clip, raw, raw["visuals"])["shots"]):
+        shot = next(s for s in reversed(shots) if s["from"] <= 6)
+        assert shot["layout"] == ("solo" if layout == "graphic" else layout)
+        assert "graphic" not in shot
+
+
+def test_shot_at_counts_only_story_graphics(clip):
+    from test_factory_looks import scene as run_scene
+
+    data = scene(clip)
+    assert run_scene(data, """
+      const card = D.shots.find(s => s.graphic?.kind === 'story');
+      D.shots = [{...card, layout:'solo', from:0, to:2}, {...card, layout:'split', from:2, to:6}, card];
+      console.log(JSON.stringify([shotAt(3).layout, shotAt(7).layout]));
+    """) == ["split", "graphic"]
+
+
+@pytest.mark.parametrize("pack,hook,until,boundary", [
+    ("story", "Hook", 3, 5.0), ("zing", "Hook", 4.5, 4.5),
+    ("zing", "Hook", None, 3.0), ("zing", "Hook", "missing", 3.0),
+    ("zing", "", 9, 0), ("zing", "", None, 0),
+])
+def test_headline_boundary_from_check_through_scene(clip, pack, hook, until, boundary):
+    from test_factory_looks import scene as run_scene
+
+    theme = render.theme(pack)
+    pipeline._write(clip.parent / "factory.json", {"pack": pack})
+    words = read(clip / "words.json")
+    words["words"][0]["oe"] = 5.0
+    pipeline._write(clip / "words.json", words)
+    raw = read(clip / "plan.json")
+    raw.update(hook=hook, visual_requests=read(clip / "visuals" / "requests.json"))
+    if until == "missing":
+        del raw["hook_until"]
+    else:
+        raw["hook_until"] = until
+    start = max(2, boundary)
+    shot = raw["shots"][1]
+    shot["from"] = start - .1
+    shot["graphic"]["facts"][0]["at"] = start + .5
+    with pytest.raises(ValueError, match="after the headline"):
+        planner.check(copy.deepcopy(raw), 18, words=words["words"], theme=theme)
+    early = planner.finalize(clip, raw, raw["visuals"])
+    assert early["shots"][1]["layout"] == "solo"
+    shot["from"] = start
+    checked = planner.check(raw, 18, words=words["words"], theme=theme)
+    final = planner.finalize(clip, checked, raw["visuals"])
+    assert final["shots"][1]["graphic"]["facts"] == shot["graphic"]["facts"]
+    _, shots, _ = render.timeline(final, words, theme.get("look"))
+    assert [s["from"] for s in cards({"shots": shots})] == [start]
+    data = scene(clip, pack=pack)
+    assert data["headlineUntil"] == boundary
+    assert run_scene(data, f"console.log(JSON.stringify(shotAt({start}).layout));") == "graphic"
+
+
+def test_exif_orientation_matches_detector_and_story_dimensions(clip, monkeypatch):
+    from myzing.layout import detector
+
+    pytest.importorskip("numpy")  # The optional detector consumes a BGR array.
+    path = clip / "visuals" / "person.jpg"
+    img = Image.new("RGB", (80, 40), "blue")
+    img.paste("red", (0, 0, 40, 40))
+    exif = Image.Exif()
+    exif[274] = 6
+    img.save(path, exif=exif)
+    raw = read(clip / "plan.json")
+    raw["visuals"]["person"]["path"] = str(path)
+    pipeline._write(clip / "plan.json", raw)
+    manifest = read(clip / "visuals" / "manifest.json")
+    manifest["person"][0]["path"] = path.name
+    pipeline._write(clip / "visuals" / "manifest.json", manifest)
+
+    frames = []
+    monkeypatch.setattr(detector, "verified_model", lambda path: True)
+    monkeypatch.setattr(detector.YuNetDetector, "__init__", lambda self, download: None)
+    monkeypatch.setattr(detector.YuNetDetector, "detect", lambda self, frame: frames.append(frame) or [])
+    monkeypatch.setattr(render, "picture_face", picture_face)
+    asset = scene(clip)["visuals"]["person"]
+    frame, = frames
+    assert (asset["w"], asset["h"]) == (40, 80)
+    assert frame.shape == (80, 40, 3)
+    assert frame[10, 20, 2] > 240 and frame[70, 20, 0] > 240  # BGR, red above blue after clockwise rotation
+
+
+@pytest.mark.parametrize("pack", ["story", "zing"])
+def test_first_listed_story_keeps_its_accepted_start(clip, pack):
+    theme = render.theme(pack)
+    pipeline._write(clip.parent / "factory.json", {"pack": pack})
+    raw, words = read(clip / "plan.json"), read(clip / "words.json")
+    raw["shots"] = raw["shots"][1:]  # The plan omitted the opening speaker shot.
+    raw["visual_requests"] = read(clip / "visuals" / "requests.json")
+    checked = planner.check(raw, 18, words=words["words"], theme=theme)
+    final = planner.finalize(clip, checked, raw["visuals"])
+    _, shots, _ = render.timeline(final, words, theme.get("look"))
+    card, = cards({"shots": shots})
+    assert (shots[0]["layout"], shots[0]["from"], shots[0]["to"]) == ("solo", 0, 6)
+    assert card["from"] == 6
 
 
 def test_wide_wordmark_switches_to_pill_and_square_logo_switches_back(clip):
@@ -194,6 +306,15 @@ def test_late_fact_is_dropped_instead_of_cut_off(clip, keep_early):
     kept = graphic["facts"] if keep_early else []
     late = {"text": "Example raised", "at": 11.9}
     graphic["facts"] = [*kept, late]
+    pipeline._write(clip / "plan.json", plan)
+    for pack in ("story", "zing"):
+        theme = render.theme(pack)
+        card, = cards({"shots": render.timeline(plan, words, theme.get("look"))[1]})
+        assert card["graphic"]["claim"] == graphic["claim"]
+        assert card["graphic"]["facts"] == kept
+        items = receipt.added(clip, pack=theme)["items"]
+        assert [(i["from"], i["what"]) for i in items if i["kind"] == "story"] == [
+            (6, graphic["claim"]), *((f["at"], f["text"]) for f in kept)]
     final = planner.finalize(clip, plan, plan["visuals"])
     assert any(late["text"] in warning and "11.9" in warning for warning in final["warnings"])
     for look in ("story", None):

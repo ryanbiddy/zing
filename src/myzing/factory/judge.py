@@ -129,10 +129,15 @@ class Judge:
             _, images = split_prompt(text, self.project)
             item = {"task": path.stem, "prompt_path": str(path), "images": images}
             rejection = path.with_suffix(".rejected.json")
-            if rejection.is_file():
-                item.update(reason=json.loads(rejection.read_text(encoding="utf-8"))["reason"],
-                            rejected_answer_path=str(rejection))
             out.append(item)
+            try:
+                if rejection.is_symlink() or not rejection.resolve().is_relative_to(folder.resolve()) or not rejection.is_file():
+                    continue
+                data = json.loads(rejection.read_text(encoding="utf-8"))
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if isinstance(data, dict) and isinstance(data.get("reason"), str):
+                item.update(reason=data["reason"], rejected_answer_path=str(rejection))
         return out
 
     def _claude(self, task: str, prompt: str, images: tuple[Path, ...]) -> str:
