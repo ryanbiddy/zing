@@ -55,6 +55,7 @@ body{font-family:Inter,sans-serif;color:var(--ink);position:relative}
 #credit:empty{display:none}
 #prog{position:absolute;left:0;top:0;height:6px;background:var(--yel)}
 #srctag{position:absolute;left:22px;top:20px;font:700 22px Inter;color:var(--tag-ink);background:var(--tag-bg);padding:5px 12px;border-radius:8px}
+#srctag.required{z-index:6;max-width:calc(100% - 44px);font:700 32px/1.25 Inter,sans-serif;color:#fff;background:rgba(5,12,36,.88);overflow-wrap:anywhere}
 #disclosure{position:absolute;display:none;z-index:20;text-align:center;pointer-events:none}
 #disclosure span{display:inline-block;padding:16px 24px;border-radius:14px;background:#111;color:#fff;font:700 36px/1.25 Inter,sans-serif;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 
@@ -94,7 +95,7 @@ html[data-look] #scrim{z-index:1;pointer-events:none}
 html[data-look] #hook{left:0;right:auto;top:0;height:100%;width:100%;display:block;letter-spacing:0}
 html[data-look] #credit{background:none;padding:0;border-radius:0}
 html[data-look] #cap .box,html[data-captions=band] #cap .box{padding:0;border-radius:0;letter-spacing:0;text-transform:none;line-height:1}
-html[data-look] #srctag,html[data-look] #prog,html[data-look] #pill,html[data-look] #quote{display:none}
+html[data-look] #srctag:not(.required),html[data-look] #prog,html[data-look] #pill,html[data-look] #quote{display:none}
 html[data-look] .g-item i,html[data-look] .bar{border-radius:0!important}
 /* graphics */
 .g-num{position:absolute;left:0;right:0;text-align:center;font:900 230px/1 var(--gfx-font,Inter);letter-spacing:-.04em;color:var(--yel);font-variant-numeric:tabular-nums}
@@ -136,6 +137,7 @@ html[data-aspect="9x16"] #pill span{max-width:97%;overflow-wrap:anywhere}
 html[data-aspect="9x16"] #label{max-width:900px}
 html[data-aspect="9x16"] #label .n,html[data-aspect="9x16"] #label .r{white-space:normal;overflow-wrap:anywhere}
 html[data-scenes] #vig{z-index:8}
+html[data-scenes] #srctag.required{z-index:9}
 html[data-scenes] #cap,html[data-scenes] #logo{z-index:10}
 html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[data-scenes] #panel{display:none!important}
 </style></head>
@@ -167,6 +169,7 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <img id="logo">
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
+const SOURCE_CONTEXT = D.onScreenContext || '';
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
@@ -522,7 +525,7 @@ if (PANEL) { const st = document.documentElement.style, set = (k, v) => v != nul
   if (PANEL.font) set('--panel-font', JSON.stringify(PANEL.font)); if (PANEL.weight) set('--panel-weight', PANEL.weight);
   if (PANEL.upper === false) set('--panel-case', 'none');
   const el = $('panel'); el.style.display = 'flex'; el.style.top = STAGE_H + 'px';
-  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || D.sourceTag || '');
+  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || (!SOURCE_CONTEXT && D.sourceTag) || '');
   el.querySelector('.brand').textContent = brand; el.querySelector('.brand').style.display = brand ? '' : 'none';
   el.querySelector('.head').innerHTML = D.hookHtml; }
 let panelFit = false;
@@ -599,7 +602,7 @@ function captionBase(G, cbox, h, centered) {
   return ASPECT === '9x16' && CAP.y == null ? clamp(cy, 150+h*.55, 1440-h*.55) : cy;
 }
 function captionY(gi, cy, cap, box, centered) {
-  if (ASPECT !== '9x16' && CAP.y == null) return cy;   // wider shapes keep default subtitles at the bottom, over the chest
+  if (ASPECT !== '9x16' && CAP.y == null && !SOURCE_CONTEXT) return cy;   // wider shapes keep default subtitles at the bottom, over the chest
   if (capPositions.has(gi)) return capPositions.get(gi);
   const a = Math.max(0, W[groups[gi][0]].os-.02), b = Math.min(D.duration,
     gi+1 < groups.length ? W[groups[gi+1][0]].os-.02 : W[W.length-1].oe+.3);
@@ -608,6 +611,7 @@ function captionY(gi, cy, cap, box, centered) {
   const h = (cap.offsetHeight + stroke*2)*scale, w = (box.offsetWidth + stroke*2)*scale;
   const offset = centered ? 0 : cap.offsetHeight/2, gap = 12*SW/1080;
   let low = ASPECT === '9x16' ? 150 : 0, high = ASPECT === '9x16' ? 1440 : SH9;
+  if (SOURCE_CONTEXT) low = Math.max(low, parseFloat($('srctag').style.top) + $('srctag').offsetHeight + gap);
   for (const shot of D.shots) {
     if (shot.from >= b || shot.to <= a) continue;
     const G = geometry(shot.layout), S = G.spk;
@@ -965,12 +969,30 @@ function svg(lines) { return `<svg xmlns="http://www.w3.org/2000/svg" width="${S
 function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, SH9/1920); }
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
+function sourceTagBottom() {
+  const tag = $('srctag');
+  return SOURCE_CONTEXT ? parseFloat(tag.style.top) + tag.offsetHeight + 12 : 0;
+}
+function drawSourceTag() {
+  const tag = $('srctag'), credit = D.sourceTag || '';
+  let text = credit;
+  if (SOURCE_CONTEXT && !credit.includes(SOURCE_CONTEXT))
+    text = SOURCE_CONTEXT.includes(credit) ? SOURCE_CONTEXT : `${credit} · ${SOURCE_CONTEXT}`;
+  else if (!SOURCE_CONTEXT && (STYLE || PANEL && PANEL.brand !== false)) text = '';
+  tag.textContent = text;
+  tag.classList.toggle('required', !!SOURCE_CONTEXT);
+  tag.style.display = tag.textContent ? '' : 'none';
+  tag.style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
+}
 function headlineLayout() {
   const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
-  const x = 72*SW/1080, top = wide ? 64*s : (news || desk ? 300 : 360)*SH9/1920;
+  const x = 72*SW/1080;
   const text = desk ? headlineText().toUpperCase() : headlineText();
   const lay = balanced(text, (desk ? 60 : news ? 69 : 83)*s, (wide ? SW*.72 : 936*SW/1080)-(desk ? 52*s : 0), family, weight);
+  // The editorial serif ascends above its nominal top (its baseline is at .72em).
+  const clearance = SOURCE_CONTEXT ? sourceTagBottom() + (!desk && !news ? lay.size*.35 : 0) : 0;
+  const top = Math.max(clearance, wide ? 64*s : (news || desk ? 300 : 360)*SH9/1920);
   const lead = lay.size*(desk ? 1.1 : news ? .96 : 1.02);
   const bottom = top+(lay.lines.length-1)*lead+(desk ? lay.size*.728+36*s : lay.size*.97);
   return {news,desk,wide,s,family,weight,x,top,lay,lead,bottom};
@@ -991,7 +1013,7 @@ function drawHeadline(t, card, end) {
     ink += svgText(line, x+(desk ? 26*s : 0), y, lay.size, family, weight, desk ? plateInk : '#FFFFFF');
   });
   hook.innerHTML = svg(ink);
-  kicker.style.display = !desk && D.sourceTag && !card && (!end || news) ? 'block' : 'none';
+  kicker.style.display = !desk && D.sourceTag && !SOURCE_CONTEXT && !card && (!end || news) ? 'block' : 'none';
   kicker.style.left = '0'; kicker.style.top = '0';
   const ky = wide ? top : (news ? 300 : 290)*SH9/1920;
   kicker.innerHTML = svg(svgText((D.sourceTag || '').toUpperCase(), x, ky+26*s, (news ? 37 : 36)*s,
@@ -1088,6 +1110,7 @@ async function drawScene(t, shot) {
   const entry = D.scenes?.find(r => r.id === shot.scene)?.attachment;
   still.style.display = entry ? 'block' : 'none';
   tag.style.display = entry?.kind === 'generated' && D.sceneTag !== false ? 'block' : 'none';
+  if (SOURCE_CONTEXT) tag.style.top = Math.max(SH9*.025, sourceTagBottom())+'px';
   if (entry) {
     const src = entry.src || D.scenesDir+'/'+entry.file, photo = $('scenePhoto'), blur = $('sceneBlur');
     const fit = ASPECT === '16x9' && entry.height > entry.width;
@@ -1212,6 +1235,7 @@ async function drawStory(shot, t) {
     storyVisual(g.photo,$('storyImg')), storyVisual(g.logo,$('storyLogo'))]);
   const state = `${shot.idx}:${shot.from}:${photo?.src || ''}:${logo?.src || ''}`;
   $('story').style.display = 'block';
+  if (SOURCE_CONTEXT) $('srctag').style.display = 'none';
   document.documentElement.dataset.story = '';
   window.exportFront = false;
   if (storyState !== state) {
@@ -1302,13 +1326,18 @@ async function seekLook(t) {
   if (name?.name && name.role) { lab.querySelector('.n').textContent = name.name; lab.querySelector('.r').textContent = name.role;
     lab.style.left = 72*SW/1080+'px'; lab.style.top = (news ? G.spk.y+G.spk.h-160*s : 300*SH9/1920)+'px';
     lab.style.background = news ? 'rgba(17,17,17,.85)' : 'transparent'; lab.style.transform = 'none'; lab.style.opacity = 1; }
-  $('vig').style.display = 'none'; $('prog').style.display = 'none'; $('srctag').style.display = 'none';
+  $('vig').style.display = 'none'; $('prog').style.display = 'none';
   const grain = $('grain'), fr = Math.floor(t*FPS); grain.style.display = LOOK.grain ? 'block' : 'none';
   if (LOOK.grain) { grain.style.opacity = LOOK.grain; grain.style.backgroundPosition = `${fr*37%240}px ${fr*91%240}px`; }
   const notice = D.disclosure, disclosure = $('disclosure');
   disclosure.style.display = notice && t>=notice.from && t<notice.to ? 'block' : 'none';
   if (notice) { disclosure.firstChild.textContent = notice.text; disclosure.style.left = '32px'; disclosure.style.width = SW-64+'px'; disclosure.style.top = '80px'; }
   if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
+  if (SOURCE_CONTEXT && notice) {
+    const tag = $('sceneTag');
+    const belowTag = D.scenes && tag.style.display === 'block' ? parseFloat(tag.style.top) + tag.offsetHeight + 12 : 0;
+    disclosure.style.top = Math.max(80, sourceTagBottom(), belowTag)+'px';
+  }
   if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<HEADLINE_UNTIL,'header');
   return true;
 }
@@ -1318,6 +1347,7 @@ window.seek = async function(t) {
   if (isStoryShot(storyShot)) return drawStory(storyShot,t);
   delete document.documentElement.dataset.story;
   $('story').style.display = 'none';
+  drawSourceTag();
   if (STYLE) return seekLook(t);
   const {shot, Q, layout, G, gi, show, visible} = captionState(t), cam = camAt(t);
   window.exportFront = !!G.front;
@@ -1377,7 +1407,8 @@ window.seek = async function(t) {
     $('credit').textContent = v.credit || '';
     // a visual on the top half credits at its top edge: its bottom edge is the caption seam
     const seamed = G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75);   // in front, the speaker has the foot
-    $('credit').style.top = (seamed ? G.top.y + 16 + (G.front ? 46 : 0) : G.top.y + G.top.h - (ASPECT==='9x16' ? 38 : 34)) + 'px';   // under the source tag
+    const creditY = seamed ? G.top.y + 16 + (G.front ? 46 : 0) : G.top.y + G.top.h - (ASPECT==='9x16' ? 38 : 34);
+    $('credit').style.top = (SOURCE_CONTEXT ? Math.max(sourceTagBottom(), creditY) : creditY) + 'px';
   }
   if (G.gfx) {
     const half = ASPECT==='9x16' && G.gfx.h < SH9*.75, s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
@@ -1408,7 +1439,7 @@ window.seek = async function(t) {
   const hook = $('hook'), pill = $('pill');
   if (PANEL && !panelFit) fitPanel();
   if (G.hook === 'panel' || G.hook === 'none') { hook.style.opacity = 0; pill.style.opacity = 0; }
-  else if (G.hook === 'header') { hook.style.top = '150px'; hook.innerHTML = `<div>${D.hookHtml}</div>`;
+  else if (G.hook === 'header') { hook.style.top = Math.max(150,sourceTagBottom())+'px'; hook.innerHTML = `<div>${D.hookHtml}</div>`;
     let size = mix(74,44,easeOut(lin(t,D.hookUntil,D.hookUntil+.25))); hook.style.fontSize = size + 'px';
     while ((hook.scrollHeight > 240 || hook.scrollWidth > 900) && size > 1) hook.style.fontSize = --size + 'px';
     hook.style.opacity = D.hookUntil > 0 ? easeOut(lin(t, 0, .35)) : 0; pill.style.opacity = 0; }
@@ -1416,6 +1447,7 @@ window.seek = async function(t) {
          let py = G.pill; const h = pill.offsetHeight;
          if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= 100 ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
          if (ASPECT === '9x16') py = clamp(py, 150 + h*.02, 1440 - h*1.02);
+         if (SOURCE_CONTEXT) py = Math.max(py, sourceTagBottom() + h*.05);
          pill.style.top = py+'px';
          pill.style.transform = `scale(${mix(.85,1,back(lin(t,0,.35)))})`; }
 
@@ -1444,6 +1476,7 @@ window.seek = async function(t) {
     qel.style.display = 'block'; qel.style.left = (SW-w)/2 + 'px';
     let qy = S.y + S.h*(tall ? .64 : .54);
     if (ASPECT === '9x16') qy = clamp(qy, 174 + qel.offsetHeight/2, 1440 - qel.offsetHeight/2);
+    if (SOURCE_CONTEXT) qy = Math.max(qy, sourceTagBottom() + 12 + qel.offsetHeight/2);
     qel.style.top = qy + 'px';
     qel.style.opacity = 1-out; qel.style.transform = `translateY(-50%) translateY(${-out*24}px) scale(${1-.04*out})`;
     qel.firstChild.style.transform = `scale(${back(lin(t, Q.from, Q.from+.35))})`;
@@ -1486,7 +1519,7 @@ window.seek = async function(t) {
     if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi);
     const centered = ASPECT === '9x16' || CAP.y != null;
     let cy = captionBase(G, cbox, cap.offsetHeight, centered);
-    if (!KIN || page) cy = captionY(gi, cy, cap, box, centered);
+    if (!KIN || page || SOURCE_CONTEXT) cy = captionY(gi, cy, cap, box, centered);
     if (page) {
       const scale = Math.max(1, CAP_SCALE) * Math.max(1, CAP.pop_from) * (CAP.overshoot ? 1.03 : 1);
       const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0);
@@ -1506,16 +1539,13 @@ window.seek = async function(t) {
   } else cap.style.opacity = 0;
   $('prog').style.width = (100*clamp(t/D.duration))+'%';
   $('prog').style.display = TH0.progress === false ? 'none' : '';
-  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || '';
-  $('srctag').style.display = $('srctag').textContent ? '' : 'none';
-  $('srctag').style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
   const disclosure = $('disclosure'), notice = D.disclosure;
   disclosure.style.display = notice && t >= notice.from && t < notice.to ? 'block' : 'none';
   if (notice) {
     const b = G.spk || {x:0, y:0, w:SW, h:STAGE_H};
     disclosure.firstChild.textContent = notice.text;
     disclosure.style.left = (b.x + 32) + 'px'; disclosure.style.width = (b.w - 64) + 'px';
-    let y = b.y + 80;
+    let y = Math.max(b.y + 80, sourceTagBottom());
     if (G.hook === 'pill' && hookOn) {
       const py = parseFloat(pill.style.top), bottom = py + pill.offsetHeight;
       if (y + disclosure.offsetHeight > py - 16 && y < bottom + 16) y = bottom + 24;

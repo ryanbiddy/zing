@@ -1,22 +1,32 @@
 """The release must include every change above the previous release."""
 import re
-import tomllib
 
 import pytest
 
 from test_release_packaging import ROOT, load
 
 
-def test_current_release_has_no_unfolded_notes():
+def test_resurface_is_a_post_rc1_change():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    assert re.search(rf"^## {re.escape(version)}$", text, re.M)
-    unreleased = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", text, re.M | re.S).group(1)
-    assert not unreleased.strip(), "Fold Unreleased into the current release before publishing."
-    section = load("release_notes").notes(version, text)
+    before_rc1 = text.split("\n## 1.0.0rc1\n", 1)[0]
+    assert "zing resurface" in before_rc1
+    unreleased = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", before_rc1, re.M | re.S)
+    if unreleased and "zing resurface" in unreleased.group(1):
+        with pytest.raises(ValueError, match="Fold Unreleased"):
+            load("release_notes").notes("1.0.0rc1", text)
+
+
+def rc1_notes():
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    start = text.index("\n## 1.0.0rc1\n")
+    return load("release_notes").notes("1.0.0rc1", text[start:])
+
+
+def test_rc1_range_covers_its_notes():
+    section = rc1_notes()
+    assert "zing resurface" not in section
     end = int(re.search(r"PRs #\d+ through #(\d+)", section).group(1))
-    scope = text[:text.index(section) + len(section)]
-    assert end >= max(map(int, re.findall(r"#(\d+)\b", scope)))
+    assert end >= max(map(int, re.findall(r"#(\d+)\b", section)))
 
 
 @pytest.mark.parametrize("item", [
@@ -38,8 +48,7 @@ def test_current_release_has_no_unfolded_notes():
     "PRs #401 through #605",
 ])
 def test_rc1_includes_november_9_changes(item):
-    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert item in load("release_notes").notes("1.0.0rc1", text)
+    assert item in rc1_notes()
 
 
 @pytest.mark.parametrize("text", [

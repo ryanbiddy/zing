@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `zing resurface` to index a show's archive, match past interviews to
+  trends or supplied headlines, and make a Short with its original date and
+  recorded rights. Transcript-timed picks follow the factory's sync offset.
+
 ## 1.0.0rc1
 
 Release candidate for Zing v1. These notes cover merged PRs #401 through #605

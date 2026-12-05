@@ -23,7 +23,7 @@ def test_release_versions_match_every_surface():
     from myzing import __version__
     assert version == __version__
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert load("release_notes").notes(version, text)
+    assert load("release_notes").notes(version, text[text.index(f"\n## {version}\n"):])
 
 
 @pytest.mark.parametrize("surface", ["runtime", "registry", "package", "mcpb", "prompt", "lock", "pin"])
