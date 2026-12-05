@@ -10,13 +10,14 @@ from myzing.storage import _write_atomic
 from myzing.story.audio import mix
 from myzing.story.render import capture, encode
 from . import LessonError, TightError, data_path, theme
-from .contract import read, require
+from .contract import human_voice, read, require
 from .models import LessonPlan
 
 
 def _payload(directory, look):
     lesson = require(directory, timed=True)
     timings = read(directory, "timings")
+    timings["human_voice"] = human_voice(directory, timings)  # the stage credits an AI voice otherwise
     return {"story": lesson, "timings": timings, "base": "", "vocabulary": theme.load(look)}
 
 
@@ -102,8 +103,7 @@ def render(directory, *, look=None, music=None, music_credit=None, sheet=False, 
         "voice": {
             "provider": timings["provider"],
             "name": timings.get("voice"),
-            "synthetic": timings["provider"] not in ("lines", "take")
-            or timings.get("synthetic") is not False,
+            "synthetic": not timings["human_voice"],
         },
     }
     if music_record:

@@ -23,7 +23,7 @@ def spoken(tmp_path):
 
 def test_tight_catches_measured_geometry(tmp_path, spoken):
     result = render.tight(tmp_path, sheet=True)
-    assert result["moments"] == 2 and result["problems"] == []
+    assert result["moments"] == 4 and result["problems"] == []  # two line ends and two settled pulses
     assert (tmp_path / "tight-sheet.jpg").stat().st_size > 1000
     spoken["stage"] = """
       <g id="scShop" data-o="1" data-fit="off">
@@ -60,7 +60,7 @@ def test_real_lesson_build(tmp_path, spoken):
     from myzing.lesson import jobs
 
     result = jobs.build(tmp_path, lines_dir=tmp_path / "lines", sheet=True)
-    assert result["moments"] == 2
+    assert result["moments"] == 4  # two line ends and two settled pulses
     assert result["problems"] == []
     probe = tools.run(
         tools.ffprobe(),
@@ -80,6 +80,71 @@ def test_real_lesson_build(tmp_path, spoken):
     receipt = json.loads((tmp_path / "lesson-receipt.json").read_text(encoding="utf-8"))
     assert receipt["voice"]["synthetic"] and receipt["sources"]
     assert jobs.status(tmp_path)["state"] == "done"
+
+
+def test_tight_measures_the_caption_band(tmp_path, spoken):
+    spoken["beats"][-1]["lines"][0]["text"] = "MMMMMMMMMMMMMMMMMMMM."
+    save(tmp_path, "lesson", spoken)
+    voice.generate(tmp_path, lines_dir=tmp_path / "lines")
+    issues = render.tight(tmp_path)["problems"]
+    assert any(i["rule"] == "edge" and i["element"] == "cap" for i in issues), issues
+
+
+BAD = '<g id="scBad" data-o="0" data-fit="off"><rect id="bad" x="0" y="0" width="400" height="400" fill="#E4472B"/></g>'
+
+
+def test_tight_samples_after_the_last_line(tmp_path, spoken):
+    spoken["stage"] += BAD
+    spoken["beats"][-1]["lines"][0]["ops"].append({"at": "end", "do": "show", "el": "scBad"})
+    save(tmp_path, "lesson", spoken)
+    result = render.tight(tmp_path, sheet=True)
+    assert any(i["rule"] == "edge" and i["element"] == "bad" for i in result["problems"]), result
+    assert result["moments"] > 2
+
+
+def test_tight_samples_a_change_the_next_line_hides(tmp_path, spoken):
+    spoken["stage"] += BAD
+    spoken["beats"][0]["lines"][0]["ops"].append({"at": "end", "do": "show", "el": "scBad"})
+    spoken["beats"][-1]["lines"][0]["ops"].append({"at": 0, "do": "hide", "el": "scBad"})
+    save(tmp_path, "lesson", spoken)
+    issues = render.tight(tmp_path)["problems"]
+    assert any(i["rule"] == "edge" and i["element"] == "bad" for i in issues), issues
+
+
+def test_tight_measures_a_scene_swap_once_it_lands(tmp_path, spoken):
+    spoken["stage"] += '<g id="scNext" data-o="0"><rect id="next" x="60" y="310" width="960" height="1230" fill="#17A35B"/></g>'
+    spoken["beats"][-1]["lines"][0]["ops"] = [
+        {"at": 0, "do": "hide", "el": "scShop", "dur": 0.15},
+        {"at": 0, "delay": 0.15, "do": "fade", "el": "scNext", "dur": 0.2},
+    ]
+    save(tmp_path, "lesson", spoken)
+    result = render.tight(tmp_path)
+    assert result["problems"] == [] and result["moments"] == 4
+
+
+@pytest.mark.parametrize("human", [False, True])
+def test_end_card_keeps_ai_credit_without_human_flag(tmp_path, spoken, human):
+    from myzing.lesson import data_path
+    from myzing.story.render import capture
+
+    if human:
+        voice.generate(tmp_path, lines_dir=tmp_path / "lines", human=True)
+    else:
+        timings = json.loads((tmp_path / "timings.json").read_text(encoding="utf-8"))
+        save(tmp_path, "timings", {**timings, "synthetic": False})
+    data = render._payload(tmp_path, None)
+    page = data_path("lesson.html").read_text(encoding="utf-8")
+    scene = tmp_path / "credit.html"
+    scene.write_text(
+        page.replace(
+            "  const eo = ",
+            '  if (!$("endcard").textContent.includes("Narration is an AI voice.")) $("topic").style.display = "none";\n'
+            "  const eo = ",
+        ),
+        encoding="utf-8",
+    )
+    report = capture(data, tmp_path, tmp_path / "frames", scene=scene, measure=True)
+    assert any(item["rule"] == "topic" for item in report["problems"]) is human
 
 
 def test_tight_detects_missing_topic_and_empty_stage(tmp_path, spoken):

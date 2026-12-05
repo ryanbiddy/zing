@@ -1,30 +1,56 @@
 "use strict";
-// Measure authored geometry in actual screen pixels at the end of each spoken line.
+// Measure authored geometry, captions included, in actual screen pixels: at the end of each spoken line and
+// once each of its operations has settled (before the next line starts, or before the end card after the last).
 module.exports = async function tight(page, lesson, timings, outdir, sheet) {
-  const moments = [];
-  lesson.beats.forEach((b, bi) => b.lines.forEach((line, li) => {
-    const tm = timings.beats[bi].lines[li];
+  const ops = await page.evaluate(() => window.lessonOps);
+  const spoken = [];
+  lesson.beats.forEach((b, bi) => b.lines.forEach((line, li) => spoken.push({ b, bi, li, line, tm: timings.beats[bi].lines[li] })));
+  // A change has resolved once the picture is at rest: wait out any operation starting or still moving then,
+  // so a scene swap (one hides, the next fades in) is measured on the new scene, not the blank frame between.
+  const rest = t => {
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const o of ops) if (o.at <= t + .005 && t < o.settled - .005) { t = o.settled; moved = true; }
+    }
+    return t;
+  };
+  const samples = [];
+  spoken.forEach(({ b, bi, li, line, tm }, k) => {
     const term = (line.ops || []).some(o => o.do === "term");
-    moments.push({ t: tm.end - .03, what: `${b.id} line ${li + 1}${term ? " (term on screen)" : ""}`, text: line.text });
-  }));
+    samples.push({ t: tm.end, what: `${b.id} line ${li + 1}${term ? " (term on screen)" : ""}`, end: true });
+    const limit = k + 1 < spoken.length ? spoken[k + 1].tm.start - .01 : timings.outro_start + .1;
+    (line.ops || []).forEach((op, oi) => {
+      const o = ops.find(x => x.beat === bi && x.line === li && x.index === oi);
+      if (o) samples.push({ t: Math.max(o.at, Math.min(rest(o.settled), limit)), what: `${b.id} line ${li + 1} after ${op.do}${op.el ? " " + op.el : ""}`, end: false });
+    });
+  });
+  samples.sort((a, b) => a.t - b.t || b.end - a.end);
+  const moments = [];
+  for (const s of samples) {
+    const near = moments.find(m => Math.abs(m.t - s.t) < .02);
+    if (!near) moments.push(s); else if (s.end) Object.assign(near, s);
+  }
 
   const measure = t => page.evaluate(t => {
     window.seek(t);
     const vis = el => { for (let e = el; e && e.id !== "stage"; e = e.parentElement) { if (e.style.display === "none") return 0; const o = e.getAttribute("opacity"); if (o !== null && +o < .5) return 0; } return 1; };
     const leaves = [];
     let order = 0;
-    for (const rootId of ["world", "ui"]) for (const el of document.getElementById(rootId).querySelectorAll("text,rect,circle,path,polygon,line,ellipse,polyline")) {
+    for (const rootId of ["world", "ui", "capband"]) for (const el of document.getElementById(rootId).querySelectorAll("text,rect,circle,path,polygon,line,ellipse,polyline")) {
       order++;
       if (!vis(el)) continue;
       if (el.dataset.shadow !== undefined) continue;
       if (el.getAttribute("fill") === "none" && !el.getAttribute("stroke")) continue;
       if (el.dataset.draw !== undefined && +el.getAttribute("stroke-dashoffset") > .9) continue;
-      const r = el.getBoundingClientRect(); if (r.width < 1 && r.height < 1) continue;
+      const b = el.getBoundingClientRect(); if (b.width < 1 && b.height < 1) continue;
+      // a caption's outline stroke is drawn outside its letters
+      const pad = rootId === "capband" ? (+el.getAttribute("stroke-width") || 0) / 2 : 0;
+      const r = { left: b.left - pad, top: b.top - pad, width: b.width + 2 * pad, height: b.height + 2 * pad };
       let grp = el.parentElement; while (grp && (!grp.id || grp.id.endsWith("__fit"))) grp = grp.parentElement;
       const m = el.getScreenCTM();
       let tileBox = null;
       if (el.tagName === "text") { const sib = el.parentElement.querySelector(":scope > rect:not([data-shadow])"); if (sib) { const q = sib.getBoundingClientRect(); tileBox = [q.left, q.top, q.width, q.height]; } }
-      leaves.push({ tag: el.tagName, id: el.id || (grp && grp.id) || "?", group: grp ? grp.id : "", ui: rootId === "ui", order,
+      leaves.push({ tag: el.tagName, id: el.id || (grp && grp.id) || "?", group: grp ? grp.id : "", ui: rootId === "ui", cap: rootId === "capband", order,
         x: r.left, y: r.top, w: r.width, h: r.height, txt: el.tagName === "text" ? el.textContent : "",
         fs: el.tagName === "text" ? parseFloat(getComputedStyle(el).fontSize) * Math.hypot(m.a, m.b) : 0, tileBox,
         filled: el.tagName !== "text" && !!el.getAttribute("fill") && el.getAttribute("fill") !== "none" });
@@ -43,7 +69,7 @@ module.exports = async function tight(page, lesson, timings, outdir, sheet) {
         rule, measured, message: msg});
       for (const e of els) boxes.push({t: mo.t, x:e.x, y:e.y, w:e.w, h:e.h});
     };
-    const world = L.filter(e => !e.ui), texts = L.filter(e => e.tag === "text" && e.txt.trim());
+    const world = L.filter(e => !e.ui && !e.cap), texts = L.filter(e => e.tag === "text" && e.txt.trim());
     for (const e of L) {
       if (e.x < 43.5 || e.x + e.w > 1036.5 || e.y < 40 || e.y+e.h > 1876.5) add("edge", `${e.id} ${e.txt ? `"${e.txt}" ` : ""}is ${Math.round(Math.min(e.x, 1080 - e.x - e.w, e.y))} px from the edge`, Math.min(e.x,1080-e.x-e.w,e.y,1920-e.y-e.h), e);
     }
@@ -64,7 +90,7 @@ module.exports = async function tight(page, lesson, timings, outdir, sheet) {
     const solid = L.filter(e => e.filled && e.w > 20 && e.h > 20);
     for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
       const a = solid[i], b = solid[j];
-      if (a.group === b.group || a.ui !== b.ui) continue;
+      if (a.group === b.group || a.ui !== b.ui || a.cap || b.cap) continue;
       if (a.group.startsWith(b.group + "_") || b.group.startsWith(a.group + "_")) continue;      // a part and its own sub-part
       const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
       if (ox <= 0 || oy <= 0) continue;
@@ -91,7 +117,7 @@ module.exports = async function tight(page, lesson, timings, outdir, sheet) {
   const effects = await page.evaluate(() => window.lessonEffects);
   if (sheet) {
     const thumbs = [];
-    for (const mo of moments) {
+    for (const mo of moments.filter(m => m.end || boxes.some(b => b.t === m.t))) {
       await page.evaluate(([t, boxes]) => {
         window.seek(t);
         document.querySelectorAll(".tightbox").forEach(e => e.remove());

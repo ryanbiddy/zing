@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import LessonError, data_path
 
+MAX_FONT = 10 * 1024 * 1024
 COLORS = {
     "ink": "#17171C",
     "paper": "#F4EDE0",
@@ -35,12 +36,21 @@ def load(look=None):
     fonts = {}
     for role, default in (("display", "Anton-Regular.ttf"), ("body", "ZingCaption-800.ttf")):
         value = spec.get("fonts", {}).get(role)
-        path = source.parent / value if value and source else data_path().parent / "fonts" / default
+        if value and source:
+            if not isinstance(value, str) or Path(value).drive or Path(value).root:
+                raise LessonError(f"Theme {role} font must be a relative path inside the theme folder: {value}")
+            path = (source.parent / value).resolve()
+            if not path.is_relative_to(source.parent):
+                raise LessonError(f"Theme {role} font must stay inside the theme folder: {value}")
+        else:
+            path = data_path().parent / "fonts" / default
         if path.suffix.lower() not in (".woff2", ".woff", ".ttf", ".otf") or not path.is_file():
             raise LessonError(f"Theme {role} font must be a local font file: {path}")
-        fonts[role] = (
-            "data:font/" + path.suffix[1:] + ";base64," + base64.b64encode(path.read_bytes()).decode("ascii")
-        )
+        with path.open("rb") as handle:
+            data = handle.read(MAX_FONT + 1)
+        if len(data) > MAX_FONT:
+            raise LessonError(f"Theme {role} font is over 10 MB: {path}")
+        fonts[role] = "data:font/" + path.suffix[1:].lower() + ";base64," + base64.b64encode(data).decode("ascii")
     return {
         "colors": colors,
         "grounds": grounds,

@@ -122,7 +122,6 @@ def line_files(root, lesson, seconds):
         "why_care",
         "everyday",
         "everyday_words",
-        "version",
     ],
 )
 def test_plan_checked_before_drawing(tmp_path, key):
@@ -335,7 +334,7 @@ def test_missing_librosa_leaves_bed_available(tmp_path, monkeypatch):
     assert grid is None and "skipped" in note
 
 
-def test_retake_can_repair_stale_timings(tmp_path):
+def test_revoiced_lines_repair_stale_timings(tmp_path):
     _, lesson = setup_files(tmp_path, skit())
     lines = line_files(tmp_path, lesson, 5)
     voice.generate(tmp_path, lines_dir=lines)

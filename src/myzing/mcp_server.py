@@ -2196,18 +2196,49 @@ def h_lesson_check(directory: str, plan_only: bool = False) -> dict[str, Any]:
     return _ok(**check(Path(directory).expanduser(), plan_only=plan_only))
 
 
+_LESSON_AUDIO = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus")
+_LESSON_INPUTS = {
+    "look": ("a theme .json file", (".json",)),
+    "lines_dir": ("a folder of line WAVs", None),
+    "take": ("an audio or video recording", _LESSON_AUDIO + (".mp4", ".mov", ".m4v", ".webm", ".mkv")),
+    "music": ("an audio file", _LESSON_AUDIO),
+}
+
+
+def _lesson_path(root: Path, name: str, value: str) -> Path:
+    """MCP callers write only inside the lesson folder and read only existing inputs of the right kind."""
+    path = Path(value).expanduser()
+    path = (path if path.is_absolute() else root / path).resolve()
+    if name == "out":
+        if path.suffix.lower() != ".mp4":
+            raise ValueError("out must be a .mp4 path")
+        if not path.is_relative_to(root):
+            raise ValueError(f"out must stay inside the lesson folder {root}; use the zing lesson CLI to write elsewhere")
+        return path
+    kind, suffixes = _LESSON_INPUTS[name]
+    valid = path.is_dir() if suffixes is None else path.is_file() and path.suffix.lower() in suffixes
+    if not valid:
+        raise ValueError(f"{name} must be {kind}: {path}")
+    return path
+
+
 def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "lines", "qwen"] | None = None,
                    voice: str | None = None, speed: float = 1.0, lines_dir: str | None = None,
                    take: str | None = None, human: bool = False, look: str | None = None,
                    music: str | None = None, music_credit: str | None = None, sheet: bool = False,
                    out: str | None = None) -> dict[str, Any]:
-    """Build in the background. Measures each spoken line before rendering. ElevenLabs sends text to its service."""
+    """Build in the background. Measures each spoken line before rendering. ElevenLabs sends text to its service.
+
+    Relative paths start at the lesson folder. out is a .mp4 inside that folder. look is a theme .json,
+    lines_dir a folder of line WAVs, take and music existing audio files.
+    """
     from myzing.lesson import jobs
     from myzing.factory.tools import FactoryError
     try:
-        paths = {k: Path(v).expanduser() for k,v in
-                 (("lines_dir",lines_dir), ("take",take), ("look",look), ("music",music), ("out",out)) if v}
-        return _ok(**jobs.build(Path(directory), background=True, provider=provider, voice=voice,
+        root = Path(directory).expanduser().resolve()
+        paths = {k: _lesson_path(root, k, v) for k, v in
+                 (("lines_dir", lines_dir), ("take", take), ("look", look), ("music", music), ("out", out)) if v}
+        return _ok(**jobs.build(root, background=True, provider=provider, voice=voice,
                                 speed=speed, human=human, sheet=sheet, music_credit=music_credit, **paths),
                    hint="Poll lesson_status(directory) for the video and receipt.")
     except (FactoryError, OSError, ValueError) as exc:
@@ -2219,10 +2250,10 @@ def h_lesson_status(directory: str) -> dict[str, Any]:
     from myzing.lesson import LessonError, jobs
     try:
         result = jobs.status(Path(directory))
-        if result["state"] == "failed":
-            return {**result, **_err(result["error"])}
+        if result.get("state") == "failed":
+            return {**result, **_err(result.get("error") or "Lesson build failed")}
         return _ok(**result)
-    except (LessonError, OSError, ValueError) as exc:
+    except (LessonError, OSError, ValueError, KeyError) as exc:
         return _err(str(exc))
 
 

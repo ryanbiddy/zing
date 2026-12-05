@@ -9,7 +9,7 @@ from . import LessonError
 
 def _fields(data: dict) -> dict:
     fields = dict(data)
-    version = fields.pop("version", None)
+    version = fields.pop("version", 1)  # files written before versioning are version 1
     if type(version) is not int or version != 1:
         raise LessonError("version must be 1")
     return fields

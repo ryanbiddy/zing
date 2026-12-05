@@ -9,7 +9,7 @@ from pathlib import Path
 
 from myzing.story.voice import generate as narrate
 from . import LessonError
-from .contract import require
+from .contract import HUMAN_MARKER, narration_digest, require
 
 
 def beat_grid(music):
@@ -33,7 +33,24 @@ def beat_grid(music):
     return None, "Beat sync skipped. This track has no steady beat."
 
 
-def generate(
+def generate(directory, *, human=False, **options):
+    """Write narration.wav and timings.json, and mark the narration human only when asked to."""
+    directory = Path(directory)
+    try:
+        timings = _generate(directory, human=human, **options)
+    except (OverflowError, MemoryError) as exc:
+        raise LessonError(
+            "A pause or the outro is too long to record. Keep each gap to 5 s or less and the outro to 30 s or less."
+        ) from exc
+    if human:
+        marker = {"version": 1, "narration_sha256": narration_digest(directory)}
+        (directory / HUMAN_MARKER).write_text(json.dumps(marker) + "\n", encoding="utf-8")
+    else:
+        (directory / HUMAN_MARKER).unlink(missing_ok=True)
+    return timings
+
+
+def _generate(
     directory, *, provider=None, voice=None, speed=1.0, lines_dir=None, take=None, human=False, music=None
 ):
     lesson = require(directory)

@@ -168,6 +168,29 @@ function compileOp(op, t) {
   }
 }
 
+// seconds until an operation's change is fully on screen (the defaults in compileOp); the tight check samples then
+function settle(op) {
+  const d = op.dur;
+  switch (op.do) {
+    case "show": return d ?? .34;
+    case "fade": return d ?? .35;
+    case "hide": return d ?? .22;
+    case "dim": return d ?? .3;
+    case "pulse": return .46;
+    case "shake": return .35;
+    case "draw": return d ?? .5;
+    case "undraw": return d ?? .3;
+    case "text": return op.pulse === false ? 0 : .37;
+    case "tint": return .25;
+    case "camera": return d ?? .8;
+    case "set": return d ?? .5;
+    case "label": return .34;
+    case "verdict": return .36;
+    case "term": return .38;
+    default: return 0;
+  }
+}
+
 // with music: things that pop (appear, swap, land, get named) move to the nearest half beat, at most an eighth of a second
 const HITS = new Set(["show", "fade", "hide", "label", "verdict", "tint", "term", "text"]);
 function onBeat(op, t) {
@@ -177,6 +200,7 @@ function onBeat(op, t) {
 window.build = async (lesson, timings, baseUrl, look) => {
   theme = look;
   window.lessonEffects = [];
+  window.lessonOps = [];
   document.documentElement.style.setProperty("--ink", look.colors.ink);
   for (const [role, family] of [["body", "LessonBody"], ["display", "LessonDisplay"]]) {
     const face = new FontFace(family, "url(" + look.fonts[role] + ")", {weight:"100 900", stretch:"75% 100%"});
@@ -223,7 +247,7 @@ window.build = async (lesson, timings, baseUrl, look) => {
   $("endcard").innerHTML = `<rect width="1080" height="1920" fill="${look.colors.yellow}"/>
     ${rows.map((row,i) => `<text x="72" y="${960+(i-(rows.length-1)/2)*168}" class="disp"
       font-size="${Math.min(144,144*920/tw(row,144,true))}">${esc(row)}</text>`).join("")}
-    <text x="72" y="1700" font-size="40">${timings.synthetic !== false || !["take","lines"].includes(timings.provider) ? "Narration is an AI voice." : ""}</text>`;
+    <text x="72" y="1700" font-size="40">${timings.human_voice === true ? "" : "Narration is an AI voice."}</text>`;
   const outroTopic = $("topic").cloneNode(true);
   outroTopic.removeAttribute("id");
   $("endcard").appendChild(outroTopic);
@@ -239,7 +263,11 @@ window.build = async (lesson, timings, baseUrl, look) => {
   caps = [];
   lesson.beats.forEach((beat, bi) => beat.lines.forEach((line, li) => {
     const tm = timings.beats[bi].lines[li];
-    for (const op of line.ops || []) compileOp(op, onBeat(op, wordTime(line, tm, op.at ?? 0) + (op.delay || 0)));
+    (line.ops || []).forEach((op, index) => {
+      const t = onBeat(op, wordTime(line, tm, op.at ?? 0) + (op.delay || 0));
+      compileOp(op, t);
+      window.lessonOps.push({ beat: bi, line: li, index, at: t, settled: t + settle(op) });
+    });
     // captions: one or two words at a time, in one fixed band
     const words = line.text.split(/\s+/), groups = [];
     for (const w of words) { const g = groups[groups.length - 1]; if (g && g.length < 2 && (g.join(" ") + " " + w).length <= 14 && !/[.,?!]$/.test(g[g.length - 1])) g.push(w); else groups.push([w]); }
