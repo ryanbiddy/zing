@@ -159,9 +159,9 @@ def run_owned(command, payload, *, cancel=None, progress=None, on_started=None, 
 
 
 @contextmanager
-def run_lock(root):
+def run_lock(root, *, folder="match-job", busy_message="A match already owns this output folder; poll match_status or wait."):
     """An OS-released lock survives cancellation without stale lock files."""
-    directory = root / "match-job"
+    directory = root / folder
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "run.lock").open("a+b") as stream:
         stream.seek(0)
@@ -169,7 +169,7 @@ def run_lock(root):
             empty = stream.read(1) == b""
         except PermissionError as exc:
             # Windows denies reading a byte another handle has locked.
-            raise ValueError("A match already owns this output folder; poll match_status or wait.") from exc
+            raise ValueError(busy_message) from exc
         if empty:
             stream.write(b"0")
             stream.flush()
@@ -182,7 +182,7 @@ def run_lock(root):
                 import fcntl
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise ValueError("A match already owns this output folder; poll match_status or wait.") from exc
+            raise ValueError(busy_message) from exc
         try:
             yield
         finally:

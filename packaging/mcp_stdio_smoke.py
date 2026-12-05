@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "story_check",
     "story_build",
     "story_status",
+    "lesson_new", "lesson_check", "lesson_build", "lesson_status",
     "factory_new",
     "factory_run",
     "factory_status",

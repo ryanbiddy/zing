@@ -868,6 +868,28 @@ def check_audio_ml() -> Check:
                        "model_verified": valid, "network_used": False, "runtime_probe": "package-metadata-only"})
 
 
+def check_lesson_beats() -> Check:
+    installed = _has_module("librosa")
+    return Check(
+        "lesson beat sync", OPTIONAL, installed,
+        "librosa is installed" if installed else "music will play without snapping lines to beats",
+        fix="" if installed else _install_command("librosa"),
+    )
+
+
+def check_lesson_qwen() -> Check:
+    external = os.environ.get("ZING_QWEN_PYTHON")
+    interpreter = os.path.isfile(external) if external else _has_module("qwen_tts")
+    model = os.environ.get("ZING_QWEN_MODEL")
+    configured = bool(interpreter and model and os.path.isdir(model))
+    return Check(
+        "lesson Qwen voice", OPTIONAL, configured,
+        "local interpreter and model configured; inference untested" if configured else
+        "Qwen needs a local CustomVoice model and a Python environment containing qwen_tts",
+        fix="" if configured else "Set ZING_QWEN_MODEL and, for an external interpreter, ZING_QWEN_PYTHON.",
+    )
+
+
 def run_checks(today: date | None = None) -> list[Check]:
     return [
         check_ffmpeg(),
@@ -888,6 +910,8 @@ def run_checks(today: date | None = None) -> list[Check]:
         check_factory(),
         check_audio(),
         check_audio_ml(),
+        check_lesson_beats(),
+        check_lesson_qwen(),
         check_uoink(),
     ]
 

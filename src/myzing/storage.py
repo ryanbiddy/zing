@@ -372,7 +372,7 @@ def write_status_at(d: Path, **fields: Any) -> Path:
     return path
 
 
-def read_status_at(d: Path) -> dict[str, Any] | None:
+def read_status_at(d: Path, *, filename: str = "status.json") -> dict[str, Any] | None:
     """``d/status.json`` as a dict, or None when genuinely absent.
 
     Transient failures retry briefly (main-red regression, 2026-07-19):
@@ -383,7 +383,7 @@ def read_status_at(d: Path) -> dict[str, Any] | None:
     """
     import time as _time
 
-    path = d / "status.json"
+    path = d / filename
     for attempt in range(20):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
