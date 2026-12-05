@@ -3,7 +3,7 @@
 Turn a local episode into short clips, study a reference video, render drafts
 and make memes through Hermes. This portable Agent Plugins v1 package starts
 your installed `zing serve-mcp` command over stdio and adds one skill. It exposes
-Zing's existing 44 tools. It contains JSON, Markdown and a license, with no code
+Zing's existing 51 tools. It contains JSON, Markdown and a license, with no code
 or runtime installer.
 
 It pairs with the Uoink plugin for saved references and local breakdown notes.
@@ -11,25 +11,25 @@ It pairs with the Uoink plugin for saved references and local breakdown notes.
 ## Install
 
 Use Hermes 0.23.0 or later. Install Zing first with Python 3.11 or later and uv.
-`myzing` is not on PyPI. This command installs from the source repository with
-the media extras, including MCP support.
+Zing 1.0.0rc1 is a release candidate. This command installs the pinned package
+with the media extras, including MCP support.
 
 ```sh
-uv tool install --from "git+https://github.com/ryanbiddy/zing" "myzing[all]"
+uv tool install "myzing[all]==1.0.0rc1"
 uv tool update-shell
 ```
 
-For only the MCP connection, replace `myzing[all]` with `myzing[mcp]`. That does
-not install the media extras. See the [source install guide](https://github.com/ryanbiddy/zing/blob/main/llms-install.md).
+Or use `pipx install "myzing[all]==1.0.0rc1"`. For only the MCP connection,
+replace `[all]` with `[mcp]` and keep the version pin. That does not install
+the media extras. The [install guide](https://github.com/ryanbiddy/zing/blob/main/llms-install.md) also covers source checkouts.
 
 Install FFmpeg and ffprobe 6.0 or later with libx264 and libass, and put both on
 PATH. The [OS install guide](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md) gives the commands. Reopen
 your terminal and run `zing doctor` to see which features are ready.
 
-Factory rendering also needs Node.js 20 or later, Chrome or Edge, and the
-[factory sidecar](https://github.com/ryanbiddy/zing/blob/main/tools/factory-sidecar/README.md). Keep a Zing source
-checkout, run `npm ci` in its `tools/factory-sidecar` folder once, and set
-`ZING_FACTORY_SIDECAR` to that folder's absolute path before starting Hermes.
+Factory rendering also needs Node.js 20 or later and Chrome or Edge. Run
+`zing factory setup` to install the bundled Node sidecar, then run
+`zing factory doctor`. See [factory setup](https://github.com/ryanbiddy/zing/blob/main/docs/FACTORY.md#setup).
 Set `ZING_BROWSER_PATH` if browser detection needs help. Model downloads need
 separate consent; installing the package does not fetch model weights.
 
@@ -54,8 +54,8 @@ version probe for this executable.
 ## Permissions and long calls
 
 The server is `untrusted` because it writes files and starts jobs. Hermes gates
-calls without `readOnlyHint: true`. All 44 Zing tools now declare hints, with
-14 marked read-only, including `factory_status`, `factory_prompt`, `get_prompt`
+calls without `readOnlyHint: true`. All 51 Zing tools now declare hints, with
+17 marked read-only, including `factory_status`, `factory_prompt`, `get_prompt`
 and the list tools. Those calls can run without an approval prompt under this
 rule. `zing_status`, `get_breakdown`, `get_render` and `match_status` remain gated
 because they can update stale job state. `zing_studio` writes temporary preview
@@ -78,6 +78,10 @@ Check the saved state before retrying a write.
   Internet Archive and Openverse, and can visit the named entity's site. Optional
   Pexels, Pixabay and Exa keys enable those services. Use `offline=true` for a
   factory project that must fetch nothing.
+- Story builds use the configured voice provider. ElevenLabs sends narration
+  text to its service using the user's key. Kokoro and supplied WAV lines stay
+  local. Story photos and music come from local files; the build does not
+  fetch them. Poll `story_status` after `story_build` returns.
 - A named meme template can download its blank image from `api.memegen.link`.
   Ordinary study can fetch missing OCR weights. Explicit speech setup downloads
   models. Ask before these downloads. The MCP tools do not publish or upload

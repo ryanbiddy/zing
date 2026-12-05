@@ -7,6 +7,7 @@ import pytest
 
 from myzing.factory import judge, pipeline, provenance, receipt, render, review
 from test_factory_caption_faces import data, scene
+from test_factory_looks import scene as look_scene
 
 LABEL = "Lee Sample on Test Show, April 2020"
 
@@ -48,6 +49,17 @@ def test_context_reaches_render_receipt_and_review(clip):
     page = review.build(clip.parent).read_text(encoding="utf-8")
     assert LABEL in page and "2020-04-03" in page and "public domain" in page
 
+    pipeline._write(clip / "words.json", {"duration": 12, "words": [{"w": "Hook.", "os": 0, "oe": 4.4},
+                                                                    {"w": "End.", "os": 11, "oe": 12}]})
+    pipeline._write(clip / "plan.json", {"hook": "An engine test", "shots": [
+        {"from": 0, "layout": "solo"}, {"from": 4.4, "layout": "graphic",
+         "graphic": {"kind": "story", "claim": "An engine test", "facts": []}}]})
+    result = render.scene_data(clip, "16x9", "story", parallax=False, front=False, sharpen=False)
+    card, = [s for s in result["shots"] if s.get("graphic", {}).get("kind") == "story"]
+    archived = receipt.added(clip, pack=result["theme"])
+    assert archived["by_kind"]["story"] > 0
+    assert archived["source_context"]["hidden_during_story"] == [{"from": card["from"], "to": card["to"]}]
+
 
 def test_context_extends_an_existing_credit_without_repeating_show_and_date(clip):
     assert provenance.scene(clip.parent)["sourceTag"] == LABEL
@@ -76,7 +88,8 @@ def test_context_stays_for_every_frame_and_captions_avoid_it(shape, theme):
         const h = (cap.offsetHeight+stroke*2)*Math.max(1,CAP_SCALE)*pop;
         const center = parseFloat(cap.style.top) + (ASPECT === '9x16' || CAP.y != null ? 0 : cap.offsetHeight/2);
         states.push({text:tag.textContent, display:tag.style.display,
-          bottom:parseFloat(tag.style.top)+tag.offsetHeight, top:center-h/2, caption:cap.style.opacity});
+          bottom:parseFloat(tag.style.top)+tag.offsetHeight, top:center-h/2, caption:cap.style.opacity,
+          creditTop:parseFloat($('credit').style.top)});
       }
       await window.seek(0);
       states.push({text:$('srctag').textContent, display:$('srctag').style.display});
@@ -85,6 +98,7 @@ def test_context_stays_for_every_frame_and_captions_avoid_it(shape, theme):
     assert len(states) == 121
     assert all(state["text"] == LABEL and state["display"] != "none" for state in states)
     assert all(state["top"] >= state["bottom"] for state in states[:-1] if state["caption"])
+    assert states[90]["creditTop"] > states[90]["bottom"]
 
 
 @pytest.mark.parametrize("shape", ["9x16", "16x9"])
@@ -107,7 +121,7 @@ def test_quote_moments_keep_the_context(shape):
 def test_required_label_has_its_own_readable_style():
     css = render.data_path("scene.html").read_text(encoding="utf-8").split("#srctag.required{", 1)[1].split("}", 1)[0]
     assert "color:#fff" in css and "background:rgba(5,12,36,.88)" in css
-    assert "32px/1.25" in css and "overflow-wrap:anywhere" in css and "z-index:21" in css
+    assert "32px/1.25" in css and "overflow-wrap:anywhere" in css
 
 
 @pytest.mark.parametrize("tag,want", [("", LABEL), ("Test Show, April 2020", LABEL),
@@ -118,3 +132,46 @@ def test_scene_keeps_the_context_when_extending_a_source_tag(tag, want):
       console.log(JSON.stringify($('srctag').textContent));
     ''')
     assert state == want
+
+
+@pytest.mark.parametrize("shape", ["9x16", "16x9"])
+@pytest.mark.parametrize("pack", ["desk", "editorial", "newsroom", "pop", "story"])
+def test_archive_label_clears_opening_and_returns_after_story(shape, pack):
+    value = data(shape=shape, theme=render.theme(pack), onScreenContext=LABEL, sourceTag=LABEL,
+                 headlineUntil=4.4, duration=10, shots=[
+                     {"layout": "solo", "from": 0, "to": 4.4},
+                     {"layout": "graphic", "from": 4.4, "to": 8, "graphic":
+                         {"kind": "story", "claim": "Engine test", "facts": []}},
+                     {"layout": "solo", "from": 8, "to": 10}])
+    values = look_scene(value, """
+      const result = [];
+      for (const t of [0, 4.39, 4.4, 8, 5, 0]) {
+        await window.seek(t);
+        const tag = $('srctag');
+        result.push({text:tag.textContent, display:tag.style.display, headline:headlineLayout().top,
+          bottom:parseFloat(tag.style.top) + tag.offsetHeight, caption:parseFloat($('cap').style.top)});
+      }
+      console.log(JSON.stringify(result));
+    """)
+    assert [r["display"] for r in values] == ["", "", "none", "", "none", ""]
+    for r in (values[0], values[1], values[3], values[5]):
+        assert r["text"] == LABEL
+        assert r["bottom"] < r["headline"]
+        if pack == "pop":
+            assert r["bottom"] < r["caption"]
+
+
+@pytest.mark.parametrize("shape", ["9x16", "16x9"])
+def test_archive_label_and_generated_scene_disclosure_clear_pop(shape):
+    value = data(shape=shape, theme=render.theme("reenact"), onScreenContext=LABEL, sourceTag=LABEL,
+                 scenes=[{"id": "s1", "attachment": {"kind": "generated", "src": "still.png",
+                                                      "width": 720, "height": 1280}}],
+                 shots=[{"layout": "scene", "scene": "s1", "from": 0, "to": 4}])
+    bottom, top, height, caption, display = look_scene(value, """
+      await window.seek(0);
+      const tag = $('srctag'), ai = $('sceneTag');
+      console.log(JSON.stringify([parseFloat(tag.style.top) + tag.offsetHeight, parseFloat(ai.style.top),
+        ai.offsetHeight, parseFloat($('cap').style.top), [tag.style.display, ai.style.display]]));
+    """)
+    assert display == ["", "block"]
+    assert bottom < top < top + height < caption

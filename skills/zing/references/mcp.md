@@ -1,6 +1,6 @@
 # MCP surface
 
-The current server has 44 tools. Inspect the connected client's tool schemas for
+The current server has 51 tools. Inspect the connected client's tool schemas for
 arguments and defaults; a client may prefix these names. Do not replace real
 tool calls with invented CLI commands. `zing serve-mcp --print-config` prints
 absolute interpreter paths for setup; launch the server on the media's machine.
@@ -32,11 +32,18 @@ client's SDK to supply them. There is no HTTP MCP endpoint.
 | `zing_moments` | Rank complete transcript windows from a cached clip or study; Estimated reasons and must-keep JSON, no model calls or automatic selection. |
 | `factory_new` | Start a clip-factory project from a local episode and optional SRT/VTT/word JSON. Set moments (0 = only clips you pick), mode, shapes, style pack, public-only visuals, focus (what to clip), show (Post/No calls teach its next episode), cutout and vocab. `uhd=True` saves 4K output in `factory.json` and doubles every shape's width and height. Smaller sources still render with a warning. `vocab=["Pompliano", "Starbase"]` saves exact spellings for transcription and caption fixes. Only supplied terms are used, within study's vocabulary limits. |
 | `factory_run` | Transcribe, cut, find visuals, check graphics and context, render and build the review page. Runs in the background and resumes after judgments. Zing makes no model calls. |
-| `factory_status` | State, pending judgment tasks, renders, context flag counts, visual requests with candidate counts, candidates and current picks, review page and network counts by host and purpose. |
+| `factory_status` | State, pending judgment tasks, renders, context flag counts, visual requests with candidate counts, candidates and current picks, review page and network counts by host and purpose. Returns `ok: false` with a reason when a completed run has failed clips and no renders. |
 | `factory_prompt` | One pending prompt; a pick attaches its contact sheet. Answer exactly as it asks. |
 | `factory_answer` | Save a validated JSON answer; then call `factory_run` again. |
 | `factory_clip` | Make a clip by hand: start and end seconds, a scout runner-up (`bench`), or new in and out points for an existing clip. The next `factory_run` cuts, plans and renders it. |
 | `factory_edit` | Edit `project`, `clip` synchronously. `action="rate"` takes `verdict="post"`, `"edits"` or `"no"` and optional `why`. `"hook"` takes `text`. `"copy"` takes `field` and `text`. `"visual"` takes `request` and zero-based `index` from status. `"word"` takes `index` and `new`, or `at`, `old` and `new`. `"render"` takes `shape` and `pack`, defaulting to `9x16` and `zing`. Returns changes, fact checks, context flags, receipt and pending tasks. |
+| `cover_new` | Copy a frame or extract one at a timestamp and write a starter cover.json. |
+| `cover_check` | Return field problems and resolution warnings. |
+| `cover_render` | Render the requested styles and sizes. Returns paths to the covers, sheet and receipt. |
+| `story_new` | Create a starter story folder from `directory`, `topic` and optional `look` (`cutout` by default, `headline`, `scrapbook` or `comic`). Panel looks have a source placeholder that must be replaced before building; headline has a valid fictional example with no panels. Existing files are kept. |
+| `story_check` | Read `directory/story.json`; return `valid`, `look`, `problems`, `warnings` and `notes`. Each message has `path` and `message`. No media work runs. |
+| `story_build` | Check, narrate, prepare cast portraits and any cut heads, prepare images, render and write a receipt in the background. Accepts provider, voice, speed, lines_dir, out, synthetic_voice, no_sfx and an optional look override, which does not rewrite the file. ElevenLabs sends narration text to its service using the user's configured key; Kokoro and supplied lines stay local. |
+| `story_status` | Read draft, running, done, failed or interrupted state for a story directory. Done includes video and receipt paths. Failed returns `ok: false` with an error. |
 | `match_start` | Background reference-plus-clips workflow; brief/answers, seed, resume, and explicit URL consent. Local models only; returns a project path for polling. |
 | `match_status` | Actual progress, ready count, comparison, failures and logs. `cancel=true` stops this server's owned match worker and descendants. |
 | `build_profile` | Aggregate studied sources with coverage and unjudged-source warnings. |
@@ -64,6 +71,24 @@ For episode Shorts, call `zing_studio(path="g", answers=...)`. Its answers use
 `project`. Confirm the plan with `zing_studio_run`, then call `factory_run`
 and poll `factory_status` using the returned project. Pending prompts use
 `factory_prompt` and `factory_answer`.
+
+For stories, call `story_new(directory, topic, look="cutout")` or choose
+`look="headline"`, `look="scrapbook"` or `look="comic"`, then read the bundled prompt
+with `zing story prompt`, and write the sourced story. Replace the source
+placeholder or fictional sample, then repeat `story_check` until valid.
+It reports the selected look; warnings and notes do not make the story invalid.
+Call `story_build` with an optional `look` override and poll
+`story_status`. A repeated build while that directory is running returns
+already_running. After an interrupted build, start it again. Review the video
+and receipt before posting; Zing does not publish it.
+
+Story `check`, `heads`, `images` and `render` never use the network. `find`
+and `fetch` use the network for Wikimedia Commons only. `voice` and `build`
+use the network only when the chosen provider is an online one, so
+`story_build` has an open-world hint. Choose ElevenLabs with
+`provider="elevenlabs"`, the CLI's `--provider elevenlabs`, or
+`ZING_TTS_PROVIDER=elevenlabs`. Zing marks its timings synthetic and keeps
+the AI voice credit.
 
 `study_video(..., save_source_to_uoink=True)` asks Uoink to save an HTTP or
 HTTPS source before the study starts. The flag defaults to `False` and has
@@ -110,6 +135,8 @@ In online CLI runs, Claude judge prompts go to Anthropic; picks containing your
 files still use the host judge. `factory_status` includes `network` with request
 counts by host and purpose and a one-line `summary`. It says
 `offline: nothing fetched` only when the offline project's ledger is empty.
+
+`factory_new(..., rank="jev")` scores transcript windows with Simple Jev and gives the scout a shortlist. Transcript text goes to Jev's API (`JEV_API_KEY`), Featherless (`FEATHERLESS_API_KEY`) or the free Featherless demo. `factory_status` shows `rank` with the reason when scoring failed. Offline projects refuse.
 
 Tools return `{ok: true, ...}` or `{ok: false, error: ...}`. Check the envelope:
 a transport success is not a successful study, render or text check.

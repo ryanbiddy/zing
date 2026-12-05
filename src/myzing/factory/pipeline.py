@@ -13,15 +13,17 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import campaign, context, cut, network, pick, plan, postcopy, provenance, render, review, scout, source, transcript_sync, visuals
+from . import campaign, color, context, cut, jev, network, pick, plan, postcopy, provenance, render, review, scenes, scout, source, transcript_sync, visuals
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
 
 MODES = ("context", "fun", "documentary", "launch")
-SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": "zing", "public": False, "parallax": True,
+SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": "desk", "public": False, "parallax": True,
             "cutout": False, "upscale": True, "uhd": False, "brand": None, "focus": None, "show": None, "vocab": [],
             "news": None, "offline": False, "visuals": None, "rights": "unknown", "channel": None, "source": None,
-            "uoink_ref": None, "no_sync_check": False}
+            "uoink_ref": None, "no_sync_check": False, "rank": None, "scene_tag": True,
+            "color_look": "source", "color_strength": .5, "color_exposure": 0.0,
+            "color_temperature": 0.0, "color_tint": 0.0}
 BENCH = 8                                           # the scout also lists up to this many runners-up to make by hand
 TASTE = 12                                          # past Post/No calls the scout learns from
 HAND = (3.0, 180.0)                                 # a clip picked by hand: shortest and longest, in seconds
@@ -71,8 +73,13 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     unknown = set(settings) - set(SETTINGS)
     if unknown:
         raise FactoryError(f"unknown settings: {', '.join(sorted(unknown))}")
+    settings.update(color.normalize(settings))
     if not isinstance(settings.get("offline", False), bool):
         raise FactoryError("offline must be true or false")
+    if type(settings.get("scene_tag", True)) is not bool:
+        raise FactoryError("scene_tag must be true or false")
+    if settings.get("rank") not in (None, "jev"):
+        raise FactoryError("rank must be jev")
     if not isinstance(settings.get("no_sync_check", False), bool):
         raise FactoryError("no_sync_check must be true or false")
     if offset is not None and (not isinstance(offset, (int, float)) or isinstance(offset, bool) or not math.isfinite(offset)):
@@ -135,6 +142,44 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
             _shift_transcript(project, media, offset)
     _write(project / "factory.json", {**SETTINGS, **settings, "created": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     return status(project)
+
+
+def configure_color(project: Path, **settings) -> dict:
+    """Read or atomically save validated project color settings; clips re-render on the next run."""
+    path = Path(project).resolve() / "factory.json"
+    cfg = _read(path)
+    if not isinstance(cfg, dict):
+        raise FactoryError(f"{path.parent} is not a factory project")
+    unknown = set(settings) - {key for key in SETTINGS if key.startswith("color_")}
+    if unknown:
+        raise FactoryError(f"unknown color settings: {', '.join(sorted(unknown))}")
+    checked = color.normalize({**cfg, **settings})
+    if settings:
+        _write(path, {**cfg, **checked})
+    return checked
+
+
+def _color_current(saved: dict, cfg: dict) -> bool:
+    """A source render needs no look version; a baked grade must match its recipe."""
+    wanted = color.normalize(cfg)
+
+    if "color" not in saved:             # pre-color outputs also used the pack's original CSS grade
+        return wanted["color_look"] == "source" and not color.active(wanted)
+    metadata = saved["color"]
+    if not isinstance(metadata, dict) or not isinstance(metadata.get("settings"), dict):
+        return False
+    try:
+        actual = color.normalize(metadata["settings"])
+    except (FactoryError, ValueError, TypeError):
+        return False
+    if type(metadata.get("active")) is not bool or metadata["active"] != color.active(actual):
+        return False
+    if not color.active(wanted):
+        # Choosing a preset suppresses the legacy pack's CSS grade, even at zero strength.
+        return not metadata["active"] and actual["color_look"] == wanted["color_look"]
+    return (actual == wanted and metadata["active"]
+            and type(metadata.get("version")) is int and metadata["version"] == color.VERSION
+            and type(metadata.get("look_version")) is int and metadata["look_version"] == color.LOOK_VERSION)
 
 
 def _transcript(project: Path, media: Path, say, vocab: list[str] | None = None) -> list[dict]:
@@ -214,7 +259,10 @@ def _sync_transcript(project: Path, media: Path, cfg: dict, segments: list[dict]
             why = {"no_cached_model": "no speech model is cached", "speech_off": "speech is turned off",
                    "too_little_speech": "too little speech was heard", "probe_error": "the speech probes could not run"}
             say(f"Zing skipped the transcript sync check because {why[saved['method']]}.")
-        _rebase_moments(project, offset)
+            if saved.get("error"):
+                say(saved["error"])
+        if saved.get("status") != "failed":  # a manual --offset can still resolve a mismatch
+            _rebase_moments(project, offset)
         cfg.update(transcript_offset=offset, transcript_sync=saved)
         _write(project / "factory.json", cfg)
     if saved.get("status") == "failed":
@@ -238,7 +286,8 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
         n = cfg["moments"]
         found = scout.check(judge.ask("scout", scout.prompt(segments, n + min(n, BENCH), mode,
                                                             focus=cfg.get("focus"), taste=taste(project, cfg),
-                                                            news=cfg.get("news"), brief=brief, channel=cfg.get("channel"))),
+                                                            news=cfg.get("news"), brief=brief, channel=cfg.get("channel"),
+                                                            ranked=_ranked(project, cfg, segments, say))),
                             segments[-1]["e"] if segments else None, brief=brief, mode=mode)
         moments = moments + found[:n]                # clips picked by hand before the scout keep their numbers
         data = {**data, "moments": moments, "bench": found[n:], "scouted": True}
@@ -270,6 +319,21 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
     moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode), "snapped": True} for m in moments]
     _write(path, {**data, "moments": moments})
     return moments
+
+
+def _ranked(project: Path, cfg: dict, segments: list[dict], say) -> str | None:
+    """The Jev shortlist for the scout prompt. A failure is recorded and the scout runs as before."""
+    if cfg.get("rank") != "jev":
+        return None
+    try:
+        ranked = jev.shortlist(jev.score(project, segments, say))
+    except Exception as exc:                        # never stops the factory
+        reason = " ".join(str(exc).split())[:300] or type(exc).__name__
+        _write(project / "rank.json", {"rank": "jev", "state": "failed", "reason": reason, "at": _now()})
+        say(f"Jev ranking skipped: {reason}")
+        return None
+    _write(project / "rank.json", {"rank": "jev", "state": "scored", "windows": len(ranked), "at": _now()})
+    return jev.block(ranked)
 
 
 # ----------------------------------------------------------------------------- steering by hand
@@ -365,7 +429,7 @@ def add_clip(project: Path, start, end, hook: str = "", *, basis: str = "video")
     sync = _read(project / "factory.json", {}).get("transcript_sync") or {}
     moment = {"hook": str(hook or "").strip()[:120], "why": "picked by hand", "topic": "", "score": "",
               "start": a, "end": b, "by": "hand"}
-    if basis == "transcript" and sync.get("status") == "pending":
+    if basis == "transcript" and sync.get("status") in {"pending", "failed"}:
         moment["basis"] = "transcript"
     elif basis == "transcript":
         offset = _read(project / "factory.json", {}).get("transcript_offset") or 0.0
@@ -504,10 +568,12 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
         except NeedsAnswer:
             waiting.append(f"{task}-copy")
     heard = _read(d / "words-heard.json", w)
+    pack = render.theme(cfg.get("pack", SETTINGS["pack"]))
     _checkpoint(stop)
     try:
         raw = plan.check(judge.ask(f"{task}-plan", plan.prompt(m, heard, cfg["mode"], cfg.get("brand"), cfg.get("vocab"),
-                                                               news=cfg.get("news"))), w["words"][-1]["oe"])
+                                                               news=cfg.get("news"), allow_scenes=pack.get("scenes") is True)),
+                         heard["words"][-1]["oe"], words=heard["words"], theme=pack)
     except NeedsAnswer:
         return waiting + [f"{task}-plan"]
     _write(d / "plan-raw.json", raw)
@@ -522,7 +588,7 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
             say(f"{task}: finding visuals for {len(reqs)} requests ({mode})")
             _write(visdir / "requests.json", reqs)
             visuals.find(reqs, visdir, "context" if mode == "launch" else mode, public=cfg.get("public", False), say=say,
-                         project=project, visuals=cfg.get("visuals"))
+                         project=project, visuals=cfg.get("visuals"), words=" ".join(x["w"] for x in w["words"]))
         manifest = _read(visdir / "manifest.json", {})
         if any(manifest.values()):
             saved = _read(visdir / "picks.json")
@@ -544,7 +610,10 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
                 found = pick.chosen(visdir, reqs, manifest, saved["picks"])
     final_path = d / "plan.json"
     inputs = [project / "answers" / f"{task}-{kind}.json" for kind in ("plan", "pick")] + [visdir / "picks.json"]
-    if _stage(final_path) is None or any(p.is_file() and p.stat().st_mtime > final_path.stat().st_mtime for p in inputs):
+    final = _stage(final_path)
+    requested = scenes.requests(raw, heard["words"], pack)
+    if (final is None or requested != final.get("scenes", [])
+            or any(p.is_file() and p.stat().st_mtime > final_path.stat().st_mtime for p in inputs)):
         plan.finalize(d, raw, found, cfg.get("brand"), cfg.get("news"))
         _forget_context(d, judge)
     try:
@@ -555,6 +624,8 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     post = _read(d / "post.json")
     if post is not None:
         updated = {**postcopy.require_tags(post, brief), "rights": src.get("rights", "unknown")}
+        if pack.get("scenes") or any(postcopy.SCENE_DISCLOSURE in post.get(k, "") for k in postcopy.FIELDS):
+            updated = postcopy.disclose_scenes(updated, _read(d / "receipt.json", {}))
         if updated != post:
             _write(d / "post.json", updated)
     elif brief:
@@ -562,7 +633,10 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     _arms(d, m, cfg, updated if post is not None else {})
     render.check_brief(d)
     theme, assets, _ = render.pack_data(cfg["pack"])
-    brand = {"theme": theme, **assets}
+    brand = render.project_logo(project, theme, assets)
+    scene_rows = scenes.inventory(d, scenes.planned(d)) if theme.get("scenes") else []
+    if not render.story_cut(theme, scene_rows):       # the render data carries rows only for the speaker-and-stills cut
+        scene_rows = []
     for shape in cfg["shapes"]:
         _checkpoint(stop)
         tag = render.suffix(shape, cfg["pack"])
@@ -572,8 +646,12 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
         if (not out.is_file() or out.stat().st_mtime < final_path.stat().st_mtime
                 or (data_file.is_file() and data_file.stat().st_mtime_ns > out.stat().st_mtime_ns)
                 or saved.get("scale", 1) != render.scale(cfg)
+                or saved.get("scenes", []) != scene_rows
+                or ("sceneTag" in saved and saved["sceneTag"] != cfg.get("scene_tag", True))
+                or not _color_current(saved, cfg)
                 or saved.get("disclosure") != campaign.disclosure(brief)
-                or any(saved.get(k) != brand.get(k) for k in ("theme", "fonts", "logo"))):
+                or saved.get("theme") != render.card_theme(theme, saved.get("shots") or [])
+                or any(saved.get(k) != brand.get(k) for k in ("fonts", "logo"))):
             say(f"{task}: rendering {shape} ({cfg['pack']})")
             render.render(d, shape, cfg["pack"])
     return waiting
@@ -585,6 +663,7 @@ def run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print,
 
 
 def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print, stop=None) -> dict:
+    from myzing.layout.detector import MissingModelError
     project = Path(project).resolve()
     if isinstance(judge, Judge):
         judge.validate = lambda task, value: _check_answer(project, task, value) \
@@ -613,6 +692,8 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
                 _clip(project, i, m, judge, media, cfg, words, say, **({"stop": stop} if stop else {}))
             except _Stopped:
                 raise
+            except MissingModelError as exc:
+                raise FactoryError(str(exc)) from exc
             except Exception as exc:                  # one bad clip never sinks the episode
                 failed[f"clip{i:02d}"] = str(exc)[:300]
                 say(f"clip{i:02d}: failed: {exc}")
@@ -635,7 +716,17 @@ def _finish(project: Path, judge: Judge, state: str, failed: dict | None = None)
     return status(project, judge)
 
 
+def run_error(result: dict) -> str:
+    failed = result.get("failed", {})
+    if result.get("state") != "done" or not failed or any(c.get("renders") for c in result.get("clips", [])):
+        return ""
+    reason = " ".join(str(next(iter(failed.values()))).split())
+    noun = "clip" if len(failed) == 1 else "clips"
+    return f"No clips rendered. {len(failed)} {noun} failed. {reason}".strip()
+
+
 def status(project: Path, judge: Judge | None = None) -> dict:
+    """Assemble the full report for ``zing factory status``. ``status.json`` is a lock-step marker only."""
     project = Path(project).resolve()
     judge = judge or Judge(project)
     cfg = _read(project / "factory.json", {})
@@ -667,6 +758,7 @@ def status(project: Path, judge: Judge | None = None) -> dict:
             "source": src, "rights": cfg.get("rights", "unknown"),
             "pending": judge.pending(), "clips": clips, "bench": bench, "usage": judge.usage(),
             "network": network.summary(project),
+            **({"rank": _read(project / "rank.json")} if (project / "rank.json").is_file() else {}),
             "review": str(project / "index.html") if (project / "index.html").is_file() else None}
 
 
@@ -680,7 +772,16 @@ def _check_answer(project: Path, task: str, value: dict) -> None:
         scout.check(value, segments[-1]["e"] if segments else None, brief=campaign.read(project),
                     mode=cfg.get("mode", "context"))
     elif kind == "plan":
-        plan.check(value)
+        if re.fullmatch(r"clip[0-9]+-plan", task):
+            d = project / task.rsplit("-", 1)[0]
+            cfg = _read(project / "factory.json", {})
+            heard = _read(d / "words-heard.json") or _read(d / "words.json", {})
+            words = heard.get("words") or []
+            plan.check(value, words[-1]["oe"] if words else None, words=words, theme=render.theme(cfg.get("pack", "desk")))
+        else:
+            if value.get("scenes"):
+                raise ValueError(f"bad plan task {task!r}")
+            plan.check(value)
     elif kind == "copy":
         missing = [k for k in postcopy.FIELDS if not isinstance(value.get(k), str)]
         if missing:
@@ -692,12 +793,15 @@ def _check_answer(project: Path, task: str, value: dict) -> None:
 def answer(project: Path, task: str, text: str | dict) -> dict:
     """Record an answer for a pending task (validated like the claude judge's answers)."""
     from .judge import parse
+    judge = Judge(Path(project))
     try:
         value = text if isinstance(text, dict) else parse(text)
         _check_answer(Path(project), task, value)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:       # the prompt stays pending for another try
+        if any(row["task"] == task for row in judge.pending()):
+            judge.record_rejection(task, str(exc), text)
         raise FactoryError(f"answer for {task} rejected: {exc}") from exc
-    Judge(Path(project)).save(task, value)
+    judge.save(task, value)
     if task.endswith("-context"):
         (Path(project) / task.rsplit("-", 1)[0] / "context.json").unlink(missing_ok=True)
     return {"task": task, "saved": True}
@@ -718,10 +822,14 @@ def redo(project: Path, task: str) -> None:
         for folder in ("answers", "pending"):
             for p in (project / folder).glob("clip[0-9][0-9]-*"):
                 p.unlink(missing_ok=True)
+    elif task == "jev":
+        (project / "answers" / "jev.json").unlink(missing_ok=True)
+        (project / "rank.json").unlink(missing_ok=True)
     elif kind == "plan":
         Judge(project).forget(f"{clip}-pick")
         shutil.rmtree(d / "visuals", ignore_errors=True)
         shutil.rmtree(d / "mattes", ignore_errors=True)
+        (d / "scenes" / "requests.json").unlink(missing_ok=True)
         (d / "plan.json").unlink(missing_ok=True)
         (d / "receipt.json").unlink(missing_ok=True)
         _forget_context(d)

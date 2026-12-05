@@ -23,7 +23,7 @@ def test_release_versions_match_every_surface():
     from myzing import __version__
     assert version == __version__
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert load("release_notes").notes(version, text)
+    assert load("release_notes").notes(version, text[text.index(f"\n## {version}\n"):])
 
 
 @pytest.mark.parametrize("surface", ["runtime", "registry", "package", "mcpb", "prompt", "lock", "pin"])
@@ -70,12 +70,13 @@ def test_wheel_audit_rejects_missing_data_and_private_files(tmp_path):
 
     write()
     assert audit(wheel)["ok"]
-    license_name = "myzing/_data/fonts/Anton-OFL.txt"
-    data = files.pop(license_name)
-    write()
-    with pytest.raises(AssertionError, match="Missing runtime file"):
-        audit(wheel)
-    files[license_name] = data
+    for font in ("Anton", "LilitaOne"):
+        license_name = f"myzing/_data/fonts/{font}-OFL.txt"
+        data = files.pop(license_name)
+        write()
+        with pytest.raises(AssertionError, match="Missing runtime file"):
+            audit(wheel)
+        files[license_name] = data
     files["zing-workspace/private.json"] = b"{}"
     write()
     with pytest.raises(AssertionError):
@@ -88,8 +89,8 @@ def test_release_workflow_is_manual_gated_and_tokenless():
     assert re.findall(r"^  (\w+):", triggers, re.M) == ["workflow_dispatch"]
     assert "options: [testpypi, pypi]" in triggers
     publish = text.split("\n  publish:", 1)[1].split("\n  draft-release:", 1)[0]
-    assert "needs: [build, fresh-install]" in publish
-    assert "name: ${{ inputs.target }}" in publish
+    assert "needs: [build, fresh-install, check-ci, testpypi]" in publish
+    assert "name: pypi" in publish
     assert "id-token: write" in publish and "secrets." not in publish
     assert "checkout@" not in publish and "run:" not in publish
     assert "--draft --prerelease" in text

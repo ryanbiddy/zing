@@ -403,7 +403,7 @@ def _record_engagement_if_earned(breakdown: Any, slug: str) -> None:
 
 ENGINE_MISSING = (
     "the study engine needs the study extras, which are not installed in "
-    'this Python: python -m pip install "myzing[study]" (they carry '
+    f"this Python. Run {doctor._install_command('myzing[study]')} (they carry "
     "scenedetect, faster-whisper and the OCR backend; the one-click .mcpb "
     "bundle installs only the MCP server, so this is the expected first "
     "step there). `zing doctor` names any tool still missing afterwards."
@@ -411,7 +411,7 @@ ENGINE_MISSING = (
 
 PROFILE_ENGINE_MISSING = (
     "the profile builder needs the study extras, which are not installed "
-    'in this Python: python -m pip install "myzing[study]"'
+    f"in this Python. Run {doctor._install_command('myzing[study]')}"
 )
 
 
@@ -1531,8 +1531,8 @@ def h_export_otio(edl_path: str, output_path: str = "") -> dict[str, Any]:
         from myzing.render.otio_export import OTIOExportError, export_otio
     except ImportError:
         return _err(
-            "OTIO export needs the render extras: "
-            'python -m pip install "myzing[render]"'
+            "OTIO export needs the render extras. Run "
+            + doctor._install_command("myzing[render]")
         )
     src = Path(edl_path).expanduser().resolve()
     out = (
@@ -1872,21 +1872,32 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
                   news_peg: str | None = None, news_links: list[str] | None = None,
                   uhd: bool = False, offline: bool = False, visuals: str | None = None,
                   rights: Literal["own", "licensed", "permission", "unknown"] = "unknown",
-                  brief: str | None = None, no_sync_check: bool = False) -> dict[str, Any]:
+                  brief: str | None = None, no_sync_check: bool = False,
+                  rank: Literal["jev"] | None = None,
+                  color_look: Literal["source", "cinematic-cool"] | None = None,
+                  color_strength: float | None = None, color_exposure: float | None = None,
+                  color_temperature: float | None = None, color_tint: float | None = None) -> dict[str, Any]:
     """Create a factory project from a local episode file and an optional caption file.
 
     mode "launch" assembles launch films from a long demo or interview (landscape first, the launch pack); brand_name,
     brand_url and cta feed its title and end card. mode "documentary" pairs with pack "documentary". cutout stands the
     speaker, lifted off their background, in front of the pictures (needs `zing factory fetch-cutout --yes`).
+    pack accepts desk (default), editorial, newsroom, story and other built-in or user packs.
+    story uses photo cards with a red claim bar and timed facts from the speaker's words.
     focus steers the scout ("the pricing argument", "funny moments"); show names the show, so Post/No calls on its
     episodes teach the scout for the next one. moments=0 scouts nothing: only clips made with factory_clip.
     vocab supplies exact spellings for transcription and captions. news_peg (today's news, one line) and
     news_links (articles about it) make each clip the backstory to that news, opening on a headline.
     uhd doubles every shape's output width and height for 4K sources.
+    rank="jev" scores transcript windows with Jev first and gives the scout a shortlist; the transcript text goes to
+    Jev's API or Featherless.
     offline fetches nothing. visuals names a folder of your images and videos for the pick step.
     rights labels the source and never blocks a clip. brief is a JSON campaign file checked before render.
     Supplied transcripts are checked with up to five speech probes before scouting. offset supplies the shift in
     seconds and skips that check, including offset=0. no_sync_check skips it without shifting the transcript.
+    color_look saves a footage preset before captions and graphics: source preserves original footage (the default),
+    cinematic-cool uses color_strength 0..1 (default .5), optional color_exposure -1..1 stops and
+    color_temperature/color_tint -.25...25. A strength of 0 retains only those explicit corrections.
     """
     from myzing.factory import pipeline
     from myzing.factory.tools import FactoryError
@@ -1900,7 +1911,10 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
                                brief=Path(brief).expanduser() if brief is not None else None,
                                **{k: v for k, v in {"moments": moments if moments != 8 or mode != "launch" else None,
                                                     "shapes": shapes, "pack": pack, "brand": brand, "focus": focus,
-                                                    "show": show, "vocab": vocab, "news": news}.items() if v is not None})
+                                                    "show": show, "vocab": vocab, "news": news, "rank": rank,
+                                                    "color_look": color_look, "color_strength": color_strength,
+                                                    "color_exposure": color_exposure, "color_temperature": color_temperature,
+                                                    "color_tint": color_tint}.items() if v is not None})
         return _ok(**result, hint="Call factory_run(project), then poll factory_status(project).")
     except (FactoryError, ValueError, OSError) as exc:
         return _err(str(exc))
@@ -1922,23 +1936,38 @@ def _run_factory(root: Path) -> None:
             _FACTORY_JOBS.pop(str(root), None)
 
 
-def h_factory_run(project: str, no_sync_check: bool = False, offset: float | None = None) -> dict[str, Any]:
+def h_factory_run(project: str, no_sync_check: bool = False, offset: float | None = None,
+                  color_look: Literal["source", "cinematic-cool"] | None = None,
+                  color_strength: float | None = None, color_exposure: float | None = None,
+                  color_temperature: float | None = None, color_tint: float | None = None) -> dict[str, Any]:
     """Advance the project in the background until it finishes or needs answers.
 
     Before scouting, no_sync_check skips transcript checks and offset sets a known shift in seconds.
+    Optional color settings persist for this project and invalidate older grades on the next render.
+    color_look is source or cinematic-cool; color_strength is 0..1, color_exposure -1..1 stops, and
+    color_temperature/color_tint -.25...25. Omitted values keep the saved settings. Source restores original footage.
     """
     from myzing.factory import pipeline
     from myzing.factory.tools import FactoryError
     root = Path(project).expanduser().resolve()
     if not (root / "factory.json").is_file():
         return _err(f"{root} is not a factory project; create one with factory_new")
+    color_settings = {key: value for key, value in {"color_look": color_look, "color_strength": color_strength,
+                      "color_exposure": color_exposure, "color_temperature": color_temperature,
+                      "color_tint": color_tint}.items() if value is not None}
     with _JOBS_LOCK:
         if str(root) in _FACTORY_JOBS:
+            if color_settings:
+                return _err("Wait for the factory run to finish before changing color settings.")
             if no_sync_check or offset is not None:
                 return _err("Wait for the factory run to finish before changing transcript sync.")
             return _ok(project=str(root), status="already_running", hint="Poll factory_status(project).")
         try:
+            if color_settings:
+                pipeline.color.normalize({**pipeline._read(root / "factory.json", {}), **color_settings})
             pipeline.configure_sync(root, no_sync_check=no_sync_check, offset=offset)
+            if color_settings:
+                pipeline.configure_color(root, **color_settings)
         except (FactoryError, ValueError, OSError) as exc:
             return _err(str(exc))
         thread = threading.Thread(target=_run_factory, args=(root,), name=f"zing-factory-{root.name}", daemon=True)
@@ -1959,6 +1988,8 @@ def h_factory_status(project: str) -> dict[str, Any]:
         result["state"] = "interrupted"
         result["hint"] = "The run stopped without finishing; factory_run resumes where it left off."
     result["running"] = running
+    if not running and (error := pipeline.run_error(result)):
+        return {**result, **_err(error)}
     return _ok(**result)
 
 
@@ -1970,6 +2001,8 @@ def h_factory_prompt(project: str, task: str) -> dict[str, Any]:
         return _err(f"no pending task '{task}'; factory_status lists what is pending")
     text = Path(match[0]["prompt_path"]).read_text(encoding="utf-8")
     text, images = split_prompt(text, root)
+    if reason := match[0].get("reason"):
+        text = f"Previous answer rejected: {reason}\n\n{text}"
     return _ok(task=task, prompt=text, images=images,
                answer_with="factory_answer(project, task, answer) where answer is the JSON object the prompt asks for")
 
@@ -2031,7 +2064,10 @@ def h_factory_edit(project: str, clip: str, action: Literal["rate", "hook", "cop
                    verdict: Literal["post", "edits", "no"] | None = None, why: str = "",
                    text: str | None = None, field: str | None = None, request: str | None = None,
                    index: int | None = None, at: float | None = None, old: str | None = None, new: str | None = None,
-                   shape: str = "9x16", pack: str = "zing") -> dict[str, Any]:
+                   shape: str = "9x16", pack: str = "desk",
+                   color_look: Literal["source", "cinematic-cool"] | None = None,
+                   color_strength: float | None = None, color_exposure: float | None = None,
+                   color_temperature: float | None = None, color_tint: float | None = None) -> dict[str, Any]:
     """Edit clipNN synchronously. Choose one action.
 
     rate needs verdict post|edits|no and optional why. hook needs text (up to 120 characters).
@@ -2039,7 +2075,9 @@ def h_factory_edit(project: str, clip: str, action: Literal["rate", "hook", "cop
     visual needs request and a zero-based index. factory_status lists candidates, counts and picks.
     word needs index and new, or at plus old and new. index is zero-based in clipNN/words.json;
     at is seconds in the edited clip, matched to the current word. Timings stay unchanged.
-    render takes shape 9x16|4x5|1x1|16x9 and pack (defaults 9x16 and zing).
+    render takes shape 9x16|4x5|1x1|16x9 and pack, including story (defaults 9x16 and desk).
+    Render color options override saved project values for this output only: color_look source|cinematic-cool,
+    color_strength 0..1, color_exposure -1..1 stops, color_temperature/color_tint -.25...25.
     Hook, visual and word edits re-render the project's shapes. Hook and word edits refresh fact and
     context checks. Returns changes, fact_check, context_flags, receipt and pending tasks.
     For pending context, use factory_prompt, factory_answer, then factory_run to finish the check.
@@ -2052,7 +2090,10 @@ def h_factory_edit(project: str, clip: str, action: Literal["rate", "hook", "cop
             if str(root) in _FACTORY_JOBS:
                 return _err("a factory run is in progress for this project; wait for factory_status to show it finished")
         result = edit.apply(root, clip, action, verdict=verdict, why=why, text=text, field=field,
-                            request=request, index=index, at=at, old=old, new=new, shape=shape, pack=pack)
+                            request=request, index=index, at=at, old=old, new=new, shape=shape, pack=pack,
+                            **{key: value for key, value in {"color_look": color_look, "color_strength": color_strength,
+                               "color_exposure": color_exposure, "color_temperature": color_temperature,
+                               "color_tint": color_tint}.items() if value is not None})
         return _ok(action=action, **result)
     except subprocess.SubprocessError as exc:
         detail = getattr(exc, "stderr", None) or str(exc)
@@ -2083,8 +2124,8 @@ def mcp_sdk_defect() -> str | None:
     except ImportError:
         return (
             "the MCP SDK is not installed in this Python - run "
-            'python -m pip install "myzing[mcp]" '
-            '(from a source checkout: pip install -e ".[mcp]")'
+            f"{doctor._install_command('myzing[mcp]')} "
+            '(or pip install -e ".[mcp]" in a source checkout)'
         )
     try:
         from mcp.server.mcpserver import MCPServer  # noqa: F401
@@ -2101,6 +2142,98 @@ def mcp_sdk_defect() -> str | None:
             'run python -m pip install "mcp>=2.3,<3"'
         )
     return None
+
+
+def h_cover_new(directory: str, frame: str | None = None, video: str | None = None,
+                at: float | None = None, style: Literal["clipping", "plate", "number", "quote"] | None = None) -> dict[str, Any]:
+    """Create cover.json from a local PNG, JPEG, WebP or a video and timestamp in seconds. Returns paths and face placement."""
+    from myzing.cover import cover_directory
+    from myzing.cover.starter import new
+
+    try:
+        return _ok(**new(cover_directory(directory), frame=frame, video=video, at=at, style=style))
+    except (TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        return _err(str(exc))
+
+
+def h_cover_check(directory: str) -> dict[str, Any]:
+    """Check a local cover.json and return every field problem and resolution warning."""
+    from myzing.cover import cover_directory
+    from myzing.cover.contract import load
+
+    try:
+        _, report = load(cover_directory(directory))
+        return _ok(**report)
+    except (ValueError, OSError, RuntimeError) as exc:
+        return _err(str(exc))
+
+
+def h_cover_render(directory: str, style: str = "all", size: str = "all", scale: int = 1,
+                   format: Literal["jpg", "png"] = "jpg") -> dict[str, Any]:
+    """Render local covers. Choose comma-separated styles and sizes or all. Returns image, sheet and receipt paths."""
+    from myzing.cover import cover_directory
+    from myzing.cover.render import render
+
+    try:
+        return _ok(**render(cover_directory(directory), style=style, size=size, scale=scale, format=format))
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        return _err(str(exc))
+
+
+def h_story_new(directory: str, topic: str, look: Literal["cutout", "headline", "scrapbook", "comic"] = "cutout") -> dict[str, Any]:
+    """Create a starter story for the calling agent to report and write."""
+    from myzing.story import StoryError, command
+
+    try:
+        result = command.new(Path(directory).expanduser(), topic=topic, look=look)
+        hint = ("Replace the fictional example with your sourced story, then call story_check(directory)."
+                if look == "headline" else
+                "Replace the source placeholder, write story.json, then call story_check(directory).")
+        return _ok(**result, hint=hint)
+    except (StoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
+
+
+def h_story_check(directory: str) -> dict[str, Any]:
+    """Return every story problem as a path and a message, with no media work."""
+    from myzing.story import StoryError, command
+
+    try:
+        report = command.check_report(Path(directory).expanduser())
+        return _ok(valid=not report["problems"], **report)
+    except (StoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
+
+
+def h_story_build(directory: str, provider: Literal["kokoro", "elevenlabs", "lines"] | None = None,
+                  voice: str | None = None, speed: float = 1.0, lines_dir: str | None = None,
+                  out: str | None = None, synthetic_voice: bool = False,
+                  no_sfx: bool = False, look: Literal["cutout", "headline", "scrapbook", "comic"] | None = None) -> dict[str, Any]:
+    """Build a checked story in the background, then poll story_status."""
+    from myzing.story import StoryError, jobs
+
+    try:
+        result = jobs.start(Path(directory), provider=provider, voice=voice, speed=speed,
+                            lines_dir=Path(lines_dir).expanduser() if lines_dir is not None else None,
+                            out=Path(out).expanduser() if out is not None else None,
+                            synthetic=synthetic_voice, no_sfx=no_sfx,
+                            **({"look": look} if look is not None else {}))
+        return _ok(**result, hint="Poll story_status(directory) for the video, receipt or failure.")
+    except (StoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
+
+
+def h_story_status(directory: str) -> dict[str, Any]:
+    """Read build state and finished paths without starting a build."""
+    from myzing.story import StoryError, jobs
+
+    try:
+        result = jobs.status(Path(directory))
+        if result.get("state") == "failed":
+            return {**result, **_err(result.get("error") or "Story build failed.")}
+        return _ok(**result)
+    except (StoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
 
 
 def _tool_annotations():
@@ -2181,6 +2314,20 @@ def _tool_annotations():
                                           idempotent_hint=True, open_world_hint=False),
         "still_render": ToolAnnotations(read_only_hint=False, destructive_hint=True,
                                         idempotent_hint=True, open_world_hint=False),
+        "cover_new": ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                     idempotent_hint=False, open_world_hint=False),
+        "cover_check": ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                       idempotent_hint=True, open_world_hint=False),
+        "cover_render": ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                                        idempotent_hint=True, open_world_hint=False),
+        "story_new": ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                      idempotent_hint=False, open_world_hint=False),
+        "story_check": ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                        idempotent_hint=True, open_world_hint=False),
+        "story_build": ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                                        idempotent_hint=False, open_world_hint=True),
+        "story_status": ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                         idempotent_hint=True, open_world_hint=False),
         "study_uoink_item": ToolAnnotations(read_only_hint=False, destructive_hint=True,
                                             idempotent_hint=False, open_world_hint=True),  # kept media can fall back to a URL
         "study_video": ToolAnnotations(read_only_hint=False, destructive_hint=True,
@@ -2547,11 +2694,11 @@ def build_server():
 
     tool(
         name="factory_new",
-        description="Start a clip-factory project from a local episode video and an optional SRT/VTT/word-JSON transcript (without one, Zing transcribes locally). Settings: moments (clips to make), mode context|fun (visual style), shapes (9x16, 1x1, 16x9), pack (style pack), public (only cleared/attribution visuals). vocab supplies exact spellings for transcription and captions. No downloads of the episode, no uploads, nothing posted.",
+        description="Start a clip-factory project from a local episode video and an optional SRT/VTT/word-JSON transcript (without one, Zing transcribes locally). Settings: moments (clips to make), mode context|fun (visual style), shapes (9x16, 1x1, 16x9), pack (desk by default, or editorial, newsroom, pop, reenact, story, zing, newsdesk, swiss, headline, documentary, launch or a user pack), public (only cleared/attribution visuals). The story pack pairs photos with timed facts from the speaker. color_look source|cinematic-cool and color_strength 0..1 set the footage grade before captions; optional color_exposure (-1..1 stops), color_temperature and color_tint (-.25...25) adjust it. Source preserves original footage. vocab supplies exact spellings for transcription and captions. No downloads of the episode, no uploads, nothing posted.",
     )(h_factory_new)
     tool(
         name="factory_run",
-        description="Advance a factory project in the background: transcribe, cut moments, find visuals (public archives and the named company's own site; stock libraries only with the user's keys), fact-check graphics against the spoken words, render each shape and build a local review page. Zing makes no model calls: when a judgment is needed (scout, per-clip plan and copy, per-clip visual pick) the run stops and factory_status lists it. Resumable.",
+        description="Advance a factory project in the background: transcribe, cut moments, find visuals (public archives and the named company's own site; stock libraries only with the user's keys), fact-check graphics against the spoken words, render each shape and build a local review page. Optional color_look, color_strength, color_exposure, color_temperature and color_tint save the project's footage grade before starting and invalidate older grades. Zing makes no model calls: when a judgment is needed (scout, per-clip plan and copy, per-clip visual pick) the run stops and factory_status lists it. Resumable.",
     )(h_factory_run)
     tool(
         name="factory_status",
@@ -2571,6 +2718,27 @@ def build_server():
         description="Save the JSON answer to a pending factory task (validated; a malformed answer is rejected with the reason). Then call factory_run to continue.",
     )(h_factory_answer)
     tool(name="factory_edit", description=h_factory_edit.__doc__)(h_factory_edit)
+
+    tool(name="cover_new", description=h_cover_new.__doc__)(h_cover_new)
+    tool(name="cover_check", description=h_cover_check.__doc__)(h_cover_check)
+    tool(name="cover_render", description=h_cover_render.__doc__)(h_cover_render)
+
+    tool(
+        name="story_new",
+        description="Create story.json and README-STORY.txt for a topic and optional look: cutout, headline, scrapbook or comic. Panel looks start with invented cast and a source placeholder; headline starts with a valid fictional example. The calling agent supplies reporting and writes the story; Zing makes no model calls. Existing story files are never replaced.",
+    )(h_story_new)
+    tool(
+        name="story_check",
+        description="Check a local story.json and return its look, valid, problems, warnings and notes. Messages are JSON objects with path and message. Source placeholders block building. No narration, image cutting or rendering runs.",
+    )(h_story_check)
+    tool(
+        name="story_build",
+        description="Check, narrate, prepare portraits and image props, and render a local story in the background. An optional look overrides story.json for this build. Cutout and comic cut heads; scrapbook uses taped portraits; headline uses large type. All support sound effects and licensed music. Returns started or already_running; poll story_status. Providers are kokoro, elevenlabs or supplied WAV lines. ElevenLabs sends narration text to its service using the user's configured key. No research model calls, downloads of story assets or publishing.",
+    )(h_story_build)
+    tool(
+        name="story_status",
+        description="Read a story build's draft, running, done, failed or interrupted state, plus finished video and receipt paths. Failed builds return ok=false and an error. Interrupted builds can be started again with story_build.",
+    )(h_story_status)
 
     for prompt_name in available_prompts():
         def _make(nm: str):

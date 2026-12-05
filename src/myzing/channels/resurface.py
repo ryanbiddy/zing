@@ -115,7 +115,7 @@ def _save(folder, data):
 <p>Original date {e(pick["date"])} · {e(pick["kind"])} · {pick["start"]:g}–{pick["end"]:g} seconds</p>
 <p>Rights · {e(pick["rights"])}</p><blockquote>{e(pick["quote"])}</blockquote>
 <h3>Why it fits</h3><p>{e(pick["why"])}</p>
-<h3>On screen for the whole clip</h3><p>{e(pick["on_screen_context"])}</p>
+<h3>On-screen archive label</h3><p>{e(pick["on_screen_context"])}</p>
 <h3>Risk note</h3><p>{e(pick["risk_note"])}</p></article>''')
     note = {"queued": "Waiting for review.", "waiting": "Waiting for a judge answer.",
             "no_candidates": "No candidates found.", "no_picks": "No picks passed review.", "ready": ""}[data["status"]]

@@ -2,12 +2,123 @@
 
 ## Unreleased
 
-- Add `zing resurface` to build an archive, review trends or supplied headlines,
-  and make a chosen Short with persistent dated context and recorded rights.
-- Add a local back-catalog archive and news-angle moment matcher with original
-  dates, incremental indexing, a JSON search fallback and checked judge answers.
-- Add resurface trend signals from Google Trends with publisher RSS fallback,
-  repeat suppression and optional Wikimedia pageview checks. Command wiring comes later.
+- Add `zing resurface` to index a show's archive, match past interviews to
+  trends or supplied headlines, and make a Short with its original date and
+  recorded rights. Transcript-timed picks follow the factory's sync offset.
+
+## 1.0.0rc1
+
+Release candidate for Zing v1. These notes cover merged PRs #401 through #605
+on main, newest first.
+
+### Changes since #452
+
+- Add the `story` factory pack and graphic: a photo, optional company-logo badge,
+  red claim bar and timed serif facts from the clip. Cards fill the frame in 9:16,
+  16:9 and 1:1 while captions pause. Missing photos fall back to text, and accepted
+  photos and logos retain their source and license on the receipt. Desk stays the default.
+- Render thumbnails and covers from a local video frame with `zing cover`. Choose from four styles and four sizes. Each set includes a contact sheet and a receipt with the source, rights and text.
+- Create, check and render cover files through the `cover_new`, `cover_check` and `cover_render` MCP tools.
+
+- Check comic story heads and cards against the captions after the camera tilts and zooms, and outro art that slides in while a caption is up.
+- Tell you to rerun `zing story heads` or `zing story images` when a prepared picture no longer matches its source or crop.
+- Apply factory exposure, temperature and tint when the colour look is `source`.
+- Let `zing story voice` and `build` measure the narration before checking whether timed cards collide.
+- Accept `--look` on `zing story voice` and `zing story images`.
+- Keep the AI voice credit on supplied recordings unless they are declared a human read.
+- Stop `zing story heads` from overwriting an original picture, and handle folders with `%` in their name.
+- Keep a finished story render and its build status when Windows is slow to release files.
+- Frame tight close-ups in 9:16 desk and editorial clips so captions sit below the speaker.
+- Use larger type on list cards when the items fit.
+- Add the `reenact` factory pack. Attach stills to spoken lines, keep the interview audio, and credit each image on the clip receipt. Generated scenes carry a disclosure in the post copy.
+- Add the `pop` pack. Each new caption line pops into place in Lilita One capitals.
+- Keep the first word of a `headline` story inside the frame when it pops in.
+- Add `zing story` to turn a sourced script into a narrated paper-cutout video.
+  Centre the comic opening with even margins and fit long credits without squashing type.
+  Start a draft from a topic, use JSON checks and the bundled writing prompt, and
+  build through the CLI or four story MCP tools. Reuse Kokoro, ElevenLabs or
+  supplied WAV lines with per-line pronunciation. Add timed word captions,
+  synthesized paper sounds and optional licensed music with voice ducking.
+  Cut frontal or profile heads with a retry when background leaks into a cut,
+  review a contact sheet, render MP4s or stills,
+  and keep source, photo, image, music and synthetic voice credits in the end card and receipt.
+  Check timed card/head overlaps and cards covering other cards. Find and fetch
+  licensed Commons pictures, then use them as taped photos or cutout image props.
+  Keep `check`, `heads`, `images` and `render` offline. `find` and `fetch`
+  use the network for Wikimedia Commons only. `voice` and `build` use the
+  network only when the chosen provider is an online one. Select ElevenLabs
+  with `--provider elevenlabs` or `ZING_TTS_PROVIDER=elevenlabs` to send
+  narration text with the user's configured key, mark timings synthetic
+  and keep the AI voice credit. Kokoro and supplied lines stay local.
+  Give the default outro a waving photo actor and larger credits that clear heads.
+  Add a `look` choice, with `cutout` as the default and `headline` for large
+  timed words on colour blocks. Headline needs no panels, brings in portrait
+  badges and keyword pictures, and keeps a full-width credits card. Generate
+  square face portraits without head cuts. Choose the look in a starter or
+  override it for check, render and build; record the choice in the receipt.
+  Add `scrapbook` for taped portraits on a scrolling paper page, without head
+  cuts, and `comic` for a camera that travels between ink-bordered frames.
+  Both reuse cutout's directed panels, props and cards. Check scrapbook photo
+  bounds and keep comic captions full size in screen space.
+  Let `heads --look NAME` prepare cast assets for a render override.
+  Level a tilted face from its eye line before cutting the head, so the cut
+  and the jaw line sit square on it.
+- Add a cinematic-cool footage preset with strength, exposure and white-balance
+  controls. Save it per project or channel, or override it for one render or
+  layered export. Grading precedes Zing's captions and graphics, keeps original
+  frames, and reuses a separate frame cache across output shapes.
+- Make takeaway text larger, wrap short quotes and shorten list holds. Keep picture
+  cards below headlines and reframe moving speakers by hard cut without a punch-in.
+- Add --rank jev. Before the scout reads a transcript, Jev scores every 40-90 second window for
+  substance, hook and payoff, and the scout gets the 15 strongest as a shortlist. With JEV_API_KEY set
+  an hour of audio scores in a few seconds; without a key the free Simple Jev demo is used, slower.
+  The network ledger also keeps every row when requests run in parallel.
+- Add three style packs, desk, editorial and newsroom, and make desk the default. They hold the
+  camera still between cuts, keep captions in one band below the chin as whole phrases, show the
+  headline only at the start (newsroom keeps it over a 16:9 strip), and use flat cards for numbers
+  and pictures. Pick one with --pack; zing and the other packs look as before.
+- Keep 9:16 and 1:1 crops clear of a show's own burned-in graphics. When a source
+  panel, paper or picture card covers part of the frame, the speaker crop shifts or
+  zooms so no cut-off sliver of it shows, and a clip never uses the same picture twice.
+- Frame webcams and grids the way an editor would. A 9:16 punch-in stops before the
+  face fills the panel, the picture blurs or the head is cut off, and a guest in a
+  webcam grid is shown inside their own tile with no slivers of the next one. Captions
+  stay off website pages and get a dark plate when they have to cross one. Pictures
+  whose titles name a place the clip never mentions rank last, the picker reads each
+  picture's title, and hands and chair backs no longer count as faces.
+- Keep nude and sexual pictures out of factory visuals. Picture searches, pick sheets
+  and saved picks skip them, and the picker is told to refuse them.
+- Keep words like 20%, salesforce.com and co-founder whole in captions instead of
+  splitting them at the punctuation, and find camera cuts between look-alike angles
+  of the same set so a 9:16 crop follows the speaker instead of the empty middle.
+- Show funnel graphics whole from the start, with dim rows that light up as each
+  number is said, and make the doctor's audio-ml fix name only the missing piece.
+  The release gate reads code scanning from the per-language CodeQL jobs that
+  GitHub runs on main.
+- Open the README with the clipping factory (long episode in, Shorts out, a
+  receipt on each), matching myzing.app, and pin every GitHub Action to a commit SHA.
+- Fix the round 2 release-check findings. Pin PyAV below 19 so fresh installs on
+  Python 3.12+ can transcribe. Add a decode smoke to doctor and the fresh-install
+  check. Report sync probe errors instead of silence. Make `zing factory doctor`
+  exit nonzero when not ready. Add a manual placement path for the face model.
+  Match install hints to the install method. Require suite-smoke and CodeQL at
+  the release gate. Polish factory renders (counter timing, panel fill, hook banner,
+  credit contrast and smaller files).
+- Pin every documented install to the release version, ship the factory's Node
+  sidecar files in the package with `zing factory setup` to install them, make
+  the README read correctly on PyPI, add project links and classifiers, and print
+  doctor fixes that match pipx, uv tool or pip installs.
+- Fold pending notes into the release, require CI on the released commit and a
+  successful TestPyPI upload before PyPI, pin build tools and check installs on
+  Python 3.11–3.14. Report missing optional models and render tools in doctor,
+  and fail factory runs that render no clips when at least one clip failed.
+- Keep original files when a copied match project omits them. Ignore broad roots
+  and roots inferred from workspace studies. Keep linked folders from blocking
+  resume and read path metadata once per load.
+- Reject invalid review ports and unreadable JSON transcripts. Measure the largest
+  reference face per frame and shorten crop searches. Keep review tokens out of
+  Studio files. Remove saved automatic moments when disabled and leave unchanged
+  briefs alone.
 - Fit factory text cards to each shot and output shape. Restore landscape caption
   sizes for the launch, headline and documentary packs. Keep speaker-top captions
   above graphic cards and shrink crowded list rows to prevent overlap.
@@ -39,13 +150,6 @@
 - Add a long episode path to `zing studio` with transcript suggestions,
   factory review, resume and an MCP hand-off. Give Uoink connection failures
   a startup hint instead of a contract update hint.
-
-## 1.0.0rc1
-
-Release candidate for Zing v1. These notes cover merged PRs #401 through #557
-on main, newest first.
-
-### Changes since #452
 
 - Check free queue slots through the existing schedule and honor legacy news IDs in
   brief history. Remove failed report temp files and use the planning duration probe

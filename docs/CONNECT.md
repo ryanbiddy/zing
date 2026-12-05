@@ -31,7 +31,7 @@ also get a guide.
 install links for the client's review flow. The command only prints the link.
 `zing serve-mcp --print-config [desktop|code]` keeps its existing output.
 
-Zing's MCP server gives any MCP client forty-four tools, plus the prompt
+Zing's MCP server gives any MCP client fifty-one tools, plus the prompt
 pack as slash commands:
 
 - **Start here:** `zing_studio` (stateless questions and a plan), `zing_studio_run` (confirmed a/b/d/f jobs with separate speech-download consent; poll or cancel by project). See [Studio](STUDIO.md).
@@ -44,6 +44,8 @@ pack as slash commands:
 - **Explain:** `zing_explain` (style card, reusable recipe and optional comparison; see [Explain](EXPLAIN.md))
 - **Moments:** `zing_moments` (Estimated transcript suggestions with must-keep JSON; see [Long interviews](MATCH.md#long-interviews)).
 - **Factory:** `factory_new`, `factory_run`, `factory_status`, `factory_prompt`, `factory_answer`, `factory_clip`, `factory_edit` (one long episode to a pack of social clips; the calling agent answers the judgment prompts and edits the clips; see [Clip factory](FACTORY.md))
+- Make covers with `cover_new`, `cover_check` and `cover_render`. They return paths and metadata for a local video frame. [Cover guide](COVER.md)
+- **Stories:** `story_new`, `story_check`, `story_build`, `story_status` (topic to a starter file, JSON checks, background video builds and progress; the calling agent writes the story; see [Cutout stories](STORY.md))
 - **Match:** `match_start`, `match_status` (reference plus clips to resumable drafts and rendered match reports; see [Match](MATCH.md))
 - **Profile:** `build_profile`, `get_profile`, `list_profiles`,
   `list_presets`
@@ -63,7 +65,7 @@ if it drifts, CI fails.)
 
 ## Tool hints
 
-All 44 tools declare read-only, destructive, idempotent and open-world hints.
+All 51 tools declare read-only, destructive, idempotent and open-world hints.
 Hints cover every supported argument combination. Hosts decide whether to ask
 for approval.
 
@@ -72,6 +74,9 @@ for approval.
 | `brief_questions` | yes | no | no |
 | `brief_save` | no | yes | no |
 | `build_profile` | no | yes | no |
+| `cover_check` | yes | no | no |
+| `cover_new` | no | no | no |
+| `cover_render` | no | yes | no |
 | `export_otio` | no | yes | no |
 | `factory_answer` | no | yes | no |
 | `factory_clip` | no | yes | no |
@@ -106,6 +111,10 @@ for approval.
 | `setup_taste` | no | yes | yes |
 | `still_concepts` | no | no | no |
 | `still_render` | no | yes | no |
+| `story_new` | no | no | no |
+| `story_check` | yes | no | no |
+| `story_build` | no | yes | yes |
+| `story_status` | yes | no | no |
 | `study_uoink_item` | no | yes | yes |
 | `study_video` | no | yes | yes |
 | `zing_explain` | no | no | yes |
@@ -133,10 +142,32 @@ its MCP handler has no `offline` argument. `zing_explain` can download with
 The separate CLI's Claude judge reaches Anthropic but is not called by these
 MCP tools.
 
+`story_new(directory, topic)` creates a starter file without replacing an
+existing story. Replace its source placeholder and write the narration, then
+use `story_check(directory)` until `valid` is true. Its `problems` list contains
+objects with `path` and `message`. `story_build(directory)` runs in the
+background; poll `story_status(directory)` for video and receipt paths or a
+failure. Story status is read-only. A stopped server leaves an interrupted
+build, which `story_build` can start again.
+
+Story builds use Kokoro, ElevenLabs or supplied WAV lines, cut heads and
+prepare image props. ElevenLabs sends narration text to its service using
+the user's configured key, so `story_build` has an open-world hint. Zing
+marks its timings synthetic and keeps the AI voice credit. Kokoro and
+supplied lines stay local. Story assets stay local and no video is posted.
+The build accepts provider, voice, speed, lines_dir, out,
+synthetic_voice and no_sfx options.
+
+For story commands, `check`, `heads`, `images` and `render` never use the
+network. `find` and `fetch` use the network for Wikimedia Commons only.
+`voice` and `build` use the network only when the chosen provider is an
+online one. Choose ElevenLabs with `--provider elevenlabs` or
+`ZING_TTS_PROVIDER=elevenlabs`.
+
 The server uses the official Python MCP SDK 2.3+ over stdio. Existing client
 launch commands still work. It accepts legacy initialization through
 `2025-11-25` and the stateless `2026-07-28` protocol. The current registry has
-44 tools and five prompts. STUDIO1 adds the guided front door; `match_start` gains an optional `studio_options` adapter argument. Existing arguments and defaults stay compatible. See [SDK 2 compatibility](MCP-SDK2.md)
+51 tools and five prompts. STUDIO1 adds the guided front door; `match_start` gains an optional `studio_options` adapter argument. Existing arguments and defaults stay compatible. See [SDK 2 compatibility](MCP-SDK2.md)
 for protocol details and the recorded SDK 1 baseline. Zing exposes no HTTP
 MCP endpoint.
 
@@ -149,17 +180,21 @@ runtime. It installs the dependencies recorded in its included lockfile.
 zing serve-mcp --print-config
 ```
 
-Prerequisites: Zing is not on PyPI in this release-preparation checkout.
-For the current candidate, run `uv build` and install the resulting wheel
-with the MCP extra:
+Zing 1.0.0rc1 is a release candidate. Install it with
+`pipx install "myzing[all]==1.0.0rc1"` or
+`uv tool install "myzing[all]==1.0.0rc1"`. Both include MCP support.
+For an MCP-only install, replace `[all]` with `[mcp]` and keep the version pin.
+
+To build from a source checkout, run `uv build` and install the wheel with
+the MCP extra.
 
 ```
 python -m pip install "./dist/myzing-1.0.0rc1-py3-none-any.whl[mcp]"
 ```
 
 The [public v0.1.0 pre-release](https://github.com/ryanbiddy/zing/releases/tag/v0.1.0)
-is an older build. See [the release guide](RELEASING.md) for the candidate's
-publication and one-command PyPI install instructions. Or install from source:
+is an older build. See [the install guide](INSTALL.md) for setup on each OS.
+Or install an editable source checkout.
 
 ```
 git clone https://github.com/ryanbiddy/zing && cd zing
@@ -319,8 +354,8 @@ optional setting — the Zing workspace directory (default `~/.zing`).
 **What is verified** (2026-10-22, Windows): MCPB CLI 2.1.2 validates and
 packs the manifest 0.4 bundle. Its exact launch command (`uv run --frozen
 --directory <bundle> --extra mcp python -m myzing.cli serve-mcp`) boots
-from the extracted archive with a fresh environment. Both legacy and
-`2026-07-28` stdio serve all thirty-two tools and all five prompt-pack prompts,
+from the extracted archive with a fresh environment. That check covered both
+legacy and `2026-07-28` stdio, the SDK 1 tool set and all five prompt-pack prompts,
 including `meme-writer`. Schemas, prompt bodies and representative results
 match the recorded SDK 1 baseline. **What still needs a
 human:** the Claude Desktop double-click dialog itself (GUI). If it

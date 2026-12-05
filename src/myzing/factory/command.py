@@ -16,6 +16,13 @@ def _clips(value: str) -> set[int]:
     return {int(x) for x in value.split(",") if x.strip()}
 
 
+def _port(value: str) -> int:
+    port = int(value)
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError("Port must be between 0 and 65535. Use 0 for any free port.")
+    return port
+
+
 def _time(value: str) -> float:
     """Seconds, or m:ss / h:mm:ss."""
     parts = value.strip().split(":")
@@ -25,7 +32,22 @@ def _time(value: str) -> float:
         raise argparse.ArgumentTypeError(f"not a time: {value!r} (use seconds or m:ss)") from None
 
 
+def _color_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--color-look", choices=("source", "cinematic-cool"),
+                        help="footage color preset; source restores the original (default: saved project setting)")
+    parser.add_argument("--color-strength", type=float, metavar="0..1",
+                        help="creative grade strength (default .5); 0 keeps only exposure and white-balance corrections")
+    parser.add_argument("--color-exposure", type=float, metavar="EV", help="exposure correction from -1 to 1 stops")
+    parser.add_argument("--color-temperature", type=float, metavar="VALUE", help="warm/cool correction from -.25 to .25")
+    parser.add_argument("--color-tint", type=float, metavar="VALUE", help="green/magenta correction from -.25 to .25")
+
+
+def _color_values(args: argparse.Namespace) -> dict:
+    return {key: value for key, value in vars(args).items() if key.startswith("color_") and value is not None}
+
+
 def _new_settings(new: argparse.ArgumentParser) -> None:
+    _color_arguments(new)
     new.add_argument("--transcript", type=Path, help="SRT, VTT or word JSON; without one the episode is transcribed")
     new.add_argument("--vocab", action="append", default=[], metavar="TERM,TERM",
                      help="names and terms to spell exactly; repeat or separate with commas")
@@ -46,7 +68,9 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
                      help="documentary uses archival photos and documents with the speaker as narrator. Pair with --pack documentary. "
                           "Launch assembles films from several spans of a demo or interview")
     new.add_argument("--shapes", type=_shapes, default=None, help="any of 9x16,4x5,1x1,16x9 (default 9x16,1x1; launch 16x9,1x1,9x16)")
-    new.add_argument("--pack", default=None, help="style pack (see 'zing factory packs'; default zing, launch for launch films)")
+    new.add_argument("--pack", default=None, help="style pack, including desk, editorial, newsroom, pop, reenact and story "
+                     "(see 'zing factory packs'; default desk, launch for launch films)")
+    new.add_argument("--no-scene-tag", action="store_true", help="hide the on-screen AI reenactment label")
     new.add_argument("--4k", dest="uhd", action="store_true", help="render every shape at twice its usual width and height")
     new.add_argument("--brand-name", help="the product's name for the title and end card in launch mode")
     new.add_argument("--brand-url", help="the product's url for the end card in launch mode")
@@ -56,6 +80,7 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
                      help="an article about the news peg (repeatable); clips open on its headline")
     new.add_argument("--public", action="store_true", help="only visuals cleared for reuse or with attribution")
     new.add_argument("--offline", action="store_true", help="fetch nothing; use the host judge and local media")
+    new.add_argument("--rank", choices=["jev"], help="score transcript windows with Jev and give the scout a shortlist")
     new.add_argument("--visuals", type=Path, metavar="DIR", help="use images and videos from this folder")
     new.add_argument("--no-parallax", dest="parallax", action="store_false",
                      help="keep photos flat instead of moving through their depth")
@@ -73,8 +98,10 @@ def _settings(args: argparse.Namespace) -> dict:
                 vocab=[term for group in (args.vocab or []) for term in group.split(",")],
                 mode=args.mode or "context", public=args.public, parallax=args.parallax, cutout=args.cutout,
                 upscale=args.upscale, uhd=args.uhd, offline=args.offline, visuals=args.visuals,
+                **({"scene_tag": False} if args.no_scene_tag else {}),
+                **_color_values(args),
                 **{k: v for k, v in {"shapes": args.shapes, "pack": args.pack, "moments": args.moments,
-                                     "focus": args.focus, "show": args.show}.items() if v is not None},
+                                     "focus": args.focus, "show": args.show, "rank": args.rank}.items() if v is not None},
                 **({"brand": {k: v for k, v in {"name": args.brand_name, "url": args.brand_url,
                                                "cta": args.cta}.items() if v}} if args.brand_name else {}),
                 **({"news": {"peg": args.news_peg, "links": args.news}} if args.news_peg or args.news else {}))
@@ -153,14 +180,19 @@ def run(argv: list[str]) -> int:
     action.add_argument("--word", nargs=2, metavar=("INDEX", "NEW"), help="fix a caption word; index starts at 0")
     action.add_argument("--render", metavar="SHAPE", help="re-render 9x16, 4x5, 1x1 or 16x9")
     edit.add_argument("--why", help="reason for --rate")
-    edit.add_argument("--pack", help="style pack for --render (default zing)")
+    edit.add_argument("--pack", help="style pack for --render, including story (default desk)")
+    _color_arguments(edit)
+    color = commands.add_parser("color", help="show or save the project's footage color settings")
+    color.add_argument("project", type=Path)
+    _color_arguments(color)
     redo = commands.add_parser("redo", help="forget one judgment so the next run asks again")
     redo.add_argument("project", type=Path)
-    redo.add_argument("task", help="scout, or clipNN-plan / clipNN-pick / clipNN-copy / clipNN-context")
+    redo.add_argument("task", help="scout, jev, or clipNN-plan / clipNN-pick / clipNN-copy / clipNN-context")
     ren = commands.add_parser("render", help="re-render one clip in a shape and style pack")
     ren.add_argument("clip", type=Path)
     ren.add_argument("--shape", default="9x16")
-    ren.add_argument("--pack", default="zing")
+    ren.add_argument("--pack", default="desk", help="style pack, including story (default desk)")
+    _color_arguments(ren)
     ren.add_argument("--4k", dest="uhd", action="store_true", help="save 4K output as the project's render setting")
     ren.add_argument("--no-parallax", dest="parallax", action="store_const", const=False, default=None,
                      help="keep photos flat for this render")
@@ -168,11 +200,25 @@ def run(argv: list[str]) -> int:
                      help="stand the speaker in front of the pictures for this render (default: the project's setting)")
     ren.add_argument("--no-upscale", dest="sharpen", action="store_const", const=False, default=None,
                      help="render small photos at their own size for this render")
+    scenes = commands.add_parser("scenes", help="inspect or attach stills requested for a clip")
+    actions = scenes.add_subparsers(dest="action", required=True)
+    inspect = actions.add_parser("list")
+    attach = actions.add_parser("attach")
+    for action in (inspect, attach):
+        action.add_argument("clipdir", type=Path)
+        action.add_argument("--json", action="store_true", help="print JSON (default)")
+    attach.add_argument("id")
+    attach.add_argument("file", type=Path)
+    attach.add_argument("--made-with", required=True)
+    attach.add_argument("--kind", required=True, choices=("generated", "photo", "own"))
+    attach.add_argument("--source", default="")
+    attach.add_argument("--license", default="")
     exp = commands.add_parser("export", help="export layers and a timeline for Premiere Pro or DaVinci Resolve")
     exp.add_argument("clipdir", type=Path, help="the finished clip folder")
     exp.add_argument("--shape", default="9x16", choices=("9x16", "4x5", "1x1", "16x9"), help="frame shape (default 9x16)")
-    exp.add_argument("--pack", default="zing", help="style pack (default zing)")
+    exp.add_argument("--pack", default="desk", help="style pack, including story (default desk)")
     exp.add_argument("--out", type=Path, help="output folder (default <clipdir>/export-<shape>)")
+    _color_arguments(exp)
     commands.add_parser("review", help="rebuild the local review page").add_argument("project", type=Path)
     approval = commands.add_parser("approval", help="write a local guest approval page")
     approval.add_argument("project", type=Path)
@@ -185,7 +231,7 @@ def run(argv: list[str]) -> int:
     learn.add_argument("--base", default="zing", help="pack to start from for anything not learned")
     serve = commands.add_parser("serve", help="open the local review dashboard for a project (127.0.0.1 only)")
     serve.add_argument("project", type=Path)
-    serve.add_argument("--port", type=int, default=8765, help="local port (default 8765; 0 picks any free port)")
+    serve.add_argument("--port", type=_port, default=8765, help="local port from 0 to 65535 (default 8765; 0 picks any free port)")
     serve.add_argument("--judge", choices=("host", "claude"), default="host", help="who answers when Run needs judgments")
     packs = commands.add_parser("packs", help="list or check style packs")
     packs.add_argument("--check", metavar="NAME", help="check pack files and font families; exit 1 on errors")
@@ -200,8 +246,18 @@ def run(argv: list[str]) -> int:
     for fetch in (depth, cut, up):
         fetch.add_argument("--project", type=Path, help="apply this project's network policy and ledger")
     commands.add_parser("doctor", help="check FFmpeg, Node, the sidecar, a browser and the models")
+    commands.add_parser("setup", help="install the factory sidecar with npm; needs Node.js 20 or newer")
     args = parser.parse_args(argv)
     try:
+        if args.command == "setup":
+            from .tools import setup
+            setup(say=lambda m: print(m, flush=True))
+            return 0
+        if args.command == "doctor":
+            from .tools import check
+            result = check()
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if all(result[name]["ok"] for name in ("ffmpeg", "node", "sidecar", "browser")) else 1
         from . import pipeline
         from .judge import Judge
         if args.command == "new":
@@ -239,6 +295,8 @@ def run(argv: list[str]) -> int:
                 raise ValueError("--why needs --rate")
             if args.pack is not None and args.render is None:
                 raise ValueError("--pack needs --render")
+            if _color_values(args) and args.render is None:
+                raise ValueError("color options need --render; use 'zing factory color PROJECT' to save settings")
             if args.rate is not None:
                 result = edit.apply(args.project, args.clip, "rate", verdict=args.rate, why=args.why or "")
             elif args.hook is not None:
@@ -250,21 +308,37 @@ def run(argv: list[str]) -> int:
             elif args.word is not None:
                 result = edit.word(args.project, args.clip, int(args.word[0]), args.word[1])
             else:
-                result = edit.rerender(args.project, args.clip, args.render, args.pack or "zing")
+                result = edit.rerender(args.project, args.clip, args.render, args.pack or "desk", **_color_values(args))
+        elif args.command == "scenes":
+            from . import scenes
+            if not (args.clipdir / "plan.json").is_file():
+                raise ValueError("the clip needs a finalized plan")
+            if args.action == "list":
+                result = scenes.inventory(args.clipdir, scenes.planned(args.clipdir))
+            else:
+                result = scenes.attach(args.clipdir, args.id, args.file, kind=args.kind, made_with=args.made_with,
+                                       source=args.source, license=args.license)
+        elif args.command == "color":
+            result = {"color": pipeline.configure_color(args.project, **_color_values(args))}
         elif args.command == "redo":
             pipeline.redo(args.project, args.task)
             result = {"task": args.task, "forgotten": True}
         elif args.command == "render":
-            from . import render
+            from . import color, render
+            path = args.clip.parent / "factory.json"
+            cfg = pipeline._read(path, {})
+            color.normalize({**cfg, **_color_values(args)})
             if args.uhd:
-                path = args.clip.parent / "factory.json"
-                cfg = pipeline._read(path)
-                if cfg is None:
+                if not path.is_file():
                     raise ValueError(f"{args.clip.parent} is not a factory project")
                 pipeline._write(path, {**cfg, "uhd": True})
             render.warn_uhd(args.clip.parent, say=lambda m: print(m, file=sys.stderr, flush=True))
-            result = {"rendered": str(render.render(args.clip, args.shape, args.pack, parallax=args.parallax, front=args.front,
-                                                            sharpen=args.sharpen))}
+            output = render.render(args.clip, args.shape, args.pack, parallax=args.parallax, front=args.front,
+                                   sharpen=args.sharpen, **_color_values(args))
+            result = {"rendered": str(output)}
+            if render.theme(args.pack).get("scenes"):
+                report = args.clip / "receipt.json" if cfg.get("pack") == args.pack else Path(output).with_suffix(".receipt.json")
+                result["skipped_scenes"] = pipeline._read(report, {}).get("skipped_scenes", [])
         elif args.command == "review":
             from .review import build
             result = {"review": str(build(args.project))}
@@ -273,7 +347,7 @@ def run(argv: list[str]) -> int:
             result = {"approval": str(build(args.project, args.out))}
         elif args.command == "export":
             from .export import export
-            result = export(args.clipdir, args.shape, args.pack, out=args.out)
+            result = export(args.clipdir, args.shape, args.pack, out=args.out, **_color_values(args))
         elif args.command == "learn-style":
             from .learn import learn
             result = learn(args.reference, args.name, args.sample, rounds=args.rounds, base=args.base,
@@ -302,10 +376,14 @@ def run(argv: list[str]) -> int:
                 print(json.dumps({args.check: {"ok": not errors, "errors": errors}}, indent=2, ensure_ascii=False))
                 return 1 if errors else 0
             result = {name: theme(name)["name"] for name in themes()}
-        else:
-            from .tools import check
-            result = check()
         print(json.dumps(result, indent=2, ensure_ascii=False))
+        if args.command in ("run", "status"):
+            for task in result.get("pending", []):
+                if task.get("reason"):
+                    print(f"{task['task']} answer rejected: {task['reason']}", file=sys.stderr)
+        if args.command == "run" and (error := pipeline.run_error(result)):
+            print(error, file=sys.stderr)
+            return 1
         return 0
     except subprocess.SubprocessError as exc:
         detail = getattr(exc, "stderr", None) or str(exc)

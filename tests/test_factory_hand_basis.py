@@ -54,6 +54,20 @@ def test_unknown_basis_is_refused(project):
         pipeline.add_clip(project, 100, 140, basis="audio")
 
 
+def test_failed_check_keeps_transcript_picks_for_manual_offset(project, monkeypatch):
+    pipeline.add_clip(project, 100, 140, basis="transcript")
+    monkeypatch.setattr(transcript_sync, "check", lambda *a, **k: {"status": "failed", "method": "probes"})
+    cfg = pipeline._read(project / "factory.json")
+    with pytest.raises(FactoryError, match="does not match"):
+        pipeline._sync_transcript(project, project / "ep.mp4", cfg, [], lambda m: None)
+    pipeline.add_clip(project, 200, 240, basis="transcript")
+    pipeline.add_clip(project, 300, 340)
+    monkeypatch.setattr(pipeline, "_shift_transcript", lambda *args: None)
+    pipeline.configure_sync(project, offset=30.0)
+    moments = pipeline.load_moments(project)["moments"]
+    assert [(m["start"], m["end"]) for m in moments] == [(130, 170), (230, 270), (300, 340)]
+
+
 def test_a_full_run_keeps_the_moved_pick(project, monkeypatch):
     """_moments loads moments.json before the sync check; it must not write the old times back."""
     pipeline.add_clip(project, 1373.36, 1452.96, basis="transcript")

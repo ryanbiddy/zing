@@ -82,7 +82,7 @@ def test_uhd_must_be_a_json_boolean(tmp_path, media, bad):
 def test_mcp_uhd_is_optional_and_tool_count_stays_44():
     pytest.importorskip("mcp")
     tools = asyncio.run(mcp_server.build_server().list_tools())
-    assert len(tools) == 44
+    assert len(tools) == 51
     schema = next(t.model_dump(by_alias=True)["inputSchema"] for t in tools if t.name == "factory_new")
     assert schema["properties"]["uhd"]["type"] == "boolean"
     assert schema["properties"]["uhd"]["default"] is False and "uhd" not in schema["required"]
@@ -120,7 +120,7 @@ def test_sidecar_gets_scale_without_changing_layout_or_names(tmp_path, monkeypat
     assert (got["W"] * got.get("scale", 1), got["H"] * got.get("scale", 1)) == (size if uhd else render.SHAPES[shape])
     enc = calls[-1]
     assert enc[enc.index("-c:v") + 1] == "libx264" and enc[enc.index("-pix_fmt") + 1] == "yuv420p"
-    assert enc[enc.index("-crf") + 1] == (20 if uhd else 18)
+    assert enc[enc.index("-crf") + 1] == 20
     if uhd:
         assert enc[enc.index("-level:v") + 1] == "5.1" and enc[enc.index("-profile:v") + 1] == "high"
         assert enc[enc.index("-maxrate") + 1] == "40M" and enc[enc.index("-bufsize") + 1] == "80M"

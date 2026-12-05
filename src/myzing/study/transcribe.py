@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from myzing.schemas import Word
+from myzing.word_joins import joins_previous
 
 from . import formats
 
@@ -46,6 +47,21 @@ class TranscribeResult:
     words: list[Word] = field(default_factory=list)
     provenance: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+
+
+def decode_smoke() -> None:
+    """Decode one second of PCM audio without loading or downloading a model."""
+    import io
+    import wave
+    from faster_whisper import decode_audio
+
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\0\0" * 16000)
+    audio.seek(0)
+    if len(decode_audio(audio, sampling_rate=16000)) != 16000:
+        raise RuntimeError("Speech audio decode returned the wrong number of samples.")
 
 
 def transcribe(
@@ -69,9 +85,10 @@ def transcribe(
             _load_model(name, local_files_only=True) if local_files_only else _load_model(name)
         )
     except ImportError:
+        from myzing.doctor import _install_command
         result.warnings.append(
-            "transcription skipped: faster-whisper not installed "
-            "(pip install myzing[study])"
+            "transcription skipped. faster-whisper not installed. "
+            f"Run {_install_command('myzing[study]')}"
         )
         return result
     except Exception as e:  # model download/load failure — skip, don't guess
@@ -210,18 +227,24 @@ def _collect_words(segments) -> list[Word]:
     """
     words: list[Word] = []
     for segment in segments:
+        first = len(words)
         for w in segment.words or []:
             text = w.word.strip()
             if not text:
                 continue
-            words.append(
-                Word(
-                    text=text,
-                    start=round(float(w.start), 3),
-                    end=round(float(w.end), 3),
-                    confidence=round(float(w.probability), 3),
-                )
+            word = Word(
+                text=text,
+                start=round(float(w.start), 3),
+                end=round(float(w.end), 3),
+                confidence=round(float(w.probability), 3),
             )
+            if len(words) > first and joins_previous(w.word, raw=True):
+                previous = words[-1]
+                previous.text += word.text
+                previous.end = word.end
+                previous.confidence = min(previous.confidence, word.confidence)
+            else:
+                words.append(word)
     words.sort(key=lambda w: (w.start, w.end))
     return words
 

@@ -58,10 +58,10 @@ media URL. Download it yourself only if you have the rights, then pass the local
 file. The project keeps the original publish date, selected span and news peg.
 Run the printed `zing factory run` command to finish the Short.
 
-The speaker, show and original month stay on screen for the whole clip, including
-quote moments. Captions avoid the label. Packs cannot hide it. The receipt and
-review page keep the same context. A mention stays a mention and does not make
-the person discussed the speaker.
+The archive label identifies the speaker or mention, show and original month.
+It stays visible through headlines, captions, quote moments and reenactments.
+A full-frame story card hides it until the card ends. The receipt lists those
+intervals, and the review page shows the label alongside the original date.
 
 Rights stay `unknown` unless the manifest row or root `archive.json` says
 `"rights":"public-domain"`, `"rights":"owned"`, or names an existing written
@@ -296,6 +296,13 @@ zing factory run talk --judge claude
 zing factory status talk           # review page: talk/index.html
 ```
 
+`zing doctor` reports core readiness and names missing optional models and render
+tools with their limits and fixes. `zing factory run` exits 1 when it finishes
+with no rendered clips and at least one failed clip. It prints a reason on stderr
+and keeps the same JSON on stdout. Runs waiting for answers, empty runs and runs
+with some rendered clips still exit 0. The MCP `factory_status` result reports
+`ok: false` for the same completed failure.
+
 Without `--transcript`, Zing reads the whole episode with a small speech model already
 on disk (`small` or `base`; an hour in about 5 minutes on a CPU) only to find the
 moments, then transcribes the chosen moments with your configured model for word
@@ -393,6 +400,22 @@ the clip for review. Missing tags are also flagged. Status reports `brief_flags`
 and `brief_errors`; the review page shows the details. Notes guide the scout
 but are not checked automatically.
 
+## Rank moments with Jev
+
+```bash
+zing factory new talk --media talk.mp4 --transcript talk.vtt --rank jev
+```
+
+`--rank jev` scores every 40 to 90 second stretch of the transcript with Simple Jev before the scout runs. Jev rates text on three questions: how strong the moment is, whether the first sentence hooks, and how it ends. The scout then gets the 15 best spans that do not overlap, as a hint. It still reads the whole transcript and still writes the hooks and cut points. Scores are saved in `answers/jev.json`, so a rerun does not score again. `zing factory redo PROJECT jev` forgets them. If scoring fails, `status` shows the reason under `rank` and the scout runs as usual.
+
+The transcript text is sent to Jev's API (`api.typesafe.ai`) or to Featherless. Offline projects refuse. Zing picks the host from your shell.
+
+- `JEV_API_KEY` is the recommended key. Zing sends scoring requests to Jev's API with model `jev-latest`. `TYPESAFE_API_KEY` works too, and `JEV_API_KEY` wins if both are set.
+- `FEATHERLESS_API_KEY` sends them to the Featherless classifier instead.
+- With no key, Zing uses the free Featherless demo. It allows 2 requests a second and 2k tokens per question, so a long episode takes minutes.
+
+Set the key in your own shell. Zing never writes it to a file or the network log. `ZING_JEV_MODEL` overrides the model name. Cost is roughly 1,000 input tokens per question, which is about $0.07 for an hour of audio at Featherless's beta price. Treat that as approximate.
+
 ## Cut from unreleased footage
 
 ```bash
@@ -418,6 +441,11 @@ the folder. Filenames help rank candidates. The pick step sees thumbnails and
 chooses a file or none. Selected files are copied into the project and credited
 as `Your file: <name>`. Online projects also search the public sources. Offline
 projects use only your files; without a usable file, the shot stays on the speaker.
+
+Each picture is used once per clip, in request order. A later pick of the same
+picture shows no visual for that moment. An unanswered row uses the next unused
+candidate that passes the content and place checks. If none remain, it shows no
+visual. The pick sheet still shows repeated pictures in every row where they appear.
 
 `network.jsonl` records factory network attempts, including failures. Each row has
 `at`, `host`, `purpose` and `bytes`. It never stores full URLs, query strings,
@@ -452,9 +480,11 @@ If two files map to the same project name, the second reports an error.
 `--limit N` caps new episode attempts per pass. Resumed projects do not use the limit.
 There is no limit by default. `--limit 0` only resumes existing projects.
 
-All settings from `factory new` also work here. A matching `.srt`, `.vtt` or word
-`.json` supplies the transcript, in that order. A matching `<stem>.info.json`
-supplies the title, `webpage_url`, `upload_date` and uploader or channel as the
+All settings from `factory new` also work here. A matching `.srt`, `.vtt` or
+`.json` supplies the transcript, in that order. JSON must contain readable words
+or segments. Batch and Studio skip metadata JSON beside an episode.
+A matching `<stem>.info.json` supplies the title, `webpage_url`, `upload_date`
+and uploader or channel as the
 source name, link, date and tag. Dates become `YYYY-MM-DD`. Explicit flags override
 these files. Settings apply when a project is first created.
 
@@ -569,7 +599,10 @@ the post. The **context check** looks for cuts and hooks that change the meaning
   You or your agent answer with
   `zing factory answer <project> <task> <file>` (or the `factory_answer` MCP tool),
   then run again. Answers are validated. Bad context answers are logged and skipped.
-  Other rejected answers leave the prompt pending.
+  For a rejected plan, `run` and `status` show the reason beside the task.
+  The JSON result and `factory_status` include `pending[].reason` and
+  `rejected_answer_path`. Open that file to see the rejected answer, then
+  submit the corrected plan and resume. This also works with `--judge claude`.
 - `--judge claude`: Claude Code's CLI answers. Calls run lean: a short system prompt,
   no MCP servers, skills or project files, and only the Read tool when an image must
   be seen. Each call's cost and tokens are logged to `answers/_usage.jsonl` and shown
@@ -620,7 +653,8 @@ the project. The existing number and quote fact checks still run.
 For reference matching, `zing match` and Studio can pick an Estimated moment
 when a clip exceeds the search limit. Sentence pauses under two seconds are
 allowed. The pick and its study path appear in `comparison.md` and survive
-resume. Use `--no-auto-moment` to choose it yourself, or find another with
+resume. Use `--no-auto-moment` to remove earlier automatic picks and choose it
+yourself. Spans you wrote stay in the brief. Find another with
 `zing moments clip.mp4 --project ./project --json`.
 See [long interviews](MATCH.md#long-interviews) for changing the saved brief.
 
@@ -662,6 +696,13 @@ MCP: `factory_new(..., focus=, show=)` and `factory_clip(project, start=, end=, 
   captions on the seam. Solo shots fill the frame from the header to the bottom.
   **4:5** (the LinkedIn and Instagram feed shape), **1:1** and
   **16:9** cut to full-screen visuals.
+- The solo hook shrinks to a small header after `hook_until`. Packs with
+  `hook_header` set to false hide the hook when that time ends. A `hook_until`
+  of zero hides it from the start.
+- Pictures and video fill their panel. Black padding baked into an asset is
+  cropped when matching borders are detected across sampled frames.
+  Visuals marked `fit: contain` stay whole over a blurred copy of the picture.
+  Picture credits keep their small type on a dark translucent background.
 - Captions target 2–4 words and at most 18 characters. Punctuation and pauses of
   0.3 seconds start a new group. Articles and connecting words stay with the words
   that follow when the limits allow. Short dangling words join a neighboring group.
@@ -672,20 +713,42 @@ MCP: `factory_new(..., focus=, show=)` and `factory_clip(project, start=, end=, 
   Headline panels keep their pack's placement.
   Speaker captions move clear of faces and hold their position for the whole phrase, including with `cap_y`.
   Graphic cards bound caption placement in either split order.
+  Whole pages also bound caption placement in 9:16 splits. Captions that overlap
+  a page use a dark rounded background, including kinetic captions. Packs keep
+  their own caption backgrounds. Photos and logos keep their existing look.
 - Lists center the title and all items as one block. Items fade in at fixed positions.
   Badges and text shrink when seven or more items need closer rows.
+- Counters start when the card appears and reach the final number by its `at`
+  time. Years and small numbers appear whole.
+- Funnels show dim bars at their final widths, with dim labels, from the start of the shot.
+  Each row lights up and reveals its number at its `at` time. The stack stays
+  centered below its title. Fewer rows get heavier bars.
 - A quote is the clip's one most quotable line, and the captions take over for it: the
   speaker stays on screen, dimmed, and the line builds word by word in the pack's quote
   face with its key words highlighted, then steps away and normal captions carry on.
-- Graphics (counter, list, funnel, quote) are built only from the clip's words. Every
+- A `story` card cuts away from the speaker while the audio continues. It pairs a
+  photo and an optional company-logo badge with a red claim bar and short serif
+  facts, revealed when spoken. Captions pause during the card. See [Story cards](#story-cards).
+- Graphics (counter, list, funnel, quote, story) are built only from the clip's words. Every
   drawn number must be spoken (spelled-out numbers count), a quote must be word for
   word, and a hook with an unspoken number is flagged. A graphic that fails becomes a
   shot of the speaker.
 - Speaker framing uses the pinned YuNet face model (`zing layout fetch-model`).
   Close-ups teach the frame what the main speaker wears; in wide shots it follows them.
-  Captions already burned into the source are cropped out.
+  Face boxes stay within 40% of the speaker panel height, with room above the brows for hair.
+  Source pixels scale up by at most 1.6 times. Cropping out burned-in captions can override these limits.
+  Temporary source panels, papers and picture cards get timed boxes in `cams.json`.
+  In 9:16 and 1:1, speaker crops shift to clear them, then zoom if needed, up to 2.2 times source size.
+  The crop changes at the graphic's start and end. If it cannot clear the box, it keeps the original framing.
+  Clear grid borders that agree across sampled frames keep each face inside its own tile.
+  If filling the panel would exceed the limits, the whole tile sits over the blurred background.
   With local OCR available, text cards without faces stay whole over a blurred background if the crop would cut text.
   Each shot checks its actual panel and output shape, including solo shots that fill the frame.
+  A closing group shot under half a second with no tracked face holds the previous
+  tracked frame through the final tail. Longer group shots and text cards stay whole.
+- Standard MP4 renders use H.264 CRF 20 with the slow preset, a 12 Mbps peak rate
+  and a 24 Mb buffer. File size depends on the footage. UHD keeps its existing
+  CRF 20, medium preset and 40 Mbps peak rate.
 - Photos move through their own depth: near things slide and grow against the
   background, as if a camera drifted past (Depth Anything V2 Small on the CPU, about
   0.5 s per photo plus a few seconds to encode the move). The move only shifts and
@@ -724,6 +787,8 @@ documentary, with the speaker as the narrator:
   the Internet Archive): period photographs, paintings, documents, letters, maps and
   portraits. No stock, no site captures. The picker keeps a period map or register of
   the exact subject as evidence instead of rejecting it as a scan.
+  It rejects unrelated places, police forces, teams and companies, including names
+  on cars, signs and jerseys. This rule also applies in context and fun modes.
 - The archival image fills the frame in every shape, moving through its depth; the
   speaker comes back on camera for opinions and emotional beats.
 - The `documentary` pack grades footage and photos to warm black and white with grain
@@ -790,8 +855,9 @@ GIPHY, KLIPY and Tenor are not used: their terms forbid baking clips into video.
 
 ## Style packs
 
-`--pack zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
+`--pack desk | editorial | newsroom | pop | reenact | story | zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
 (`zing factory packs`). A pack is one JSON file in `myzing/_data/factory/themes/`.
+`desk` is the default for podcast runs. `launch` stays the default for launch films.
 `zing` uses 78px heavy white capitals per 1080px of the frame's short side, a dark outline and a soft shadow.
 The active word turns yellow and grows slightly in place. There is no caption box.
 Long groups shrink to fit 900px. Other built-in packs with an explicit caption size scale it with frame width.
@@ -799,6 +865,191 @@ At 1920×1080, `launch` uses 89px, `headline` 103px and `documentary` 117px.
 Learned packs keep their height-based scaling.
 `headline` plays the clip above a solid panel that holds your source credit and the hook
 as a standing headline in condensed capitals, key words in the accent color.
+
+### Looks: desk, editorial, newsroom and story
+
+These four packs are built from what podcast clips do well. Pick one with `--pack`, for
+example `zing factory export talk/clip01 --shape 9x16 --pack editorial`. `desk` is the default.
+
+- The camera holds still. Shots change by hard cut only. There is no push-in, quote lean,
+  picture pop or parallax. A shot over 12 seconds gets at most two hard cuts to a 1.12x crop
+  of the same speaker. Shots longer than 6 seconds sample faces twice a second. A face that
+  leaves the middle half of the portrait crop for half a second triggers a new still frame,
+  at least 2 seconds after the previous cut. Shots with sideways movement over 8% of the
+  source width skip the punch. The usual crop rules for tiles and overlays still apply.
+- Captions sit in one band for the whole clip, below the lowest chin in the clip's face
+  shots. They never move to dodge a face. Whole phrases appear at once in sentence case,
+  with no active-word color. If a face in one shot sits in the band, that shot switches by a hard cut
+  to the black bar under its picture, or to y 1150. Captions hide while a takeaway card is up.
+- The headline comes from the hook as plain text. The source tag ("Show · Date") becomes a
+  kicker. With no tag the kicker is left out. Speaker name tags appear only when the project has
+  the speaker's name and role.
+- Counter and quote graphics become still takeaway cards. They hold at least 1.2 seconds,
+  never start in the first 3 seconds, and there are at most two per clip.
+  Quotes wrap into 2–4 balanced lines at 80–104 px on a 1080×1920 frame. Quotes over 12 words
+  are left out, or over 10 words in editorial. List cards start at 96 px and step down
+  by 8 px to fit the card and keep each item to two lines, down to 48 px. A long
+  title shrinks to fit the width.
+  Funnel and title cards use 64 px.
+  All three have 72 px outer margins. Their hold is capped at one second beyond the read time,
+  which is the greater of 1.2 seconds or 0.35 seconds per word plus 0.5 seconds.
+- Screenshots and low-resolution photos become a flat card with "Source: domain" under it.
+  Sharp photos and footage go full-bleed. Cutaways never start in the first 3 seconds.
+  While the desk or editorial headline is visible, flat cards leave 24 px below it.
+- The clip ends on a 1.8 second end card with the audio faded out.
+
+`desk` has a yellow headline plate and white captions with a black outline on a dark field.
+`editorial` uses a serif headline, left-aligned captions, flat scrims and light film grain.
+`newsroom` puts the whole source frame in a 16:9 strip on a dark field with a yellow rule.
+`story` keeps desk's caption treatment and uses red headline plates and photo cards, described below.
+All four also render at 16:9 with the same band rules. None uses a glow, a gradient field or
+uppercase running captions.
+
+In 9:16, desk and editorial frame the speaker for the whole clip if close-ups leave too
+little room under the chin for at least a quarter of the time faces are on screen
+(a tenth with pop captions, which never move). At 1080×1920,
+the picture runs from y 180 to 1330 and the caption band starts 30 px below it.
+
+`--pack pop` uses the desk layout with captions in Lilita One capitals, up to three
+words per line. Each new line pops into place in the accent color. The first line turns
+white when the second appears, then the next pair starts in the same spot. In 9:16 the
+pack aims to place captions below the lowest chin or the framed picture. In 16:9 they
+sit in the lower third. A custom pack with `"captions": "pop"` also needs a `look`.
+
+### Reenact a spoken story
+
+Start a factory project with `--pack reenact`. The speaker opens the clip. A still can take over the frame as the interview audio continues, then the picture cuts back to the speaker. The newest caption line glows red, green or cyan. Both lines stay in the same spot across the cut. To add a faint mark beneath them, put your logo in the project folder as `logo.png`.
+
+Run the project and answer its plan prompt as usual. For a narrative clip, the planner can add a `scenes` list. Each scene has an `id`, a `prompt`, and inclusive `first_word` and `last_word` indices. The prompt numbers the words starting at zero. Leave the list empty for commentary. Each still must illustrate something the speaker says. Describe people by role, approximate age, clothes and setting. Repeat each recurring character’s description verbatim. Exclude real names, requests for a person’s likeness, and lettering in the image.
+
+The first 2.5 seconds belong to the speaker. Each still gets 2 to 5 seconds, with at least 1.5 seconds of speaker between scenes unless both illustrate the same sentence. Together the stills can cover up to half the speech. The validator checks word bounds, timing and repeated character descriptions. The editor judges what the picture implies.
+
+After the plan is finalized, open `clip01/scenes/requests.json` for the prompts, shared style, requested pixel size, word spans and times. Make or choose the stills yourself, or give those requests to your agent. Zing reads local files. Attach one by its requested id, for example `arrival`:
+
+```bash
+zing factory scenes list talk/clip01 --json
+zing factory scenes attach talk/clip01 arrival station.png --kind generated --made-with "your image model"
+zing factory render talk/clip01 --shape 9x16 --pack reenact
+```
+
+Use a single-frame PNG, JPEG or WebP with at least 720 pixels on its shorter side. Video and animation are unsupported. Every attachment needs a `--made-with` credit. Use `--kind own` for your own picture. For `--kind photo`, also give the original `--source` URL and `--license` text. Zing copies the still to `scenes/<id>.<ext>` and saves its dimensions, byte count, SHA-256 and provenance in `scenes/manifest.json`. Attach again to replace it. A missing or changed attachment leaves the speaker visible, and the receipt names the skipped request.
+
+After attaching images, use the render command above for one shape, or `zing factory run talk --clips 1` to refresh all the project’s shapes. For an existing clip with an older plan, set the project pack to `reenact`, run `zing factory redo talk clip01-plan`, then run the project and answer the new plan prompt.
+
+The picture pushes in 4% over its hold. Landscape delivery centers a portrait image over a blurred copy so the subject fits. Each rendered scene gets a timed receipt entry with its prompt and credit. The render saves a `.receipt.json` beside the video and a `.post.json` when copy is available. The project pack also updates the clip’s usual `receipt.json` and `post.json`. Generated scenes add the line “Scenes are AI-generated reenactments, not real footage.” to the social copy and first comment. The small on-screen label reads “AI REENACTMENT.” To hide the label, pass `--no-scene-tag` at project creation or set `"scene_tag": false` in `factory.json`. The receipt records `"scene_tag": "off"` and the copy keeps its disclosure.
+
+Custom packs can enable scene requests with `"scenes": true`. To use the reenact caption treatment, start with its pack JSON. The caption center is 52% of frame height in portrait and 76% in square and landscape. Adjust `cap_center`, `cap_center_other`, `cap_accents`, `cap_accent_glow`, `cap_white_glow`, `vignette_strength` or `logo_opacity` there.
+
+### Footage color
+
+`cinematic-cool` adds blue-green shadows, deeper contrast and restrained warm
+highlights. It is an original procedural look, with reduced tinting of warm hues.
+Start at strength `0.5` and judge the faces in the finished clip.
+
+Save the look for an existing project, then render its clips:
+
+```sh
+zing factory color talk --color-look cinematic-cool --color-strength 0.5
+zing factory run talk
+```
+
+Run `zing factory color talk` without options to see the saved controls. New
+projects and folder batches accept the same options. Channel defaults carry into
+new projects:
+
+```sh
+zing channels color my-show --color-look cinematic-cool --color-strength 0.5
+zing factory new talk --media episode.mp4 --color-look cinematic-cool
+```
+
+Try a different strength on one clip without changing the project:
+
+```sh
+zing factory render talk/clip01 --color-look cinematic-cool --color-strength 0.7
+zing factory export talk/clip01 --color-look cinematic-cool --color-strength 0.7
+```
+
+| Control | Range | Default |
+|---|---|---|
+| `--color-look` | `source`, `cinematic-cool` | `source` |
+| `--color-strength` | 0 to 1 | 0.5 |
+| `--color-exposure` | -1 to 1 EV | 0 |
+| `--color-temperature` | -0.25 to 0.25; positive warms | 0 |
+| `--color-tint` | -0.25 to 0.25; positive adds magenta | 0 |
+
+Exposure and white balance are manual corrections applied before the creative
+look. They are not camera-profile detection or automatic shot matching.
+Strength zero removes the creative look but keeps explicit corrections.
+`--color-look source` bypasses all five controls and restores the original frames.
+Reset a saved project with `zing factory color talk --color-look source`.
+
+The grade runs on source footage before Zing adds captions, cards and logos.
+Added photos, screenshots and graphics keep their existing treatment. Text or
+logos already burned into the source video are graded along with it. An explicit
+footage look replaces a style pack's old speaker color filter; layout effects,
+such as an editorial takeaway's monochrome treatment, still apply.
+
+Original video and extracted frames stay unchanged. Graded frames are cached
+separately by frame content, controls and recipe version, and reused across
+shapes. Render data records the settings and color-space warnings. Layered
+exports include `color.json`; the grade is baked into the speaker layer.
+Each distinct set of controls keeps its own copy of the frames in the clip's
+`color-cache` folder. Old copies are not removed for you; delete the folder to
+free the space, and the next render rebuilds what it needs.
+
+Color grading needs the factory or color extra and FFmpeg. It supports SDR
+Rec.709 inputs. Tagged LOG/HDR needs an explicit conversion before use; missing
+tags produce a disclosed SDR assumption. A preset cannot recover another
+creator's exact LUT or lighting. See [color matching](color.md) for making a
+separate reference-matched LUT.
+
+MCP clients can set these five fields through `factory_new`, persist them through
+`factory_run`, or override them for `factory_edit(action="render")`. Changing a
+saved grade causes the next factory run to re-render affected clips.
+
+### Story cards
+
+Use `--pack story` for photo-led cards timed to a person's or company's number,
+deal or outcome. The pack keeps desk's fixed white captions, still camera and
+hard cuts. It uses the bundled Instrument Serif font for card text, licensed under
+the SIL Open Font License in `myzing/_data/fonts/InstrumentSerif-OFL.txt`.
+There is no font download and no yellow caption highlight.
+
+```sh
+zing factory new talk --media talk.mp4 --pack story
+zing factory render talk/clip01 --shape 16x9 --pack story
+```
+
+The planner uses `layout: "graphic"` with `graphic.kind: "story"`. A card has a
+single-line `claim` of at most 10 words and one to three `facts`, each with `text`
+of at most 14 words and an `at` time in clip seconds, inside that shot. The claim
+must be said or directly supported by the speaker; each fact must come from the
+clip. Outside facts are not supported. Facts cut in at their `at` times and stay
+in fixed positions. The photo and optional logo refer to IDs in `visual_requests`,
+using kinds `photo` and `logo` with the named `entity`.
+
+| Shape | Card layout |
+|---|---|
+| 9:16 | Photo across the upper portion, about 58% of the frame, fading into a near-black lower field. The red claim bar and centered facts sit below. |
+| 16:9 | Photo on the left, claim bar and facts on the right. |
+| 1:1 | Photo above, with a compact claim bar and centered facts below. |
+
+The logo sits near a right corner, clear of a detected face. Logos wider than
+2:1 use a pill-shaped badge. Other logos use a circle. If a tight
+close-up leaves no room, the photo fits within a dark field to keep both the face
+and badge visible. Captions pause for the entire card, as they do during a quote takeover;
+the fact lines carry the words. Text stays inside the
+[factory safe bounds](CAPTION-GEOMETRY.md#factory-card-safe-bounds).
+Cards hold for 3–6 seconds, capped near their read time. A clip gets at most two,
+after the first two seconds and after the opening headline has cleared.
+If a fact arrives too late to read before the cut, the claim and earlier readable
+facts stay on screen. `plan.json` lists each omitted fact and its time in `warnings`.
+
+If a photo is absent, unreadable, unsafe or not cleared for reuse, the card becomes
+text on the dark background without an empty photo area. A missing or rejected logo
+simply removes the badge. Each accepted photo and logo gets its own receipt entry
+with source and license, plus an on-screen credit. Logos are trademarks used to identify the company named.
+NC and ND license restrictions remain in force; adding a credit does not clear them.
 
 ### Brand kit
 
@@ -822,12 +1073,13 @@ logo files in `factory/packs/acme/`.
 
 Font files can be `.ttf`, `.otf`, `.woff` or `.woff2`. Use the family in
 `cap_font`, `hook_font` (or `pill_font`), `gfx_font`, `quote_font` or `panel.font`.
-The bundled families are Inter, Anton, IBM Plex Sans and Instrument Serif.
+The bundled families are Inter, Anton, IBM Plex Sans, Instrument Serif and Lilita One.
 Font weight defaults to 400 and style to `normal`.
 
-Logos can be `.svg` or `.png`. Choose `top-left`, `top-right` or `bottom-right`.
+Logos can be `.svg` or `.png`. Choose `top-left`, `top-right`, `bottom-right` or `under-captions`.
 The default is `top-right` at 72 pixels high in a 1080-wide frame. The logo scales
-with the frame and keeps one spot for the whole clip. It steps below the source tag
+with the frame. The under-caption position stays visible at the pack’s `logo_opacity` (default 0.35).
+A corner logo steps below the source tag
 and above a headline panel, and hides for a moment when the hook, a caption or a quote
 is drawn where it sits. Launch end cards show the logo once, centered above the brand name.
 
@@ -841,7 +1093,7 @@ All brand fields are optional.
 ## Finish in your editor
 
 ```bash
-zing factory export talk/clip01 --shape 9x16 --pack zing
+zing factory export talk/clip01 --shape 9x16 --pack desk
 ```
 
 Import `talk/clip01/export-9x16/timeline.xml` into Premiere Pro or DaVinci Resolve.
@@ -867,10 +1119,14 @@ and a null PSNR.
 
 ## Review dashboard
 
-Run `zing factory serve <project>` and open the printed link. It uses port 8765; pass `--port N`, or `--port 0` for any free port, when that one is taken or reserved. It includes a token
-for this server session, such as `http://127.0.0.1:8765/?t=TOKEN`. The page saves it
+Run `zing factory serve <project>` and open the printed link. It uses port 8765.
+Pass `--port N` to choose a port from 0 to 65535. Use `--port 0` for any free port.
+The link includes a token for this server session, such as
+`http://127.0.0.1:8765/?t=TOKEN`. The page saves it
 in an HttpOnly session cookie and removes it from the address bar. Open the new
 printed link after restarting the server. Requests without the cookie are refused.
+Studio prints the full link but saves the URL without its token in
+`studio-result.json` and `studio-session.json`.
 
 Watch each clip in every shape, rate it Post / Post with edits / No,
 swap a visual for another candidate, fix a hook or the copy, and re-render in another
@@ -919,6 +1175,8 @@ Each finalized plan writes `clipNN/receipt.json`. It lists pictures, graphics, q
 takeovers, name tags and title or end cards, with time ranges, sources and known
 licenses. It uses the clip's existing files. Ordinary hooks and captions do not count.
 An empty solo shot adds zero. Overlapping additions count once in the total.
+Story cards use receipt kind `story` for the claim and timed facts, plus separate photo and logo entries
+with their existing source and license records when those assets are used.
 
 The duration follows the render, including the last word's tail and any end card
 hold. Quotes follow the spoken words. Name tags count for up to 3.4 seconds.
@@ -1007,17 +1265,31 @@ action for each section. See [Compare a draft](EXPLAIN.md#compare-a-draft).
 ## Setup
 
 ```bash
-python -m pip install "myzing[factory]"
+python -m pip install "myzing[factory]==1.0.0rc1"
 zing layout fetch-model
 zing factory fetch-depth --yes          # optional: photos move through their depth
 zing factory fetch-cutout --yes         # optional: --cutout stands the speaker in front of pictures
 zing factory fetch-upscale --yes        # optional: small photos render sharp
-cd tools/factory-sidecar && npm ci     # pinned playwright-core; uses your Chrome or Edge
+zing factory setup                    # pinned playwright-core; uses your Chrome or Edge
 ```
+
+Install Node.js 20+ with npm first. `zing factory setup` prints the folder and
+`npm ci` before running it. It downloads the pinned Node dependency, not a browser.
+Run it again after upgrading Zing. It skips npm when the lockfile matches and
+Playwright is installed, and refreshes the shipped scripts.
+
+The sidecar uses `ZING_FACTORY_SIDECAR` when set, otherwise
+`tools/factory-sidecar` in a checkout, otherwise `factory-sidecar` under
+`ZING_HOME` (default `~/.zing`). The wheel includes the setup files.
+`tools/factory-sidecar` is the source of truth. Tests check that its packaged
+copies are identical.
 
 The renderer captures a deterministic `seek(t)` page frame by frame in a local Chrome
 or Edge (`ZING_BROWSER_PATH` overrides the lookup), then FFmpeg encodes it with the
-cut's audio. Set `ZING_FACTORY_SIDECAR` when the sidecar lives outside a checkout.
+cut's audio.
+
+The separate HyperFrames renderer needs a source checkout for now. See
+[HyperFrames setup](HYPERFRAMES-SIDECAR.md).
 
 ## Project layout
 

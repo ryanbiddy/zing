@@ -34,6 +34,6 @@ def review(project):
     src = _source(project)
     if not src.get("on_screen_context"):
         return ""
-    return (f'<p class="sub">On screen for the whole clip · {html.escape(scene(project)["sourceTag"])}</p>'
+    return (f'<p class="sub">On-screen archive label · {html.escape(scene(project)["sourceTag"])}</p>'
             f'<p class="sub">Original date {html.escape(src.get("date", ""))} · '
             f'Archive rights {html.escape(src.get("rights", "unknown"))}</p>')

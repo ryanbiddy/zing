@@ -3,6 +3,18 @@ const fs = require("fs"), path = require("path"), url = require("url");
 (async () => {
   const [scene, dataPath, outdir] = process.argv.slice(2);
   const DATA = JSON.parse(fs.readFileSync(dataPath, "utf8"));
+  // Freeze the verified pixels for this render. An editor can attach a replacement during capture.
+  for (const row of DATA.scenes || []) {
+    if (row.status !== "attached") continue;
+    const entry = row.attachment, ext = path.extname(entry.file);
+    const mime = {".png":"image/png", ".jpg":"image/jpeg", ".webp":"image/webp"}[ext];
+    if (!mime || !/^[a-z0-9][a-z0-9_-]{0,59}$/.test(row.id) || entry.file !== row.id + ext)
+      throw new Error("Invalid scene filename");
+    const bytes = fs.readFileSync(path.join(url.fileURLToPath(DATA.scenesDir), entry.file));
+    if (require("node:crypto").createHash("sha256").update(bytes).digest("hex") !== entry.sha256)
+      throw new Error(`Scene ${row.id} changed before capture. Run the render again.`);
+    entry.src = `data:${mime};base64,${bytes.toString("base64")}`;
+  }
   fs.mkdirSync(outdir, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.ZING_BROWSER_PATH,
     args: ["--allow-file-access-from-files"] });

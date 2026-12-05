@@ -18,8 +18,23 @@ The v1 guides are [Install](https://github.com/ryanbiddy/zing/blob/main/docs/INS
 [Troubleshooting](https://github.com/ryanbiddy/zing/blob/main/docs/TROUBLESHOOTING.md),
 [Privacy](https://github.com/ryanbiddy/zing/blob/main/docs/PRIVACY.md) and
 [Studio](https://github.com/ryanbiddy/zing/blob/main/docs/STUDIO.md).
-Until the PyPI release, use the source checkout. The planned package command
-is `pipx install "myzing[all]"` or `uv tool install "myzing[all]"`.
+Install release candidate 1.0.0rc1 with its exact version pin. The package command
+is `pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
+
+Doctor detects pipx and uv tool environments from the venv path. Extra install
+hints reinstall the pinned release with that tool. Other environments use pip.
+The speech check decodes a one-second WAV without loading a model. A broken
+decoder reports the error and the install command.
+
+For factory rendering, install Node.js 20+ with npm, then run `zing factory setup`.
+It prints the folder and `npm ci` before installing the pinned Node dependency.
+It uses `ZING_FACTORY_SIDECAR`, the checkout's `tools/factory-sidecar` if present,
+or `factory-sidecar` under `ZING_HOME` (default `~/.zing`), in that order.
+Run it again after upgrading Zing. A matching lockfile and installed Playwright
+skip npm; the shipped scripts are refreshed. Chrome or Edge must already be installed.
+HyperFrames is separate and needs a source checkout for now.
+`zing factory doctor` reports the Node path and version. It exits 1 if FFmpeg,
+Node 20+, the sidecar or a browser is missing or unusable.
 
 ## Choose a command
 
@@ -27,12 +42,14 @@ is `pipx install "myzing[all]"` or `uv tool install "myzing[all]"`.
 |---|---|
 | `zing record-cursor` | Local 60 Hz cursor/click and anonymous key-press timestamps; never key contents. |
 | `zing studio` | Guided creative session; recommendations, confirmation, saved answers and resume. |
-| `zing doctor` | Dependencies, caches and optional local Uoink health; ready can coexist with absent extras. |
+| `zing doctor` | Core readiness, caches and optional local Uoink health. Missing optional models and render tools name what is off and how to fix it. |
 | `zing setup --list` | List curated packs; interactive setup can study/download references. |
 | `zing explain` | Explain a local video as a style card; `--out DIR`, optional `--against VIDEO`. Offline models; URL downloads require explicit `--allow-download`. See [Explain](explain.md). |
 | `zing study` | Measure a URL/local video; `--raw` adds raw-footage evidence; `--transitions` enables v6. |
-| `zing factory` | `new` a project from a local episode (+ optional SRT/VTT), `run` it (host judge writes prompts; `--judge claude` asks Claude Code's CLI and logs cost), `status`, `answer`, `redo` (including `clipNN-context` to repeat a context check), `clip` (a stretch by start and end, or a scout runner-up) and `trim` (new in and out points), `render`, `review`, `approval` (local guest approval HTML with `--out FILE`), `serve` (local review dashboard: rate, see context flags, make clips from the transcript, trim), `learn-style` (a pack from a clip you like, checked against a sample render), `fetch-depth` (optional depth model that moves photos; `--no-parallax` keeps them flat), `fetch-cutout` (`--cutout` stands the speaker in front of pictures), `fetch-upscale` (sharper small photos), `packs` (`--check NAME` checks local font and logo files and font families; exits 1 on errors), `doctor`. Nothing is posted. |
-| `zing channels` | Watch sources, advance local projects, check approval, queue clips and make post kits and digests. YouTube uploads and owner analytics need a connection. Publishing defaults to off. |
+| `zing factory` | `setup` (install the pinned Node sidecar), `new` a project from a local episode (+ optional SRT/VTT), `run` it (host judge writes prompts; `--judge claude` asks Claude Code's CLI and logs cost), `status`, `answer`, `redo` (including `clipNN-context` to repeat a context check), `clip` (a stretch by start and end, or a scout runner-up) and `trim` (new in and out points), `render`, `color` (show/save footage preset and strength; cinematic-cool runs before captions, source resets it), `review`, `approval` (local guest approval HTML with `--out FILE`), `serve` (local review dashboard: rate, see context flags, make clips from the transcript, trim), `learn-style` (a pack from a clip you like, checked against a sample render), `fetch-depth` (optional depth model that moves photos; `--no-parallax` keeps them flat), `fetch-cutout` (`--cutout` stands the speaker in front of pictures), `fetch-upscale` (sharper small photos), `packs` (lists `desk` (the default), `editorial` and `newsroom` looks with still cameras and a fixed caption band, plus `story` (photo and spoken facts), `pop`, `reenact`, `zing`, `newsdesk`, `swiss`, `headline`, `documentary` and `launch`; pick one with `--pack`; `--check NAME` checks local font and logo files and font families; exits 1 on errors), `doctor`. Nothing is posted. |
+| `zing channels` | `color CHANNEL` shows/saves footage-color defaults for future projects. Watch sources, advance local projects, check approval, queue clips and make post kits and digests. YouTube uploads and owner analytics need a connection. Publishing defaults to off. |
+| `zing cover` | Create a cover from a local frame or video with `new`, fill in the source and text, then `check` and `render`. Use `styles` for the fields and sizes, and `prompt` for writing guidance. |
+| `zing story` | Start and build a narrated video with `cutout`, `headline`, `scrapbook` or `comic`: `new`, `prompt`, `check`, `voice`, `heads`, `images`, `find`, `fetch`, `render`, `build`. `new`, `check`, `heads`, `render` and `build` accept `--look NAME`. No source footage or publishing. |
 | `zing playbook` | Scout niches and view growth from public metadata. List/import contrasting Shorts, measure local media, request blind Gemini notes, and distill patterns. Video fetching requires `measure --download`; `notes` sends public URLs using `GEMINI_API_KEY`. CLI only; no automatic publication. |
 | `zing fonts` | List/fetch the pinned font library or rank candidates from saved caption geometry; matching stays offline. |
 | `zing project` | Init, scan, status, find-reference, resolve-reference and study-reference; verified local reuse without web fallback. |
@@ -63,18 +80,131 @@ is `pipx install "myzing[all]"` or `uv tool install "myzing[all]"`.
 | `zing resurface make BRIEF --pick N` | Start a factory project with the original date, selected span and news peg. Optional `--media PATH`, `--out PROJECT` and `--shapes 9x16,16x9`. Local media only. The dated context stays on screen and in the receipt and review. |
 | `zing connect` | List agent apps or print a config with `zing connect CLIENT`. `--json` includes location, notes and sources. `--deeplink` prints a Cursor or VS Code install link. Nothing is written. |
 
+## Stories
+
+```sh
+zing story new ./story --topic "a paper moon"
+zing story new ./headline-story --topic "a paper moon" --look headline
+zing story prompt
+zing story check ./story --json
+zing story voice ./story --provider kokoro --voice af_heart --speed 1
+zing story voice ./story --lines-dir ./recorded-lines
+zing story heads ./story --sheet
+zing story find "elephant" --limit 6 --json
+zing story fetch ./story "File:Your chosen file.jpg" --as image:elephant
+zing story images ./story --sheet
+zing story render ./story --stills 1,4,8
+zing story render ./story --out ./story/final.mp4
+zing story build ./story --lines-dir ./recorded-lines
+zing story build ./story --look headline --lines-dir ./recorded-lines
+```
+
+`story.json` holds 4 to 14 beats, cast and source links, plus pictures and
+look-specific fields. Each line is at most 22 words; narration totals at most
+160 words. `new` creates a starter and README-STORY.txt. The default `cutout`
+starter has a source placeholder that must be replaced before building.
+The `headline` starter is a valid fictional example with no panels. Replace
+its sample lines and source for reporting. `prompt` prints the bundled
+writing instructions. Write, check, fix and repeat before generating media.
+
+`cutout` is the default `look`. Use `headline` for claims, numbers, quick
+explainers and stories with no good photo. Use `cutout` for people doing
+things in places, with paper sets, props and cards. Use `scrapbook` for pictures
+and documents, or when a face photo is hard to cut. Use `comic` for events
+with a punchline. Vary looks across a series.
+`new --look NAME` writes the choice; `check`, `heads`, `render` and `build` accept the
+same flag as an override for that run without changing the file.
+When switching from portraits to comic, run `heads --look comic --sheet`
+before `render --look comic`. `build --look comic` prepares the cuts too.
+
+`scrapbook` and `comic` reuse the same directed panels as `cutout`.
+Scrapbook uses taped portraits and moves down a paper page. Its checks reserve
+the photo card's box instead of the puppet head. Comic puts cutout scenes in
+bordered frames on one page; the camera opens wide, then travels from frame
+to frame at 0.9 scale. Its chapters sit in yellow frame captions. The top
+chips and spoken captions stay full size in screen space.
+
+`headline` reads beats, cast names in line `text`, image `keywords` and
+sources. Short lines work best; more than 16 words gets a warning. Digits
+take the accent colour. Names trigger portrait badges; keywords trigger
+pictures. `panels`, including custom outros, and `captions` are ignored.
+`check` notes ignored panels and skips panel, overlap and caption-band checks.
+It still checks scripts, sources, rights and timing.
+
+For `cutout` without `--look`, `check --json` keeps its list of path/message
+objects. For another look or an explicit `--look`, it returns `look`, `problems`,
+`warnings` and `notes`, with path/message objects in each list. Only problems
+fail the check. Read the full contract in
+[Stories](https://github.com/ryanbiddy/zing/blob/main/docs/STORY.md).
+
+Voice uses Zing's provider choice by default, or `--provider kokoro`,
+`--provider elevenlabs` or `--provider lines`. `--lines-dir` selects lines.
+Kokoro needs `kokoro-onnx` installed separately and local model files found
+through `ZING_KOKORO_HOME`; `ZING_KOKORO_MODEL` and `ZING_KOKORO_VOICES`
+override those paths. ElevenLabs sends narration text with the user's
+configured key, marks timings synthetic and keeps the AI voice credit.
+`ZING_TTS_PROVIDER=elevenlabs` also selects it for `voice` and `build`. Supplied
+recordings need no voice model: name PCM WAVs `<beat-id>-<line-index>.wav`,
+starting at zero. `say` changes pronunciation while cards and captions keep
+the line's `text`.
+Rendering uses the factory sidecar, FFmpeg and the existing bundled fonts.
+Every cast photo needs a credit, a cleared or attribution license, and a
+source URL. No NC or ND photos. Missing photos use initials on a paper head or
+badge or taped card. `heads` makes 600x600 portraits for every cast photo and also cuts heads
+for `cutout` and `comic`. `headline` and `scrapbook` need portraits only.
+An explicit `photo.face` lets Pillow make a portrait without
+OpenCV. `heads --sheet` writes heads/sheet.png for portrait and cutout review.
+If a head cut warns about a leaking background, render with `--look scrapbook`
+or `--look headline`, which use the photo as it is. In panel looks, captions show small
+groups of words with the current word in yellow; `captions: false` hides them.
+Keep cards and heads clear of the fixed caption band given in the contract.
+Standing heads cover about y=650 to 1010; put name tags at y=560 or higher.
+`check` rejects cards that cover a visible head and cards that cover more
+than 60 percent of another card. `over_head: true` allows a deliberate
+head-covering gag; stamp animations get no automatic exemption.
+`images` prepares licensed picture props as taped paper photos or cutout
+stickers. Photos need FFmpeg; stickers also need OpenCV and NumPy.
+`find` lists Commons candidates and rights refusals. `fetch --as image:<id>`
+saves one picture and its rights in `story.json`; `--as photo:<cast-id>`
+adds a cast photo. Missing authors or licenses are refused.
+`check`, `heads`, `images` and `render` never use the network. `find` and
+`fetch` use the network for Wikimedia Commons only. `voice` and `build`
+use the network only when the chosen provider is an online one. Kokoro
+and supplied lines stay local.
+Sound effects follow camera slides and card or prop arrivals in panel looks,
+or beat changes and badge or picture arrivals in `headline`. Set `sfx: false`
+or pass `--no-sfx` to render or build to disable them. Optional music has a
+local path, credit, license and source_url, under the photo rights rules.
+No music ships with Zing.
+
+`build` writes a receipt with the look used; the end card lists source, photo, image and music credits
+and discloses every synthetic provider as an AI voice. For supplied synthetic
+lines, pass `--synthetic-voice`. MCP mirrors the workflow through `story_new`,
+`story_check`, `story_build` and `story_status`; builds run in the background.
+The default panel-look outro adds a waving photo actor and larger credits when
+there are few lines. Generated credits clear heads in custom outros too.
+The `headline` outro has a 900 px credits card and the first cast member's
+badge if they have a photo.
+
 ## Episode Shorts in studio
 
 Run `zing studio` and choose 7 (path `g`) for a local episode or `uoink:<id>`.
 The file must be at least 60 seconds long. The plan recommends 3 moments,
 `9x16`, and `claude` if its CLI is on PATH, otherwise `host`.
-An optional transcript can be SRT, VTT or word JSON. Enter skips it.
+An optional transcript can be SRT, VTT or JSON words or segments. Studio suggests
+a matching transcript beside the episode and skips unreadable JSON. Enter accepts
+the suggestion. Type `none` to let Zing transcribe.
 Confirm to create the factory project, then press Run on its review page.
 
 `zing studio --no-open` prints the dashboard link and leaves the browser
 closed. The same choice is available as `"no_open": true` in `--answers` JSON.
 `--json` emits `project` and `page` in the final result when the server is ready.
+Studio saves the review URL without its token in its result and session files.
+The terminal link includes the token for the current server session.
 Use `zing studio --resume <project>` to reopen it with its settings and edits.
+
+`zing factory serve <project> --port N` accepts ports from 0 to 65535.
+The default is 8765. Use `--port 0` for any free port.
 
 ## Hand-off with Uoink
 
@@ -404,12 +534,32 @@ recomputes all entries and cannot be combined with `--retry-failed`. See
 
 Factory renders check detected text against each shot's actual crop and output
 shape. Cards stay whole when the crop would cut text, including in solo shots.
+Face crops leave room for hair and limit face height to 40% of the speaker panel.
+Source pixels scale up by at most 1.6 times unless hiding burned-in captions needs more.
+Temporary source graphics get timed boxes in `cams.json`. In 9:16 and 1:1, speaker
+crops shift to clear them, then zoom if needed, up to 2.2 times source size. The crop
+changes at the graphic's start and end. If clearance is impossible, it keeps the original framing.
+Stable grid borders keep neighboring tiles out. A tile stays whole over the blurred
+background when filling the panel would exceed those limits.
 Speaker-top packs keep captions above the graphic card when avoiding a low face.
+Whole pages also bound caption placement in 9:16 splits. Captions that overlap
+a page use a dark rounded background, including kinetic captions. Packs keep
+their own caption backgrounds. Photos and logos keep their existing look.
 Lists with seven or more items shrink their badges and text to fit the rows.
+Funnels start with dim bars at their final widths and dim labels. Each row lights up and
+shows its number at its `at` time. The stack stays centered below the title,
+with heavier bars for fewer rows.
 
 At 1920×1080, `--pack launch` uses 89px captions, `headline` 103px and
 `documentary` 117px. The default `zing` look stays at 78px. Portrait sizes and
 learned packs keep their existing scaling.
+
+`factory run` exits 1 if it finishes with no rendered clips and at least one
+failed clip. The reason goes to stderr and stdout keeps the same JSON.
+Waiting for answers, an empty run or some rendered clips still means exit 0.
+The MCP `factory_status` result reports `ok: false` for that completed failure.
+`status.json` is a lock-step marker only. Use `zing factory status PROJECT`
+for the full report. A missing face model stops the run before cutting clips.
 
 ## Factory transcript sync
 
@@ -417,7 +567,8 @@ learned packs keep their existing scaling.
 before scouting and stops when two agree.
 It uses a cached model and saves the result and any shift in `factory.json`.
 Speech turned off, no cached model, failed probes or too little speech skip
-the check with a note. Shifts keep cues inside the media and preserve originals
+the check with a note. Failed probes include the error. Only an empty speech
+result without a warning counts as silence. Shifts keep cues inside the media and preserve originals
 so an interrupted run cannot apply the offset twice.
 `--offset SECONDS` supplies a known shift and skips the check, even when zero.
 `--no-sync-check` skips it without shifting captions. Both flags also work with
@@ -442,6 +593,12 @@ Banned terms and missing tags are review flags. See
 [Rights and campaign briefs](https://github.com/ryanbiddy/zing/blob/main/docs/FACTORY.md#rights-and-campaign-briefs)
 for the JSON fields. Zing does not make a clip legal.
 
+## Factory Jev ranking
+
+`zing factory new PROJECT --media FILE --rank jev` scores 40 to 90 second transcript windows with Simple Jev and gives the scout the best 15 as a shortlist. Scores are cached in `answers/jev.json`; `zing factory redo PROJECT jev` forgets them. A failure shows under `rank` in `status` and the scout runs as usual.
+
+Transcript text goes to Jev's API (`JEV_API_KEY`, recommended; `TYPESAFE_API_KEY` also works), Featherless (`FEATHERLESS_API_KEY`) or the free Featherless demo when no key is set. The demo allows 2 requests a second, so long episodes are slow. Set keys in your own shell. Cost is about $0.07 per hour of audio, approximate. Offline projects refuse. MCP: `factory_new(..., rank="jev")`.
+
 ## Factory offline projects
 
 ```sh
@@ -460,6 +617,23 @@ The pick step chooses from their thumbnails and credits `Your file: <name>`.
 Online runs also search public sources. Picks containing your files stay with the
 host judge. `status` and the review header summarize `network.jsonl` by host and
 purpose. Only an empty offline ledger shows `offline: nothing fetched`.
+
+Visual searches, sheets and picks skip candidates whose title, description or credit
+names nudity or sexual content. This also applies to saved manifests. A blocked pick
+shows no visual for that moment.
+
+Pick sheets show a short title below each tile. The judge rejects unrelated places,
+police forces, teams and companies, including names on cars, signs and jerseys.
+Search ranking lowers candidates that name a known place absent from the request
+and clip words. A request that names a place rejects a different place of the same
+kind, such as another state or country. If the judge leaves a row unanswered, the
+fallback skips candidates flagged for an unrelated place. If none remain, it shows
+no visual. An explicit pick or rejection still takes precedence.
+
+Each picture is used once per clip, in request order. A later pick of the same
+picture shows no visual for that moment. An unanswered row uses the next unused
+candidate that passes the content and place checks. If none remain, it shows no
+visual. The pick sheet still shows repeated pictures in every row where they appear.
 
 `fetch-depth`, `fetch-cutout` and `fetch-upscale` accept `--project DIR` to use that
 project's network policy and ledger. Without it, the download is not tied to a
@@ -484,7 +658,8 @@ attempts per pass, with no limit by default. Resumes do not count toward it.
 Use `--limit 0` to resume only.
 
 All `factory new` settings apply to newly created projects. Matching `.srt`,
-`.vtt` or word `.json` files supply captions, in that order. `<stem>.info.json`
+`.vtt` or `.json` files supply captions, in that order. JSON must contain readable
+words or segments. Metadata JSON is skipped. `<stem>.info.json`
 supplies the title, source URL, upload date and uploader or channel tag.
 Explicit flags override these defaults. Existing project settings are kept.
 
@@ -536,7 +711,7 @@ still render with one warning per run.
 ## Factory export
 
 ```sh
-zing factory export talk/clip01 --shape 9x16 --pack zing --out talk/clip01/editor
+zing factory export talk/clip01 --shape 9x16 --pack desk --out talk/clip01/editor
 ```
 
 `factory export` writes `speaker.mp4`, transparent ProRes 4444 `overlay.mov`,
@@ -546,7 +721,16 @@ overlay on V2 and audio on A1 at 30 fps. Text and graphics are rendered into the
 overlay. Import an SRT to style new captions.
 
 `--shape` accepts `9x16`, `4x5`, `1x1` or `16x9` and defaults to `9x16`.
-`--pack NAME` defaults to `zing`. `--out DIR` defaults to `<clipdir>/export-<shape>/`.
+`--pack NAME` defaults to `desk`. `--out DIR` defaults to `<clipdir>/export-<shape>/`.
+The desk, editorial, newsroom and story looks wrap quotes into large balanced lines and use
+64 px list text on a 1080×1920 frame. Quotes over 12 words are left out, or over 10 in
+editorial. List, funnel and title cards return to the speaker within one second of
+their read time. Flat picture cards clear the desk and editorial headlines by 24 px.
+Long shots reframe a moving speaker by hard cut at least 2 seconds apart and skip
+the punch when sideways movement exceeds 8% of the source width.
+The story pack adds full-frame photo cards with a red claim bar and timed serif facts
+from the clip. Captions pause during a story card. Photos and optional logo badges
+keep their source and license in the receipt. Missing photos give text-only cards.
 JSON includes three composite comparisons, file sizes in bytes and elapsed seconds.
 This command has no MCP tool.
 
@@ -574,6 +758,11 @@ Resume reuses checksum-valid measurements and artifacts. Ctrl+C stops owned chil
 jobs and preserves checkpoints. Missing layout/model support uses disclosed
 position defaults; missing color support leaves ungraded footage. The current
 director emits cuts with warnings about unreconstructed reference effects.
+
+Moved projects prefer files in the new folder. Legacy absolute paths keep an
+existing original when its copy is missing. Saved match or Studio state must
+identify the old project root. Linked folders outside the new project do not
+block checkpoint loading. docs/MATCH.md in the repo has the details.
 
 ## Individual study and assembly
 
@@ -644,6 +833,8 @@ zing layout captions --video draft-01.mp4 --events events.json --platform reels 
 Layout requires the verified cached YuNet model. After download consent only,
 `zing layout fetch-model --workspace /absolute/workspace` fetches it. Set
 `ZING_HOME` consistently or pass the same `--workspace` to captions.
+If the download fails, the error names the file, expected SHA-256, destination
+folder and source page. Save the file there and rerun the command to verify it.
 An events file can be:
 
 ```json
@@ -759,7 +950,7 @@ a field and text. Fields are `"x"`, `"instagram"`, `"tiktok"`, `"youtube_title"`
 `"first_comment"`. `--visual` takes a request ID and candidate index from status.
 `--word` takes an index in the clip's `words.json` and replacement text. Both
 indices start at 0. Word timing stays unchanged. `--render` takes `9x16`, `4x5`,
-`1x1` or `16x9`; `--pack` defaults to `zing` and only applies to `--render`.
+`1x1` or `16x9`; `--pack` defaults to `desk` and only applies to `--render`.
 
 Hook, visual and word edits re-render the project's shapes and pack. Hook and
 word edits refresh fact checks, context and receipts. The command waits for the
@@ -812,5 +1003,10 @@ transcript windows. Add `--project DIR` to also search a match project's
 
 `zing match` picks the top Estimated moment when a long clip exceeds the search
 limit. It names the pick in the terminal and `comparison.md` and saves it for
-resume. Add `--no-auto-moment` to stop for a choice. To change a pick, replace
+resume. Add `--no-auto-moment` to remove earlier automatic picks and stop for a
+choice, on fresh runs or resumes. Spans you wrote stay in the brief. To change a
+pick, replace
 `brief.must_keep` in the project's `brief.json`, then use `--resume` without `--answers`.
+
+Automatic 9:16 match crops use the median of the largest face height in each
+sampled reference frame with faces.

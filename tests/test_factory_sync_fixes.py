@@ -100,7 +100,7 @@ def test_probe_errors_skip_once(tmp_path, episode, monkeypatch, error):
     assert result["state"] == "waiting" and saved["status"] == "skipped" and saved["method"] == "probe_error"
     assert 0 < len(saved["error"]) <= 300 and "\n" not in saved["error"]
     assert len(calls) == 5
-    assert said == ["Zing skipped the transcript sync check because the speech probes could not run."]
+    assert said == ["Zing skipped the transcript sync check because the speech probes could not run.", saved["error"]]
 
 
 def test_past_end_probes_are_inconclusive(tmp_path, episode, monkeypatch):
@@ -267,7 +267,7 @@ def test_mcp_run_recovers_and_refuses_overrides_after_scouting(tmp_path, episode
 
 def test_mcp_run_exposes_optional_recovery_parameters():
     tools = asyncio.run(mcp_server.build_server().list_tools())
-    assert len(tools) == 44
+    assert len(tools) == 51
     schema = next(tool.input_schema for tool in tools if tool.name == "factory_run")
     assert schema["required"] == ["project"]
     assert schema["properties"]["no_sync_check"]["default"] is False

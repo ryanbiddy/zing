@@ -11,6 +11,27 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE.md", "docs/THIRD-PARTY-NOTICES.md"]
 requires-python = ">=3.11"
 dependencies = []
+authors = [{name = "Ryan Biddy"}]
+keywords = ['video', 'shorts', 'clips', 'podcast', 'ffmpeg', 'mcp', 'captions']
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.urls]
+Homepage = "https://myzing.app"
+Source = "https://github.com/ryanbiddy/zing"
+Issues = "https://github.com/ryanbiddy/zing/issues"
+Changelog = "https://github.com/ryanbiddy/zing/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/ryanbiddy/zing/tree/main/docs"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "mcp>=2.3,<3", "myzing[render]"]
@@ -18,6 +39,7 @@ study = [
     "yt-dlp[default]>=2026.10.21",
     "scenedetect-headless>=0.7",
     "faster-whisper>=1.1",
+    "av>=11,<19",  # faster-whisper still passes metadata_errors to av.open
     "onnxruntime>=1.16",
     "rapidocr>=3.9",
 ]
@@ -31,10 +53,10 @@ audio-ml = ["myzing[audio]", "sherpa-onnx>=2.0,<3"]
 memes = ["Pillow>=13.0"]
 fonts = ["Pillow>=13.0", "opencv-python-headless==4.13.0.92"]
 layout = ["opencv-python-headless==4.13.0.92"]
-factory = ["myzing[study]", "Pillow>=13.0", "opencv-python-headless==4.13.0.92", "numpy>=1.24"]
+factory = ["myzing[study]", "av>=11,<19", "Pillow>=13.0", "opencv-python-headless==4.13.0.92", "numpy>=1.24"]
 screen = ["pyobjc-framework-Quartz>=10,<13; sys_platform == 'darwin'"]
 color = ["numpy>=1.24"]
-all = ["myzing[study]", "myzing[mcp]", "myzing[render]", "myzing[memes]", "myzing[fonts]", "myzing[layout]", "myzing[color]", "myzing[audio]", "myzing[audio-ml]", "myzing[screen]", "myzing[factory]"]
+all = ["myzing[study]", "av>=11,<19", "myzing[mcp]", "myzing[render]", "myzing[memes]", "myzing[fonts]", "myzing[layout]", "myzing[color]", "myzing[audio]", "myzing[audio-ml]", "myzing[screen]", "myzing[factory]"]
 
 [project.scripts]
 zing = "myzing.cli:main"
@@ -43,7 +65,7 @@ zing = "myzing.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-myzing = ["_data/prompts/*.md", "_data/presets/*.json", "_data/docs/*.md", "_data/memes/*.json", "_data/fonts/*.ttf", "_data/fonts/*.txt", "_data/fonts/*.json", "_data/schemas/*.json", "_data/factory/*.html", "_data/factory/*.cjs", "_data/factory/prompts/*.md", "_data/factory/themes/*.json", "_data/channels/prompts/*.md"]
+myzing = ["_data/prompts/*.md", "_data/presets/*.json", "_data/docs/*.md", "_data/memes/*.json", "_data/fonts/*.ttf", "_data/fonts/*.txt", "_data/fonts/*.json", "_data/schemas/*.json", "_data/factory/*.html", "_data/factory/*.cjs", "_data/factory/sidecar/*.json", "_data/factory/sidecar/*.cjs", "_data/factory/prompts/*.md", "_data/factory/themes/*.json", "_data/channels/prompts/*.md", "_data/story/*.html", "_data/story/*.cjs", "_data/story/*.json", "_data/story/prompts/*.md", "_data/cover/*.html", "_data/cover/*.cjs", "_data/cover/prompts/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
