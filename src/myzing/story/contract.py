@@ -504,12 +504,12 @@ def load(directory: Path, *, look: str | None = None, check_layout: bool = True)
     return story
 
 
-def check_timings(story: dict, timings) -> list[str]:
+def check_timings(story: dict, timings, *, providers=("kokoro", "elevenlabs", "lines")) -> list[str]:
     """Reject stale, incomplete or unsafe timing files before the browser opens."""
     errors = []
     if not isinstance(timings, dict):
         return ["timings must be an object; run zing story voice"]
-    if timings.get("provider") not in ("kokoro", "elevenlabs", "lines"):
+    if timings.get("provider") not in providers:
         errors.append("timings.provider must be kokoro, elevenlabs or lines; run zing story voice")
     if timings.get("provider") in ("kokoro", "elevenlabs") and not isinstance(timings.get("voice"), str):
         errors.append("timings.voice must name the synthetic voice")

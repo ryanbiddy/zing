@@ -49,7 +49,7 @@ def _read_line(path: Path) -> tuple[bytes, tuple[int, int, int]]:
 
 def generate(directory: Path, story: dict, *, provider: str | None = None,
              voice: str | None = None, speed: float = 1.0,
-             lines_dir: Path | None = None, synthetic: bool = False) -> dict:
+             lines_dir: Path | None = None, synthetic: bool = False, grid: dict | None = None) -> dict:
     """Write narration.wav and timings.json; supplied WAVs retain their exact audio."""
     speed = _seconds(speed, "speed")
     if speed == 0:
@@ -115,10 +115,18 @@ def generate(directory: Path, story: dict, *, provider: str | None = None,
     def timestamp():
         return round(cursor / rate, 3)
 
+    def snap(every):
+        if grid:
+            delay = (grid["offset"] - cursor / rate) % (grid["period"] * every)
+            if delay >= .03:
+                pause(delay, "beat sync")
+
     pause(INTRO_GAP, "intro")
     for beat in story["beats"]:
+        snap(4 if beats else 1)
         start, lines = timestamp(), []
         for line in beat["lines"]:
+            snap(1)
             line_start = timestamp()
             clip = clips[clip_index]
             clip_index += 1
@@ -133,6 +141,8 @@ def generate(directory: Path, story: dict, *, provider: str | None = None,
     timings = {"duration": timestamp(), "outro_start": outro_start, "beats": beats,
                "provider": chosen, "voice": used_voice,
                "synthetic": chosen != "lines" or bool(synthetic)}
+    if grid:
+        timings["grid"] = grid
     wav_tmp, json_tmp = directory / "narration.wav.tmp", directory / "timings.json.tmp"
     try:
         with wave.open(str(wav_tmp), "wb") as audio:

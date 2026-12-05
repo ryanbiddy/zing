@@ -215,6 +215,10 @@ def _music_samples(directory: Path, music: dict, timings: dict, scratch: Path,
     source = local_photo(directory, music["path"])
     if not source.is_file():
         raise StoryError("music file is missing")
+    return _decode_music(source, timings, scratch, rate, channels)
+
+
+def _decode_music(source, timings, scratch, rate, channels):
     decoded = scratch / "music.wav"
     run(ffmpeg(), "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
         "-stream_loop", "-1", "-i", source,
@@ -227,21 +231,25 @@ def _music_samples(directory: Path, music: dict, timings: dict, scratch: Path,
     return samples
 
 
-def mix(directory: Path, story: dict, timings: dict, scratch: Path, *, no_sfx: bool = False) -> Path:
+def mix(directory: Path, story: dict, timings: dict, scratch: Path, *, no_sfx: bool = False,
+        events: list[dict] | None = None, music_file: Path | None = None) -> Path:
     """Write a temporary mix, leaving narration.wav and timings.json untouched."""
     narration = Path(directory) / "narration.wav"
     effects = not no_sfx and story.get("sfx", True)
     music = story.get("music")
-    if not effects and not music:
+    if not effects and not music and not music_file:
         return narration
     samples, rate, channels = _read_pcm(narration)
     frames = len(samples) // channels
     voice_rms = _voice_rms(samples, rate, channels, timings)
-    sounds = synthesize_effects(effect_events(story, timings), rate=rate, frames=frames,
+    if effects and events is None:
+        events = effect_events(story, timings)
+    sounds = synthesize_effects(events, rate=rate, frames=frames,
                                 voice_rms=voice_rms) if effects else None
     bed, bed_scale, envelope = None, 0.0, None
-    if music:
-        bed = _music_samples(directory, music, timings, scratch, rate, channels)
+    if music or music_file:
+        bed = (_decode_music(music_file, timings, scratch, rate, channels) if music_file else
+               _music_samples(directory, music, timings, scratch, rate, channels))
         rms = math.sqrt(sum(value * value for value in bed) / len(bed))
         bed_scale = voice_rms / rms if rms else 0
         # Interpolate a 100 Hz envelope instead of scanning every line per sample.

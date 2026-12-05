@@ -41,20 +41,33 @@ def _samples(stills: str | list[float] | None, duration: float) -> list[float] |
     return samples
 
 
-def capture(data: dict, scratch: Path, frames: Path) -> None:
+def capture(data: dict, scratch: Path, frames: Path, *, scene: Path | None = None,
+            measure: bool = False) -> dict | None:
     """Use the same local browser, environment and process handling as factory."""
     node, sidecar = node_sidecar()
     data_file = scratch / "data.json"
     data_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     count = len(data["stills"]) if data.get("stills") is not None else math.ceil(data["timings"]["duration"] * FPS)
     try:
-        run(node, data_path("render.cjs"), data_path("cutout.html"), data_file, frames,
+        result = run(node, data_path("render.cjs"), scene or data_path("cutout.html"), data_file, frames,
+                     *(["lesson-tight"] if measure else []),
             env=sidecar_env(scratch / "browser"), cwd=sidecar, capture_output=True, timeout=300 + 3 * count)
+        if measure:
+            return json.loads(result.stdout)
     except subprocess.TimeoutExpired as exc:
         raise StoryError("Story capture timed out.") from exc
     except subprocess.CalledProcessError as exc:
         message = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else exc.stderr
         raise StoryError(message or "Story capture failed.") from exc
+
+
+def encode(encoder, scratch, audio_path, duration, part):
+    run(encoder, "-v", "error", "-y", "-framerate", FPS, "-i", "frames/%05d.jpg",
+        "-i", audio_path, "-map", "0:v", "-map", "1:a",
+        "-t", duration, "-c:v", "libx264", "-preset", "medium", "-crf", 20,
+        "-maxrate", "12M", "-bufsize", "24M", "-pix_fmt", "yuv420p", "-threads", 4,
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
+        cwd=scratch, capture_output=True)
 
 
 def render(directory: Path, *, out: Path | None = None,
@@ -113,12 +126,7 @@ def render(directory: Path, *, out: Path | None = None,
                     images.append(image)
                 return images
             part = scratch / "story.mp4"
-            run(encoder, "-v", "error", "-y", "-framerate", FPS, "-i", "frames/%05d.jpg",
-                "-i", audio_path, "-map", "0:v", "-map", "1:a",
-                "-t", timings["duration"], "-c:v", "libx264", "-preset", "medium", "-crf", 20,
-                "-maxrate", "12M", "-bufsize", "24M", "-pix_fmt", "yuv420p", "-threads", 4,
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
-                cwd=scratch, capture_output=True)
+            encode(encoder, scratch, audio_path, timings["duration"], part)
             part.replace(output)
     except FactoryError as exc:
         raise StoryError(str(exc)) from exc

@@ -15,6 +15,7 @@ _COMMANDS: dict[str, tuple[str, str]] = {
     "from-uoink": ("myzing.handoff", "open a saved Uoink item in the clip factory"),
     "factory": ("myzing.factory.command", "turn a long episode into social clips with visuals, graphics and copy"),
     "cover": ("myzing.cover.command", "render thumbnail and cover images from a local cover.json"),
+    "lesson": ("myzing.lesson.command", "plan, check and render a narrated concept lesson"),
     "story": ("myzing.story.command", "make narrated paper-cutout stories from a local story.json"),
     "channels": ("myzing.channels.command", "run niche channels: sources, rights, queue and post kits"),
     "resurface": ("myzing.channels.resurface_command", "turn news and an archive into reviewed clip picks"),
