@@ -913,7 +913,7 @@ function render() {
 
 function describeTask(t) {
   if (typeof t === "string") return t;
-  const bits = [t.kind || t.type || t.task, t.clip, t.request || t.id].filter(Boolean);
+  const bits = [t.kind || t.type || t.task, t.clip, t.request || t.id, t.reason].filter(Boolean);
   return bits.length ? bits.join(", ") : JSON.stringify(t);
 }
 

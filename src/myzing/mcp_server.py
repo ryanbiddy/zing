@@ -1882,6 +1882,8 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
     mode "launch" assembles launch films from a long demo or interview (landscape first, the launch pack); brand_name,
     brand_url and cta feed its title and end card. mode "documentary" pairs with pack "documentary". cutout stands the
     speaker, lifted off their background, in front of the pictures (needs `zing factory fetch-cutout --yes`).
+    pack accepts desk (default), editorial, newsroom, story and other built-in or user packs.
+    story uses photo cards with a red claim bar and timed facts from the speaker's words.
     focus steers the scout ("the pricing argument", "funny moments"); show names the show, so Post/No calls on its
     episodes teach the scout for the next one. moments=0 scouts nothing: only clips made with factory_clip.
     vocab supplies exact spellings for transcription and captions. news_peg (today's news, one line) and
@@ -1999,6 +2001,8 @@ def h_factory_prompt(project: str, task: str) -> dict[str, Any]:
         return _err(f"no pending task '{task}'; factory_status lists what is pending")
     text = Path(match[0]["prompt_path"]).read_text(encoding="utf-8")
     text, images = split_prompt(text, root)
+    if reason := match[0].get("reason"):
+        text = f"Previous answer rejected: {reason}\n\n{text}"
     return _ok(task=task, prompt=text, images=images,
                answer_with="factory_answer(project, task, answer) where answer is the JSON object the prompt asks for")
 
@@ -2071,7 +2075,7 @@ def h_factory_edit(project: str, clip: str, action: Literal["rate", "hook", "cop
     visual needs request and a zero-based index. factory_status lists candidates, counts and picks.
     word needs index and new, or at plus old and new. index is zero-based in clipNN/words.json;
     at is seconds in the edited clip, matched to the current word. Timings stay unchanged.
-    render takes shape 9x16|4x5|1x1|16x9 and pack (defaults 9x16 and desk).
+    render takes shape 9x16|4x5|1x1|16x9 and pack, including story (defaults 9x16 and desk).
     Render color options override saved project values for this output only: color_look source|cinematic-cool,
     color_strength 0..1, color_exposure -1..1 stops, color_temperature/color_tint -.25...25.
     Hook, visual and word edits re-render the project's shapes. Hook and word edits refresh fact and
@@ -2690,7 +2694,7 @@ def build_server():
 
     tool(
         name="factory_new",
-        description="Start a clip-factory project from a local episode video and an optional SRT/VTT/word-JSON transcript (without one, Zing transcribes locally). Settings: moments (clips to make), mode context|fun (visual style), shapes (9x16, 1x1, 16x9), pack (style pack), public (only cleared/attribution visuals). color_look source|cinematic-cool and color_strength 0..1 set the footage grade before captions; optional color_exposure (-1..1 stops), color_temperature and color_tint (-.25...25) adjust it. Source preserves original footage. vocab supplies exact spellings for transcription and captions. No downloads of the episode, no uploads, nothing posted.",
+        description="Start a clip-factory project from a local episode video and an optional SRT/VTT/word-JSON transcript (without one, Zing transcribes locally). Settings: moments (clips to make), mode context|fun (visual style), shapes (9x16, 1x1, 16x9), pack (desk by default, or editorial, newsroom, pop, reenact, story, zing, newsdesk, swiss, headline, documentary, launch or a user pack), public (only cleared/attribution visuals). The story pack pairs photos with timed facts from the speaker. color_look source|cinematic-cool and color_strength 0..1 set the footage grade before captions; optional color_exposure (-1..1 stops), color_temperature and color_tint (-.25...25) adjust it. Source preserves original footage. vocab supplies exact spellings for transcription and captions. No downloads of the episode, no uploads, nothing posted.",
     )(h_factory_new)
     tool(
         name="factory_run",

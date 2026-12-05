@@ -603,7 +603,7 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     _arms(d, m, cfg, updated if post is not None else {})
     render.check_brief(d)
     theme, assets, _ = render.pack_data(cfg["pack"])
-    brand = {"theme": theme, **render.project_logo(project, theme, assets)}
+    brand = render.project_logo(project, theme, assets)
     scene_rows = scenes.inventory(d, scenes.planned(d)) if theme.get("scenes") else []
     if not render.story_cut(theme, scene_rows):       # the render data carries rows only for the speaker-and-stills cut
         scene_rows = []
@@ -620,7 +620,8 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
                 or ("sceneTag" in saved and saved["sceneTag"] != cfg.get("scene_tag", True))
                 or not _color_current(saved, cfg)
                 or saved.get("disclosure") != campaign.disclosure(brief)
-                or any(saved.get(k) != brand.get(k) for k in ("theme", "fonts", "logo"))):
+                or saved.get("theme") != render.card_theme(theme, saved.get("shots") or [])
+                or any(saved.get(k) != brand.get(k) for k in ("fonts", "logo"))):
             say(f"{task}: rendering {shape} ({cfg['pack']})")
             render.render(d, shape, cfg["pack"])
     return waiting
@@ -741,14 +742,15 @@ def _check_answer(project: Path, task: str, value: dict) -> None:
         scout.check(value, segments[-1]["e"] if segments else None, brief=campaign.read(project),
                     mode=cfg.get("mode", "context"))
     elif kind == "plan":
-        if value.get("scenes"):
-            if not re.fullmatch(r"clip[0-9]+-plan", task):
-                raise ValueError(f"bad plan task {task!r}")
+        if re.fullmatch(r"clip[0-9]+-plan", task):
             d = project / task.rsplit("-", 1)[0]
             cfg = _read(project / "factory.json", {})
             heard = _read(d / "words-heard.json") or _read(d / "words.json", {})
-            plan.check(value, words=heard.get("words"), theme=render.theme(cfg.get("pack", "desk")))
+            words = heard.get("words") or []
+            plan.check(value, words[-1]["oe"] if words else None, words=words, theme=render.theme(cfg.get("pack", "desk")))
         else:
+            if value.get("scenes"):
+                raise ValueError(f"bad plan task {task!r}")
             plan.check(value)
     elif kind == "copy":
         missing = [k for k in postcopy.FIELDS if not isinstance(value.get(k), str)]
@@ -761,12 +763,15 @@ def _check_answer(project: Path, task: str, value: dict) -> None:
 def answer(project: Path, task: str, text: str | dict) -> dict:
     """Record an answer for a pending task (validated like the claude judge's answers)."""
     from .judge import parse
+    judge = Judge(Path(project))
     try:
         value = text if isinstance(text, dict) else parse(text)
         _check_answer(Path(project), task, value)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:       # the prompt stays pending for another try
+        if any(row["task"] == task for row in judge.pending()):
+            judge.record_rejection(task, str(exc), text)
         raise FactoryError(f"answer for {task} rejected: {exc}") from exc
-    Judge(Path(project)).save(task, value)
+    judge.save(task, value)
     if task.endswith("-context"):
         (Path(project) / task.rsplit("-", 1)[0] / "context.json").unlink(missing_ok=True)
     return {"task": task, "saved": True}

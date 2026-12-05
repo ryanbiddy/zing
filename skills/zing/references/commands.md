@@ -46,7 +46,7 @@ Node 20+, the sidecar or a browser is missing or unusable.
 | `zing setup --list` | List curated packs; interactive setup can study/download references. |
 | `zing explain` | Explain a local video as a style card; `--out DIR`, optional `--against VIDEO`. Offline models; URL downloads require explicit `--allow-download`. See [Explain](explain.md). |
 | `zing study` | Measure a URL/local video; `--raw` adds raw-footage evidence; `--transitions` enables v6. |
-| `zing factory` | `setup` (install the pinned Node sidecar), `new` a project from a local episode (+ optional SRT/VTT), `run` it (host judge writes prompts; `--judge claude` asks Claude Code's CLI and logs cost), `status`, `answer`, `redo` (including `clipNN-context` to repeat a context check), `clip` (a stretch by start and end, or a scout runner-up) and `trim` (new in and out points), `render`, `color` (show/save footage preset and strength; cinematic-cool runs before captions, source resets it), `review`, `approval` (local guest approval HTML with `--out FILE`), `serve` (local review dashboard: rate, see context flags, make clips from the transcript, trim), `learn-style` (a pack from a clip you like, checked against a sample render), `fetch-depth` (optional depth model that moves photos; `--no-parallax` keeps them flat), `fetch-cutout` (`--cutout` stands the speaker in front of pictures), `fetch-upscale` (sharper small photos), `packs` (lists `desk` (the default), `editorial` and `newsroom` looks with still cameras and a fixed caption band, plus `zing`, `newsdesk`, `swiss`, `headline`, `documentary` and `launch`; pick one with `--pack`; `--check NAME` checks local font and logo files and font families; exits 1 on errors), `doctor`. Nothing is posted. |
+| `zing factory` | `setup` (install the pinned Node sidecar), `new` a project from a local episode (+ optional SRT/VTT), `run` it (host judge writes prompts; `--judge claude` asks Claude Code's CLI and logs cost), `status`, `answer`, `redo` (including `clipNN-context` to repeat a context check), `clip` (a stretch by start and end, or a scout runner-up) and `trim` (new in and out points), `render`, `color` (show/save footage preset and strength; cinematic-cool runs before captions, source resets it), `review`, `approval` (local guest approval HTML with `--out FILE`), `serve` (local review dashboard: rate, see context flags, make clips from the transcript, trim), `learn-style` (a pack from a clip you like, checked against a sample render), `fetch-depth` (optional depth model that moves photos; `--no-parallax` keeps them flat), `fetch-cutout` (`--cutout` stands the speaker in front of pictures), `fetch-upscale` (sharper small photos), `packs` (lists `desk` (the default), `editorial` and `newsroom` looks with still cameras and a fixed caption band, plus `story` (photo and spoken facts), `pop`, `reenact`, `zing`, `newsdesk`, `swiss`, `headline`, `documentary` and `launch`; pick one with `--pack`; `--check NAME` checks local font and logo files and font families; exits 1 on errors), `doctor`. Nothing is posted. |
 | `zing channels` | `color CHANNEL` shows/saves footage-color defaults for future projects. Watch sources, advance local projects, check approval, queue clips and make post kits and digests. YouTube uploads and owner analytics need a connection. Publishing defaults to off. |
 | `zing cover` | Create a cover from a local frame or video with `new`, fill in the source and text, then `check` and `render`. Use `styles` for the fields and sizes, and `prompt` for writing guidance. |
 | `zing story` | Start and build a narrated video with `cutout`, `headline`, `scrapbook` or `comic`: `new`, `prompt`, `check`, `voice`, `heads`, `images`, `find`, `fetch`, `render`, `build`. `new`, `check`, `heads`, `render` and `build` accept `--look NAME`. No source footage or publishing. |
@@ -716,12 +716,15 @@ overlay. Import an SRT to style new captions.
 
 `--shape` accepts `9x16`, `4x5`, `1x1` or `16x9` and defaults to `9x16`.
 `--pack NAME` defaults to `desk`. `--out DIR` defaults to `<clipdir>/export-<shape>/`.
-The desk, editorial and newsroom looks wrap quotes into large balanced lines and use
+The desk, editorial, newsroom and story looks wrap quotes into large balanced lines and use
 64 px list text on a 1080×1920 frame. Quotes over 12 words are left out, or over 10 in
 editorial. List, funnel and title cards return to the speaker within one second of
 their read time. Flat picture cards clear the desk and editorial headlines by 24 px.
 Long shots reframe a moving speaker by hard cut at least 2 seconds apart and skip
 the punch when sideways movement exceeds 8% of the source width.
+The story pack adds full-frame photo cards with a red claim bar and timed serif facts
+from the clip. Captions pause during a story card. Photos and optional logo badges
+keep their source and license in the receipt. Missing photos give text-only cards.
 JSON includes three composite comparisons, file sizes in bytes and elapsed seconds.
 This command has no MCP tool.
 
