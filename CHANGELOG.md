@@ -9,6 +9,10 @@ on main, newest first.
 
 ### Changes since #452
 
+- Add the `story` factory pack and graphic: a photo, optional company-logo badge,
+  red claim bar and timed serif facts from the clip. Cards fill the frame in 9:16,
+  16:9 and 1:1 while captions pause. Missing photos fall back to text, and accepted
+  photos and logos retain their source and license on the receipt. Desk stays the default.
 - Render thumbnails and covers from a local video frame with `zing cover`. Choose from four styles and four sizes. Each set includes a contact sheet and a receipt with the source, rights and text.
 - Create, check and render cover files through the `cover_new`, `cover_check` and `cover_render` MCP tools.
 

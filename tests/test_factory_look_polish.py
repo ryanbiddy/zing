@@ -19,7 +19,7 @@ def text_nodes(markup):
     return [el for el in root.iter() if el.tag.endswith('}text')]
 
 
-@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom", "story"])
 @pytest.mark.parametrize("quote", ["we failed twice", "You can append the word yet and it still holds water"])
 def test_quote_keeps_large_balanced_lines(look, quote):
     value = data(theme=render.theme(look))
@@ -33,7 +33,7 @@ def test_quote_keeps_large_balanced_lines(look, quote):
     assert all(300 <= float(el.attrib["y"]) <= (1208 if look == "newsroom" else 760) for el in lines)
 
 
-@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom", "story"])
 def test_long_quote_returns_to_speaker(look):
     quote = "Look, I think we should just shut it down. You know, we failed twice."
     plan = {"shots": [{"from": 0, "layout": "solo"},
@@ -51,7 +51,7 @@ GRAPHICS = [
 ]
 
 
-@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom", "story"])
 @pytest.mark.parametrize("graphic", GRAPHICS)
 def test_list_items_fill_width_at_readable_size(look, graphic):
     value = data(theme=render.theme(look), shots=[{"from": 0, "to": 10, "idx": 0, "layout": "graphic", "graphic": graphic}])
@@ -66,7 +66,7 @@ def test_list_items_fill_width_at_readable_size(look, graphic):
         assert 72 <= x and x + len(el.text) * size * .5 <= 1008
 
 
-@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom", "story"])
 @pytest.mark.parametrize("graphic", GRAPHICS)
 def test_list_hold_ends_near_read_time(look, graphic):
     plan = {"shots": [{"from": 0, "layout": "solo"}, {"from": 4, "layout": "graphic", "graphic": graphic},

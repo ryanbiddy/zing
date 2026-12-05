@@ -64,6 +64,21 @@ body{font-family:Inter,sans-serif;color:var(--ink);position:relative}
 #sceneTag{position:absolute;display:none;z-index:12;top:2.5%;left:3%;padding:.24em .52em;
   color:var(--tag-ink);background:var(--tag-bg);font:700 26px/1.2 ZingCaption,sans-serif;letter-spacing:.06em}
 #logo{position:absolute;display:none;object-fit:contain;pointer-events:none}
+/* Story cards own the whole frame and its words, including over quote moments. */
+#story{position:absolute;inset:0;display:none;z-index:7;overflow:hidden;background:var(--story-bg);color:var(--story-ink)}
+#storyPhoto{position:absolute;overflow:hidden}
+#storyPhoto img{position:absolute;left:0;top:0;transform-origin:0 0}
+#storyFade{position:absolute;inset:0;pointer-events:none}
+#storyBadge{position:absolute;display:none;border-radius:50%;background:#FFFFFF;overflow:hidden;box-shadow:0 3px 12px rgba(0,0,0,.18)}
+#storyBadge img{width:100%;height:100%;padding:16%;object-fit:contain}
+#storyBadge.pill{border-radius:999px}
+#storyBadge.pill img{padding:4% 8%}
+#storyText{position:absolute;text-align:center;font-family:var(--story-font),serif}
+#storyClaim{display:block;white-space:pre-line;line-height:1.12;font-weight:700;letter-spacing:-.01em;background:var(--story-claim-bg);color:var(--story-claim-ink)}
+#storyFacts{display:flex;flex-direction:column;line-height:1.12;font-weight:400;letter-spacing:0}
+.storyFact{white-space:pre-line}
+#storyCredits{position:absolute;white-space:pre-line;overflow-wrap:anywhere;text-align:center;font-family:ZingCaption,sans-serif;font-weight:700;line-height:1.2;color:var(--story-ink);opacity:.55}
+html[data-story] body>:not(#story):not(#disclosure){visibility:hidden!important}
 html[data-look] #spk:not(.front){background:var(--navy)}
 html[data-look] #top,html[data-look] #gfx{background:transparent;border:0}
 html[data-look] #spkBlur{display:none}
@@ -145,6 +160,7 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <div id="prog"></div>
 <div id="srctag"></div>
 <div id="disclosure"><span></span></div>
+<div id="story"><div id="storyPhoto"><img id="storyImg"></div><div id="storyFade"></div><div id="storyBadge"><img id="storyLogo"></div><div id="storyText"><div id="storyClaim"></div><div id="storyFacts"></div></div><div id="storyCredits"></div></div>
 
 <div id="sceneStill"><img id="sceneBlur"><img id="scenePhoto"></div>
 <div id="sceneTag">AI REENACTMENT</div>
@@ -172,6 +188,9 @@ window.exportLayer(D.overlay ? 'overlay' : D.speakerLayer ? 'speaker' : '');
   const set = (k, v) => v != null && st.setProperty(k, v);
   set('--navy', T.bg); set('--glow', T.glow); set('--ink', T.ink); set('--muted', T.muted); set('--yel', T.accent);
   set('--accent-ink', T.accent_ink); set('--cap-bg', T.cap_bg); set('--cap-ink', T.cap_ink); set('--cap-on', T.cap_on);
+  set('--story-bg', T.story_bg); set('--story-ink', T.story_ink);
+  set('--story-claim-bg', T.story_claim_bg); set('--story-claim-ink', T.story_claim_ink);
+  if (T.story_font) set('--story-font', JSON.stringify(T.story_font));
   set('--cap-radius', (T.cap_radius ?? 12) + 'px'); set('--tag-bg', T.tag_bg); set('--tag-ink', T.tag_ink);
   set('--edge', T.panel_edge && T.panel_edge !== 'none' ? T.panel_edge : 'transparent');
   if (T.cap_upper === false) st.setProperty('--cap-case', 'none');
@@ -205,6 +224,10 @@ document.fonts.load(`${TH0.cap_weight || 900} 40px ${JSON.stringify(TH0.cap_font
 if (POP) document.fonts.load(`${TH0.cap_weight || 400} 40px ${JSON.stringify(TH0.cap_font || 'Lilita One')}`);
 if (STYLE) for (const font of ['700 40px ZingCaption','800 40px ZingCaption','700 40px "IBM Plex Sans"',
   '400 40px "IBM Plex Sans"','400 40px "Instrument Serif"','italic 400 40px "Instrument Serif"']) document.fonts.load(font);
+if ((D.shots || []).some(s => s.graphic?.kind === 'story')) {
+  document.fonts.load(`400 40px ${JSON.stringify(TH0.story_font)}`);
+  document.fonts.load(`700 40px ${JSON.stringify(TH0.story_font)}`);
+}
 // caption timing and position; y (center as a fraction of the height) applies where the speaker fills the frame
 const CAP = {words: 4, chars: 18, pop_ms: 120, pop_from: .88, overshoot: true, y: null};
 for (const [k, f] of Object.entries({words: 'cap_words', chars: 'cap_chars', pop_ms: 'cap_pop_ms', pop_from: 'cap_pop_from',
@@ -263,7 +286,17 @@ function ring(w, h, seed) { const pts = []; for (let k = 0; k <= 48; k++) { cons
     r = .96 + .04*Math.sin(seed + k*.7) + .05*(k/48); pts.push(`${(w/2 + w/2*r*Math.cos(a)).toFixed(1)},${(h/2 + h/2*r*Math.sin(a)).toFixed(1)}`); }
   return `M${pts.join(' L')}`; }
 
-const shotAt = t => D.shots.find(s => t >= s.from && t < s.to) || D.shots[D.shots.length-1];
+const shotAt = t => {
+  const shot = D.shots.find(s => t >= s.from && t < s.to) || D.shots[D.shots.length-1];
+  if (shot?.graphic?.kind !== 'story') return shot;
+  // Editable exports keep a current full-frame speaker underneath the opaque card layer.
+  if (['speaker','matte'].includes(document.documentElement.dataset.layer))
+    return {...shot, layout:'solo', graphic:null, label:null};
+  // Guard hand-edited scene data too; never displace the opening headline.
+  const after = Math.max(2, STYLE ? headlineUntil() : D.hookUntil || 0);
+  const count = D.shots.filter(s => s.graphic?.kind === 'story' && s.from <= shot.from).length;
+  return shot.from < after || t >= shot.from+6 || count > 2 ? {...shot, layout:'solo', graphic:null, label:null} : shot;
+};
 const camAt = t => D.cams.find(c => t >= c.from && t < c.to) || D.cams[D.cams.length-1];
 
 async function setImg(img, src) { if (img.dataset.src !== src) { img.src = src; delete img.dataset.src; await img.decode(); img.dataset.src = src; } }
@@ -660,11 +693,12 @@ function placeLogo(hookOn, hook) {
 function captionState(t) {
   if (POP) preparePop(); else if (BAND) prepareBand();
   const shot = shotAt(t);
-  const Q = (D.quotes || []).find(q => t >= q.from && t < q.to);
+  const story = shot.layout === 'graphic' && shot.graphic?.kind === 'story';
+  const Q = !story && (D.quotes || []).find(q => t >= q.from && t < q.to);
   const layout = Q ? 'quote' : shot.layout;   // solo | split | graphic, or a quote moment over whatever shot is up
   const G = geometry(layout);
   let gi = -1; for (let i=0;i<groups.length;i++) if (W[groups[i][0]].os <= t+.02) gi = i;
-  const card = layout === 'graphic' && ((shot.graphic || {}).kind === 'endcard' || (BAND && ['counter','quote'].includes(shot.graphic?.kind)));
+  const card = story || layout === 'graphic' && ((shot.graphic || {}).kind === 'endcard' || (BAND && ['counter','quote'].includes(shot.graphic?.kind)));
   const show = gi >= 0 && !Q && !card && !groups[gi].every(inQuote) && t < W[W.length-1].oe + .3;
   const visible = show && !(t < D.hookUntil && G.hook === 'pill' && ASPECT === '9x16' && layout !== 'solo');
   return {shot, Q, layout, G, gi, show, visible};
@@ -928,8 +962,10 @@ function headlineUntil() {
   const end = W.find(w => w.oe>=4 && sentenceEnd(w.w));
   return Math.min(5.5, end ? end.oe : 5.5);
 }
+const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
+const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
 function headlineLayout() {
-  const news = STYLE === 'newsroom', desk = STYLE === 'desk', wide = ASPECT === '16x9', s = lookScale();
+  const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
   const x = 72*SW/1080, top = wide ? 64*s : (news || desk ? 300 : 360)*SH9/1920;
   const text = desk ? headlineText().toUpperCase() : headlineText();
@@ -946,12 +982,12 @@ function drawHeadline(t, card, end) {
   if (news && wide) ink += `<rect width="${SW}" height="${top+104*s+lay.lines.length*lead}" fill="#000000" fill-opacity=".55"/>`;
   if (desk) {
     const width = Math.max(...lay.lines.map(l => textWidth(l,lay.size,family,weight)))+52*s;
-    ink += `<rect x="${x}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+36*s}" fill="#FFD23F"/>`;
+    ink += `<rect x="${x}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+36*s}" fill="${plateFill}"/>`;
   }
   lay.lines.forEach((line,i) => {
     const y = desk ? top+18*s+lay.size*.728+i*lead : news && !wide ? 570*SH9/1920-(lay.lines.length-1-i)*lead
       : top+(news ? 104*s : lay.size*.72)+i*lead;
-    ink += svgText(line, x+(desk ? 26*s : 0), y, lay.size, family, weight, desk ? '#111111' : '#FFFFFF');
+    ink += svgText(line, x+(desk ? 26*s : 0), y, lay.size, family, weight, desk ? plateInk : '#FFFFFF');
   });
   hook.innerHTML = svg(ink);
   kicker.style.display = !desk && D.sourceTag && !card && (!end || news) ? 'block' : 'none';
@@ -961,7 +997,7 @@ function drawHeadline(t, card, end) {
     news ? 'IBM Plex Sans' : 'ZingCaption', 700, news ? '#FFD23F' : '#FFFFFF', 'start', `letter-spacing="${3*s}" opacity="${news ? 1 : .75}"`));
 }
 function drawTakeaway(g, end=false) {
-  const news = STYLE === 'newsroom', desk = STYLE === 'desk', wide = ASPECT === '16x9', s = lookScale();
+  const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
   const sx = SW/1080, sy = wide ? SH9/1080 : SH9/1920, strip = geometry('solo').spk;
   const el = $('gfxIn'); el.style.transform = 'none'; el.style.width = SW+'px'; el.style.height = SH9+'px';
@@ -979,8 +1015,8 @@ function drawTakeaway(g, end=false) {
       if (desk) {
         const lay = balanced(headlineText().toUpperCase(),71*s,900*sx,family,800), lead = lay.size*1.1;
         const width = Math.max(...lay.lines.map(l => textWidth(l,lay.size,family,800)))+60*s, top = SH9*.396;
-        ink += `<rect x="${(SW-width)/2}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+44*s}" fill="#FFD23F"/>`;
-        ink += lay.lines.map((l,i) => svgText(l,(SW-width)/2+30*s,top+22*s+lay.size*.728+i*lead,lay.size,family,800,'#111111')).join('');
+        ink += `<rect x="${(SW-width)/2}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+44*s}" fill="${plateFill}"/>`;
+        ink += lay.lines.map((l,i) => svgText(l,(SW-width)/2+30*s,top+22*s+lay.size*.728+i*lead,lay.size,family,800,plateInk)).join('');
         if (show) ink += svgText(`Full episode: ${show} podcast`,SW/2,SH9*1060/1920,44*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".75"');
       } else {
         if (show) ink += svgText(`FULL EPISODE · ${show.toUpperCase()} PODCAST`,96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
@@ -1068,6 +1104,145 @@ async function drawScene(t, shot) {
     vig.style.background = `radial-gradient(ellipse at center,transparent 34%,rgba(0,0,0,${strength}) 100%)`;
   }
 }
+
+// Image-led spoken facts: one fixed composition, with each fact cutting in at its word time.
+const badStoryVisuals = new Set();
+let storyState;
+async function storyVisual(id, img) {
+  const v = D.visuals[id];
+  if (!v?.src || !(v.w > 0 && v.h > 0) || badStoryVisuals.has(v.src)) return null;
+  try { await setImg(img,v.src); return v; }
+  catch { badStoryVisuals.add(v.src); return null; }
+}
+function storyGeometry(photo) {
+  const wide = ASPECT === '16x9', tall = ASPECT === '9x16', s = Math.min(SW,SH9)/1080;
+  const margin = (tall ? 90 : 64)*s, bottom = tall ? SH9*.75 : SH9-margin;
+  if (!photo) {
+    const y = tall ? 150*s : margin, x = wide ? SW*.15 : margin;
+    return {s,photo:null,text:{x,y,w:SW-2*x,h:bottom-y}};
+  }
+  if (wide) return {s, photo:{x:0,y:0,w:SW*.53,h:SH9}, text:{x:SW*.57,y:margin,w:SW*.38,h:bottom-margin}};
+  const top = SH9*(tall ? .47 : .52);
+  return {s, photo:{x:0,y:0,w:SW,h:SH9*(tall ? .58 : .56)}, text:{x:margin,y:top,w:SW-2*margin,h:bottom-top}};
+}
+function storyPhotoCrop(v, box, badge=null) {
+  const face = v.face, r = crop(v.w,v.h,box.w,box.h,1,.5,0);
+  if (!Array.isArray(face) || face.length !== 4 || !face.every(Number.isFinite)) return {r,face:null};
+  const [x,y,w,h] = face, l = Math.max(0,x-w*.15)*v.w, top = Math.max(0,y-h*.35)*v.h,
+    right = Math.min(1,x+w*1.15)*v.w, bottom = Math.min(1,y+h*1.15)*v.h;
+  // Keep the padded face inside the crop. If fill cannot do that, show more of the still.
+  r.s = Math.min(r.s,box.w/Math.max(1,right-l),box.h/Math.max(1,bottom-top));
+  const vw = v.w*r.s, vh = v.h*r.s;
+  r.tx = vw < box.w ? (box.w-vw)/2 : clamp(box.w/2-(l+right)*r.s/2,box.w-vw,0);
+  r.ty = vh < box.h ? (box.h-vh)/2 : clamp(box.h*.38-(top+bottom)*r.s/2,box.h-vh,0);
+  r.tx = clamp(r.tx, -l*r.s, box.w-right*r.s);
+  r.ty = clamp(r.ty, -top*r.s, box.h-bottom*r.s);
+  if (badge) {
+    // An extreme close-up gets a framed fit so the identifying logo keeps its corner.
+    const gap = 24*Math.min(SW,SH9)/1080, left = gap, lane = badge.x-box.x-gap;
+    const centerY = (top+bottom)*r.s/2+r.ty;
+    r.s = Math.min(r.s,(lane-left)/Math.max(1,right-l));
+    r.tx = left+(lane-left-(right-l)*r.s)/2-l*r.s;
+    r.ty = clamp(centerY-(top+bottom)*r.s/2,-top*r.s,box.h-bottom*r.s);
+  }
+  return {r,face:{x:box.x+l*r.s+r.tx,y:box.y+top*r.s+r.ty,w:(right-l)*r.s,h:(bottom-top)*r.s}};
+}
+function storyBadgeBox(photo, face, s, logo) {
+  const size = (ASPECT === '16x9' ? 170 : 250)*s, margin = (ASPECT === '16x9' ? 64 : 48)*s;
+  const ratio = logo.w/logo.h, pill = ratio > 2;
+  const w = pill ? Math.min(size*1.9, (photo?.w || SW)*.48) : size;
+  const h = pill ? Math.max(62*s,w/ratio+16*s) : size;
+  if (!photo) return {x:SW-margin-w,y:ASPECT === '9x16' ? 150*s : margin,w,h,pill};
+  const right = photo.x+photo.w-margin-w, text = storyGeometry(true).text;
+  let lower = Math.min(photo.y+photo.h-h-margin,SH9-margin-h);
+  if (right < text.x+text.w && right+w > text.x) lower = Math.min(lower,text.y-h-24*s);
+  const candidates = [
+    {x:right,y:lower,w,h,pill},
+    {x:right,y:photo.y+margin,w,h,pill}
+  ];
+  const hit = b => face && b.x < face.x+face.w+16*s && b.x+b.w > face.x-16*s
+    && b.y < face.y+face.h+16*s && b.y+b.h > face.y-16*s;
+  // The card's fact area is reserved too. If both corners touch the face, reframe the still.
+  return candidates.find(b => !hit(b) && !(b.x < text.x+text.w && b.x+b.w > text.x && b.y+b.h > text.y))
+    || {...candidates[1],reframe:true};
+}
+function layoutStoryText(g, text, s) {
+  const el = $('storyText'), claim = $('storyClaim'), facts = $('storyFacts'), family = TH0.story_font;
+  place(el,text);
+  claim.textContent = g.claim;
+  const tall = ASPECT === '9x16', padding = 22*s, gap = (tall ? 44 : 28)*s, rowGap = (tall ? 30 : 16)*s;
+  // A text-only card has the whole frame to itself, so its words may run larger.
+  const bare = $('storyPhoto').style.display === 'none';
+  const maxSize = (bare ? (tall ? 96 : ASPECT === '16x9' ? 76 : 80) : (tall ? 76 : ASPECT === '16x9' ? 64 : 62))*s;
+  // The claim wraps to at most three balanced lines at the largest size that fits.
+  let claimSize = (bare ? (tall ? 116 : 92) : (tall ? 86 : 68))*s, claimLines = [];
+  for (;claimSize>s;claimSize-=s) {
+    claimLines = wrapped(g.claim,claimSize,text.w-2*padding,family,700,false,1,3);
+    if (claimLines.length) break;
+  }
+  claim.textContent = claimLines.join('\n');
+  claim.style.fontSize = claimSize+'px'; claim.style.padding = `${14*s}px ${padding}px`;
+  const claimHeight = claimLines.length*claimSize*1.12+28*s, room = text.h-claimHeight-gap-rowGap*(g.facts.length-1);
+  let size = maxSize, lines;
+  for (;size>s;size-=s) {
+    lines = g.facts.map(f => wrapped(f.text,size,text.w,family,400,false,1,3));
+    if (lines.every(ls => ls.length) && lines.reduce((n,ls) => n+ls.length,0)*size*1.12 <= room) break;
+  }
+  facts.style.fontSize = size+'px'; facts.style.marginTop = gap+'px'; facts.style.gap = rowGap+'px';
+  facts.innerHTML = lines.map(ls => `<div class="storyFact">${ls.map(esc).join('\n')}</div>`).join('');
+  // A text-only card sits in the middle of its area instead of hanging from the top.
+  if (ASPECT === '16x9' || $('storyPhoto').style.display === 'none') {
+    const used = claim.offsetHeight+gap+facts.offsetHeight;
+    el.style.top = text.y+Math.max(0,(text.h-used)/2)+'px';
+  }
+}
+function storyCredits(photo, logo, text, s) {
+  const rows = [photo?.credit ? `Photo: ${photo.credit}` : '', logo?.credit ? `Logo: ${logo.credit}` : ''].filter(Boolean);
+  const el = $('storyCredits'); el.style.display = rows.length ? 'block' : 'none';
+  if (!rows.length) return text;
+  el.textContent = rows.join('\n');
+  el.style.left = text.x+'px'; el.style.width = text.w+'px'; el.style.fontSize = 18*s+'px';
+  const height = el.offsetHeight;
+  el.style.top = text.y+text.h-height+'px';
+  return {...text,h:text.h-height-16*s};
+}
+async function drawStory(shot, t) {
+  const g = shot.graphic, [photo,logo] = await Promise.all([
+    storyVisual(g.photo,$('storyImg')), storyVisual(g.logo,$('storyLogo'))]);
+  const state = `${shot.idx}:${shot.from}:${photo?.src || ''}:${logo?.src || ''}`;
+  $('story').style.display = 'block';
+  document.documentElement.dataset.story = '';
+  window.exportFront = false;
+  if (storyState !== state) {
+    const G = storyGeometry(!!photo), win = $('storyPhoto'), fade = $('storyFade');
+    place(win,G.photo);
+    let fitted = photo ? storyPhotoCrop(photo,G.photo) : null;
+    const badge = logo ? storyBadgeBox(G.photo,fitted?.face,G.s,logo) : null;
+    if (photo && badge?.reframe) fitted = storyPhotoCrop(photo,G.photo,badge);
+    if (photo) applyCrop($('storyImg'),photo.w,photo.h,fitted.r);
+    fade.style.display = photo ? 'block' : 'none';
+    if (photo) {
+      place(fade,G.photo);
+      fade.style.background = ASPECT === '16x9'
+        ? 'linear-gradient(to right,transparent 72%,var(--story-bg) 100%)'
+        : 'linear-gradient(to bottom,transparent 64%,var(--story-bg) 100%)';
+    }
+    place($('storyBadge'),badge);
+    $('storyBadge').classList.toggle('pill', badge?.pill === true);
+    if (badge && !photo) {
+      const y = badge.y+badge.h+24*G.s;
+      G.text.h -= y-G.text.y;
+      G.text.y = y;
+    }
+    layoutStoryText(g,storyCredits(photo,badge ? logo : null,G.text,G.s),G.s);
+    storyState = state;
+  }
+  $('storyFacts').querySelectorAll('.storyFact').forEach((el,i) => { el.style.opacity = t >= g.facts[i].at ? '1' : '0'; });
+  const notice = D.disclosure, disclosure = $('disclosure');
+  disclosure.style.display = notice && t>=notice.from && t<notice.to ? 'block' : 'none';
+  if (notice) { disclosure.firstChild.textContent = notice.text; disclosure.style.left = '32px'; disclosure.style.width = SW-64+'px'; disclosure.style.top = '80px'; }
+  return true;
+}
 async function seekLook(t) {
   const shot = shotAt(t), cam = camAt(t), G = geometry(shot.layout), s = lookScale(), wide = ASPECT === '16x9';
   const news = STYLE === 'newsroom', g = shot.graphic || {}, end = g.kind === 'endcard' && shot.layout === 'graphic';
@@ -1138,6 +1313,10 @@ async function seekLook(t) {
 }
 
 window.seek = async function(t) {
+  const storyShot = shotAt(t);
+  if (storyShot.layout === 'graphic' && storyShot.graphic?.kind === 'story') return drawStory(storyShot,t);
+  delete document.documentElement.dataset.story;
+  $('story').style.display = 'none';
   if (STYLE) return seekLook(t);
   const {shot, Q, layout, G, gi, show, visible} = captionState(t), cam = camAt(t);
   window.exportFront = !!G.front;

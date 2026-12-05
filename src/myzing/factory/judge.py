@@ -74,25 +74,27 @@ class Judge:
 
     def ask(self, task: str, prompt: str, images: tuple[Path, ...] = ()) -> dict:
         answer, pending = self._paths(task)
-        invalid = False
+        rejected = None
         if answer.is_file():
             try:
                 value = json.loads(answer.read_text(encoding="utf-8"))
                 if self.validate:
                     self.validate(task, value)
                 return value
-            except (ValueError, KeyError, TypeError, AttributeError):
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                rejected = str(exc)
+                self.record_rejection(task, rejected, answer.read_text(encoding="utf-8", errors="replace"))
                 answer.unlink(missing_ok=True)
-                invalid = True
         cfg = self.project / "factory.json"
         local = images and cfg.is_file() and json.loads(cfg.read_text(encoding="utf-8")).get("visuals")
-        if self.backend == "claude" and not local and not invalid:
+        if self.backend == "claude" and not local and rejected is None:
+            reply = self._claude(task, prompt, images)
             try:
-                value = parse(self._claude(task, prompt, images))
+                value = parse(reply)
                 if self.validate:
                     self.validate(task, value)
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                self.record_rejection(task, str(exc), reply)
             else:
                 return self.save(task, value)
         pending.parent.mkdir(parents=True, exist_ok=True)
@@ -100,16 +102,23 @@ class Judge:
         pending.write_text(head + prompt, encoding="utf-8")
         raise NeedsAnswer(task, pending)
 
+    def record_rejection(self, task: str, reason: str, answer: str | dict) -> None:
+        from .pipeline import _write
+        _, pending = self._paths(task)
+        _write(pending.with_suffix(".rejected.json"), {"reason": reason, "answer": answer})
+
     def save(self, task: str, text: str | dict) -> dict:
         from .pipeline import _write
         answer, pending = self._paths(task)
         value = text if isinstance(text, dict) else parse(text)
         _write(answer, value)
         pending.unlink(missing_ok=True)
+        pending.with_suffix(".rejected.json").unlink(missing_ok=True)
         return value
 
     def forget(self, task: str) -> None:
-        for path in self._paths(task):
+        answer, pending = self._paths(task)
+        for path in (answer, pending, pending.with_suffix(".rejected.json")):
             path.unlink(missing_ok=True)
 
     def pending(self) -> list[dict]:
@@ -118,7 +127,12 @@ class Judge:
         for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
             text = path.read_text(encoding="utf-8")
             _, images = split_prompt(text, self.project)
-            out.append({"task": path.stem, "prompt_path": str(path), "images": images})
+            item = {"task": path.stem, "prompt_path": str(path), "images": images}
+            rejection = path.with_suffix(".rejected.json")
+            if rejection.is_file():
+                item.update(reason=json.loads(rejection.read_text(encoding="utf-8"))["reason"],
+                            rejected_answer_path=str(rejection))
+            out.append(item)
         return out
 
     def _claude(self, task: str, prompt: str, images: tuple[Path, ...]) -> str:

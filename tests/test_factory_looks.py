@@ -27,7 +27,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(judge.subprocess, "run", refuse)
 
 
-@pytest.mark.parametrize("pack", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("pack", ["desk", "editorial", "newsroom", "story"])
 def test_packs_load_and_validate(pack):
     got = render.theme(pack)
     assert got["motion"] == "still" and got["captions"] == "band"
@@ -236,7 +236,7 @@ STILL_CASES = {
 
 
 @pytest.mark.parametrize("name", sorted(STILL_CASES))
-@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom"])
+@pytest.mark.parametrize("look", ["desk", "editorial", "newsroom", "story"])
 def test_still_shots_never_drift(name, look):
     value = data(src=(1920, 1080), theme={**render.theme(look)}, duration=10,
                  words=words("We fly home. We rest."), cam={"to": 10, **STILL_CASES[name], "overlays": []})

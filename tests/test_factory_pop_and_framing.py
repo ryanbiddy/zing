@@ -178,7 +178,8 @@ def test_pop_clears_a_chin_just_above_the_framing_threshold():
 
 def test_pop_captions_need_a_named_look(pop_clip):
     del pop_clip["theme"]["look"]
-    assert render.check_pack(pop_clip["theme"]) == ["captions pop needs a look: desk, editorial or newsroom"]
+    assert render.check_pack(pop_clip["theme"]) == ["captions pop needs a look: desk, editorial, newsroom or story"]
+    assert render.check_pack({**pop_clip["theme"], "look": "story"}) == []
 
 
 def test_exported_pop_cues_match_the_active_lines(pop_clip):

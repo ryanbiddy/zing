@@ -507,7 +507,10 @@ the post. The **context check** looks for cuts and hooks that change the meaning
   You or your agent answer with
   `zing factory answer <project> <task> <file>` (or the `factory_answer` MCP tool),
   then run again. Answers are validated. Bad context answers are logged and skipped.
-  Other rejected answers leave the prompt pending.
+  For a rejected plan, `run` and `status` show the reason beside the task.
+  The JSON result and `factory_status` include `pending[].reason` and
+  `rejected_answer_path`. Open that file to see the rejected answer, then
+  submit the corrected plan and resume. This also works with `--judge claude`.
 - `--judge claude`: Claude Code's CLI answers. Calls run lean: a short system prompt,
   no MCP servers, skills or project files, and only the Read tool when an image must
   be seen. Each call's cost and tokens are logged to `answers/_usage.jsonl` and shown
@@ -631,7 +634,10 @@ MCP: `factory_new(..., focus=, show=)` and `factory_clip(project, start=, end=, 
 - A quote is the clip's one most quotable line, and the captions take over for it: the
   speaker stays on screen, dimmed, and the line builds word by word in the pack's quote
   face with its key words highlighted, then steps away and normal captions carry on.
-- Graphics (counter, list, funnel, quote) are built only from the clip's words. Every
+- A `story` card cuts away from the speaker while the audio continues. It pairs a
+  photo and an optional company-logo badge with a red claim bar and short serif
+  facts, revealed when spoken. Captions pause during the card. See [Story cards](#story-cards).
+- Graphics (counter, list, funnel, quote, story) are built only from the clip's words. Every
   drawn number must be spoken (spelled-out numbers count), a quote must be word for
   word, and a hook with an unspoken number is flagged. A graphic that fails becomes a
   shot of the speaker.
@@ -757,7 +763,7 @@ GIPHY, KLIPY and Tenor are not used: their terms forbid baking clips into video.
 
 ## Style packs
 
-`--pack desk | editorial | newsroom | pop | reenact | zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
+`--pack desk | editorial | newsroom | pop | reenact | story | zing | newsdesk | swiss | headline | documentary | launch` sets colors, caption treatment and source tag
 (`zing factory packs`). A pack is one JSON file in `myzing/_data/factory/themes/`.
 `desk` is the default for podcast runs. `launch` stays the default for launch films.
 `zing` uses 78px heavy white capitals per 1080px of the frame's short side, a dark outline and a soft shadow.
@@ -768,9 +774,9 @@ Learned packs keep their height-based scaling.
 `headline` plays the clip above a solid panel that holds your source credit and the hook
 as a standing headline in condensed capitals, key words in the accent color.
 
-### Looks: desk, editorial and newsroom
+### Looks: desk, editorial, newsroom and story
 
-These three packs are built from what podcast clips do well. Pick one with `--pack`, for
+These four packs are built from what podcast clips do well. Pick one with `--pack`, for
 example `zing factory export talk/clip01 --shape 9x16 --pack editorial`. `desk` is the default.
 
 - The camera holds still. Shots change by hard cut only. There is no push-in, quote lean,
@@ -803,7 +809,8 @@ example `zing factory export talk/clip01 --shape 9x16 --pack editorial`. `desk` 
 `desk` has a yellow headline plate and white captions with a black outline on a dark field.
 `editorial` uses a serif headline, left-aligned captions, flat scrims and light film grain.
 `newsroom` puts the whole source frame in a 16:9 strip on a dark field with a yellow rule.
-All three also render at 16:9 with the same band rules. None uses a glow, a gradient field or
+`story` keeps desk's caption treatment and uses red headline plates and photo cards, described below.
+All four also render at 16:9 with the same band rules. None uses a glow, a gradient field or
 uppercase running captions.
 
 In 9:16, desk and editorial frame the speaker for the whole clip if close-ups leave too
@@ -907,6 +914,50 @@ separate reference-matched LUT.
 MCP clients can set these five fields through `factory_new`, persist them through
 `factory_run`, or override them for `factory_edit(action="render")`. Changing a
 saved grade causes the next factory run to re-render affected clips.
+
+### Story cards
+
+Use `--pack story` for photo-led cards timed to a person's or company's number,
+deal or outcome. The pack keeps desk's fixed white captions, still camera and
+hard cuts. It uses the bundled Instrument Serif font for card text, licensed under
+the SIL Open Font License in `myzing/_data/fonts/InstrumentSerif-OFL.txt`.
+There is no font download and no yellow caption highlight.
+
+```sh
+zing factory new talk --media talk.mp4 --pack story
+zing factory render talk/clip01 --shape 16x9 --pack story
+```
+
+The planner uses `layout: "graphic"` with `graphic.kind: "story"`. A card has a
+single-line `claim` of at most 10 words and one to three `facts`, each with `text`
+of at most 14 words and an `at` time in clip seconds, inside that shot. The claim
+must be said or directly supported by the speaker; each fact must come from the
+clip. Outside facts are not supported. Facts cut in at their `at` times and stay
+in fixed positions. The photo and optional logo refer to IDs in `visual_requests`,
+using kinds `photo` and `logo` with the named `entity`.
+
+| Shape | Card layout |
+|---|---|
+| 9:16 | Photo across the upper portion, about 58% of the frame, fading into a near-black lower field. The red claim bar and centered facts sit below. |
+| 16:9 | Photo on the left, claim bar and facts on the right. |
+| 1:1 | Photo above, with a compact claim bar and centered facts below. |
+
+The logo sits near a right corner, clear of a detected face. Logos wider than
+2:1 use a pill-shaped badge. Other logos use a circle. If a tight
+close-up leaves no room, the photo fits within a dark field to keep both the face
+and badge visible. Captions pause for the entire card, as they do during a quote takeover;
+the fact lines carry the words. Text stays inside the
+[factory safe bounds](CAPTION-GEOMETRY.md#factory-card-safe-bounds).
+Cards hold for 3–6 seconds, capped near their read time. A clip gets at most two,
+after the first two seconds and after the opening headline has cleared.
+If a fact arrives too late to read before the cut, the claim and earlier readable
+facts stay on screen. `plan.json` lists each omitted fact and its time in `warnings`.
+
+If a photo is absent, unreadable, unsafe or not cleared for reuse, the card becomes
+text on the dark background without an empty photo area. A missing or rejected logo
+simply removes the badge. Each accepted photo and logo gets its own receipt entry
+with source and license, plus an on-screen credit. Logos are trademarks used to identify the company named.
+NC and ND license restrictions remain in force; adding a credit does not clear them.
 
 ### Brand kit
 
@@ -1032,6 +1083,8 @@ Each finalized plan writes `clipNN/receipt.json`. It lists pictures, graphics, q
 takeovers, name tags and title or end cards, with time ranges, sources and known
 licenses. It uses the clip's existing files. Ordinary hooks and captions do not count.
 An empty solo shot adds zero. Overlapping additions count once in the total.
+Story cards use receipt kind `story` for the claim and timed facts, plus separate photo and logo entries
+with their existing source and license records when those assets are used.
 
 The duration follows the render, including the last word's tail and any end card
 hold. Quotes follow the spoken words. Name tags count for up to 3.4 seconds.

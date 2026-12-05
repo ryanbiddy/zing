@@ -10,6 +10,38 @@ At 1080×1920, default captions, name tags and hooks stay within x 90–990 and 
 Solo captions sit near y 1340. Explicit caption positions and headline panels keep
 their pack's placement. Lists center the full block and reveal each item in place.
 
+## Factory story cards
+
+Choose `zing factory new talk --media talk.mp4 --pack story` for cards that pair a
+named person or company with a number, deal or outcome said in the clip. The pack
+keeps desk's fixed captions and hard cuts, and uses the bundled OFL-licensed
+Instrument Serif for card text. Captions stay white without a yellow active word.
+
+A factory plan's `story` graphic contains a claim of at most 10 words, one to three
+facts of at most 14 words each, and optional photo and logo visual IDs. Each fact's
+`at` is a time in clip seconds inside the shot. The photo and logo use the existing
+`visual_requests` kinds `photo` and `logo`, with an `entity` naming their subject.
+Every claim and fact must be supported by the speaker's words. The card adds no
+outside facts, and a mentioned person's name never labels the speaker's shot.
+
+In 9:16, the photo fills roughly the upper 58% and fades into a near-black lower
+field. The logo sits near a right corner, clear of the face. Wide wordmarks use
+a pill-shaped badge. Other marks use a circle.
+An extreme close-up fits within a dark field when the badge needs more room.
+Below it, white serif type sits on a red claim bar, followed by centered fact lines.
+In 16:9 the photo sits left and text right; 1:1 stacks photo above text.
+The claim-bar color lives in the theme JSON and has readable contrast with white.
+
+Facts cut in at their spoken times with no movement. The speaker's audio continues,
+and captions pause until the card ends. Cards last 3–6 seconds near their read time,
+at most twice per clip, after the first two seconds and the opening headline.
+Text respects the [factory safe bounds](CAPTION-GEOMETRY.md#factory-card-safe-bounds).
+An absent or rejected photo gives a text-only card; an absent logo removes the badge.
+Photos and logos retain visible credits and separate receipt entries with source and license. NC and ND
+restrictions still apply. Logos are trademarks used to identify the company named.
+
+These are factory graphics. The Composition v2 templates below use a separate contract.
+
 ## Composition graphics
 
 A Composition v2 plan can carry templated motion graphics: a title card, a lower

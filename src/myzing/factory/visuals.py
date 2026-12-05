@@ -1427,6 +1427,50 @@ def nsfw(c: dict) -> bool:
                           r"striptease|stripper|orgy)\b", text, re.I))
 
 
+def story_record(clipdir: Path, vid: str, value: dict) -> dict:
+    """Recover the selected asset's full source and license, including old saved plans."""
+    visdir = Path(clipdir) / "visuals"
+    try:
+        manifest = json.loads((visdir / "manifest.json").read_text(encoding="utf-8"))
+        selected = Path(value["path"]).resolve()
+        candidate = next((c for c in manifest.get(vid, []) if isinstance(c, dict) and c.get("path")
+                          and (visdir / c["path"]).resolve() == selected), {})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        candidate = {}
+    return {**value, **candidate}
+
+
+def story_asset(clipdir: Path, vid: str, value: dict) -> bool:
+    """A story uses decodable stills with usable rights and the existing safety checks."""
+    from PIL import Image
+    if not isinstance(value, dict) or not value.get("path"):
+        return False
+    record = story_record(clipdir, vid, value)
+    if nsfw(record) or record.get("places_off"):
+        return False
+    # Recheck the actual license, not just a cached rights label (#547).
+    if re.search(r"\b(nc|nd)\b|non[- ]?commercial|no[- ]?deriv",
+                 f"{record.get('license') or ''} {record.get('license_url') or ''}", re.I):
+        return False
+    if record.get("source") or record.get("license") or record.get("license_url"):
+        try:
+            rights = rights_for({"source": "", "title": "", **record})[0]
+        except (KeyError, TypeError, AttributeError, ValueError):
+            return False
+    else:
+        rights = record.get("rights", "unknown")
+    if rights not in ("cleared", "attribution"):
+        return False
+    try:
+        with Image.open(value["path"]) as img:
+            if getattr(img, "is_animated", False):
+                return False
+            img.load()
+            return img.width > 0 and img.height > 0
+    except (OSError, ValueError, TypeError, Image.DecompressionBombError):
+        return False
+
+
 def rank(cands: list[dict], q: Query, log: dict) -> list[dict]:
     scored = []
     for c in cands:

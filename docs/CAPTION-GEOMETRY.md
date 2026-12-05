@@ -1,7 +1,21 @@
 # Caption geometry
 
 For rendering active-word backgrounds and setting phone-readable caption sizes,
-see [Captions](CAPTIONS.md). This page covers observation of existing pixels.
+see [Captions](CAPTIONS.md). This page covers factory safe bounds and observation
+of existing pixels.
+
+## Factory card safe bounds
+
+At 1080×1920, a `story` card keeps its claim, facts and credits inside x 90–990 and
+y 150–1440, the safe bounds documented in [Motion graphics](MOTION-GRAPHICS.md).
+Its photo can reach the frame edges. Square and landscape cards use in-frame
+text margins suited to their layouts. See [Story cards](FACTORY.md#story-cards).
+
+Captions pause for the full story card because its fact lines carry the spoken
+words. They resume when the speaker returns. The card starts after the opening
+headline clears, so a claim bar never competes with the headline plate.
+
+## Measure a reference
 
 Run `zing study reference.mp4 --caption-geometry` to write
 `caption-geometry.json` beside `breakdown.json`. The breakdown retains schema

@@ -59,6 +59,14 @@ def theme(name: str) -> dict:
     return json.loads(theme_path(name).read_text(encoding="utf-8"))
 
 
+def card_theme(pack: dict, shots: list[dict]) -> dict:
+    """A story card can also appear in an older or user-defined pack."""
+    if any((s.get("graphic") or {}).get("kind") == "story" for s in shots):
+        defaults = json.loads(data_path("themes", "story.json").read_text(encoding="utf-8"))
+        return {**{k: v for k, v in defaults.items() if k.startswith("story_")}, **pack}
+    return pack
+
+
 def pack_data(pack: str | dict) -> tuple[dict, dict, list[str]]:
     folder = None
     try:
@@ -147,11 +155,11 @@ def pack_data(pack: str | dict) -> tuple[dict, dict, list[str]]:
 
     css(pack)
     for key, choices in (("motion", ("still",)), ("captions", ("band", "pop")),
-                         ("look", ("desk", "editorial", "newsroom"))):
+                         ("look", ("desk", "editorial", "newsroom", "story"))):
         if key in pack and pack[key] not in choices:
             errors.append(f"{key} must be {' or '.join(choices)}")
     if pack.get("captions") == "pop" and "look" not in pack:
-        errors.append("captions pop needs a look: desk, editorial or newsroom")
+        errors.append("captions pop needs a look: desk, editorial, newsroom or story")
     for key in ("scenes", "cap_glow"):
         if key in pack and type(pack[key]) is not bool:
             errors.append(f"{key} must be true or false")
@@ -224,6 +232,32 @@ def quotes(shots: list[dict], words: list[dict]) -> list[dict]:
     return out
 
 
+def story_window(shot: dict, last: float, headline: float, warnings: list[str] | None = None) -> dict | None:
+    """Keep the claim and each fact with enough time to read before the cut."""
+    start = shot["from"]
+    end = min(shot["to"], last, start + 6)
+    g = shot["graphic"]
+    count = len(g["claim"].split())
+    if start < max(2, headline) or round(start + max(3, .35 * count + .5), 3) > end:
+        if warnings is not None:
+            warnings.append(f"Dropped story at {start:g}s: no readable window for the claim.")
+        return None
+    kept, read_end = [], start
+    for fact in g["facts"]:
+        size = len(fact["text"].split())
+        finish = round(fact["at"] + min(2.5, .28 * size + .5), 3)
+        if fact["at"] < start or finish > end:
+            if warnings is not None:
+                warnings.append(f"Dropped story fact at {fact['at']:g}s ({fact['text']}): "
+                                f"outside the readable window {start:g}–{end:g}s.")
+            continue
+        kept.append(fact)
+        count += size
+        read_end = max(read_end, finish)
+    stop = min(end, max(start + max(3, .35 * count + .5), read_end))
+    return {**shot, "to": round(stop, 3), "graphic": {**g, "facts": kept}}
+
+
 def timeline(plan: dict, words: dict, look: str | None = None, limit: float | None = None) -> tuple[float, list[dict], list[dict]]:
     duration = round(words["words"][-1]["oe"] + 0.45, 3) if words.get("words") else words.get("duration", 0)
     shots = sorted((dict(s) for s in plan["shots"]), key=lambda s: s["from"])
@@ -236,17 +270,26 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
         s["to"] = shots[i + 1]["from"] if i + 1 < len(shots) else duration + 1
     if shots:
         shots[0]["from"] = 0
+    last = words["words"][-1]["oe"] if words.get("words") else words.get("duration", 0)
+    headline = (min(5.5, next((w["oe"] for w in words.get("words", [])
+                              if w["oe"] >= 4 and re.search(r'''[.!?]["'\u201d\u2019)]*$''', w["w"])), 5.5))
+                if look else plan.get("hook_until", 3.0))
     if look:
-        last = words["words"][-1]["oe"] if words.get("words") else words.get("duration", 0)
         endcard = limit is None or last + 1.8 <= limit
         duration = round(last + 1.8, 3) if endcard else duration
-        kept, cards = [], []
+        kept, cards, stories = [], [], 0
         for s in shots:
             s = dict(s)
             g = s.get("graphic") or {}
             if g.get("kind") == "endcard":
                 continue
             s["to"] = min(s["to"], last)
+            if g.get("kind") == "story":
+                story = story_window(s, last, headline)
+                if story and stories < 2 and not any(c["to"] > story["from"] for c in cards):
+                    cards.append(story)
+                    stories += 1
+                continue
             if s.get("layout") in ("split", "front") or g.get("kind") in ("counter", "quote"):
                 s["from"] = max(3, s["from"])
             if g.get("kind") in ("counter", "quote"):
@@ -282,7 +325,24 @@ def timeline(plan: dict, words: dict, look: str | None = None, limit: float | No
         shots.append({"from": last, "to": duration, "idx": len(shots), "layout": "graphic" if endcard else "solo",
                       **({"graphic": {"kind": "endcard", "name": plan.get("hook", "").replace("*", "")}} if endcard else {})})
         return duration, shots, []
-    return duration, shots, quotes(shots, words.get("words", []))
+    bounded, stories = [], []
+    for s in shots:
+        if s.get("layout") == "graphic" and (s.get("graphic") or {}).get("kind") == "story":
+            story = story_window(s, last, headline) if len(stories) < 2 else None
+            if story:
+                bounded.append(story)
+                stories.append(story)
+                if story["to"] < s["to"]:
+                    bounded.append({"from": story["to"], "to": s["to"], "layout": "solo"})
+            else:
+                bounded.append({"from": s["from"], "to": s["to"], "layout": "solo"})
+        else:
+            bounded.append(s)
+    for i, s in enumerate(bounded):
+        s["idx"] = i
+    moments = quotes(bounded, words.get("words", []))
+    moments = [q for q in moments if not any(q["from"] < s["to"] and q["to"] > s["from"] for s in stories)]
+    return duration, bounded, moments
 
 
 def story_cut(pack, rows) -> bool:
@@ -315,6 +375,26 @@ def picture_crop(files: list[Path]) -> list[int] | None:
     if not (h*.01 <= min(t, h-b) <= max(t, h-b) <= h*.25 and abs(t-(h-b)) <= max(2, h*.01)):
         t, b = 0, h
     return [l, t, r-l, b-t] if (l, t, r, b) != (0, 0, w, h) else None
+
+
+def picture_face(path: Path) -> list[float] | None:
+    """Locate a still's main face using the existing local CPU detector, when ready."""
+    from myzing.layout.detector import LayoutError, YuNetDetector, model_path, verified_model
+    if not verified_model(model_path()):
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        with Image.open(path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((960, 960))
+            faces = YuNetDetector(download=False).detect(np.asarray(img)[:, :, ::-1].copy())
+        if faces:
+            box = max(faces, key=lambda f: f.box.width * f.box.height).box
+            return [box.x, box.y, box.width, box.height]
+    except (ImportError, OSError, ValueError, LayoutError):
+        pass
+    return None
 
 
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
@@ -352,6 +432,14 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if story and type(cfg.get("scene_tag", True)) is not bool:
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
+    from .visuals import story_asset
+    story_ids = {s["graphic"][key] for s in plan["shots"] if (s.get("graphic") or {}).get("kind") == "story"
+                 for key in ("photo", "logo") if s["graphic"].get(key)}
+    usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
+    for s in shots:
+        if (s.get("graphic") or {}).get("kind") == "story":
+            s["graphic"] = {k: v for k, v in s["graphic"].items() if k not in ("photo", "logo") or v in usable}
+    theme = card_theme(theme, shots)
     cams = cam["cams"]
     if len(cams) > 1:
         tail = cams[-1]
@@ -384,6 +472,8 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         pages = set()
     visuals = {}
     for vid, v in ({} if story else plan.get("visuals", {})).items():
+        if vid in story_ids and vid not in usable:
+            continue
         p, moved, credit = Path(v["path"]), None, v.get("credit", "")
         card = False
         if theme.get("look"):
@@ -391,11 +481,11 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
                 with Image.open(p) as img:
                     card = max(SHAPES[shape][0] / img.width, SHAPES[shape][1] / img.height) > 1.6
             card = card or v.get("fit") == "contain" or v.get("page") or vid in pages
-        if sharpen and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":   # photos only: never a logo or page
+        if sharpen and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":   # photos only: never a logo or page
             sharp = upscale.upscale(p, d / "vis" / f"{vid}-upscaled.jpg")
             if sharp:
                 p, credit = sharp, f"{credit} · upscaled" if credit else "upscaled"
-        if parallax and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":
+        if parallax and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":
             longest = max((min(s["to"], duration) - s["from"] for s in shots if s.get("visual") == vid), default=0)
             if longest > 0:                    # the move plays across each shot, so the longest one sets its length
                 moved = depth.parallax(p, d / "vis" / f"{vid}-parallax.mp4", min(max(longest, 2), 20), key=vid,
@@ -414,7 +504,11 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         else:
             w, h = Image.open(p).size
             visuals[vid] = {"src": p.resolve().as_uri(), "w": w, "h": h, "credit": credit, "fit": v.get("fit")}
-            box = picture_crop([p])
+            box = None if vid in story_ids else picture_crop([p])
+            if vid in story_ids and any((s.get("graphic") or {}).get("photo") == vid for s in shots):
+                face = picture_face(p)
+                if face:
+                    visuals[vid]["face"] = face
         if box:
             visuals[vid]["crop"] = box
         if v.get("page", vid in pages and v.get("fit") == "contain"):
@@ -562,7 +656,8 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     for fd in (d / "vis").glob("*"):                   # visual frames are extracted again on every render
         if fd.is_dir():
             shutil.rmtree(fd, ignore_errors=True)
-    if not speaker_only and ("scenes" in data or (d / "scenes/requests.json").is_file()):
+    has_cards = any((s.get("graphic") or {}).get("kind") == "story" for s in data.get("shots", []))
+    if not speaker_only and (has_cards or "scenes" in data or (d / "scenes/requests.json").is_file()):
         from .receipt import record_render
         record_render(d, out, pack, data)
     return out
