@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from myzing import doctor
 from myzing.inspect import InspectionError
 from myzing.inspect.media import Decoder
 from myzing.inspect.timeline import InspectionResult, _pillow, plan_ranges, time_to_x
@@ -127,8 +128,9 @@ def test_missing_pillow_hint(monkeypatch):
             raise ImportError("not installed")
         return original(name, *args, **kwargs)
     monkeypatch.setattr(builtins, "__import__", no_pillow)
-    with pytest.raises(InspectionError, match=r'myzing\[memes\]'):
+    with pytest.raises(InspectionError) as error:
         _pillow()
+    assert doctor._install_command("myzing[memes]") in str(error.value)
 
 
 def test_cli_mcp_metadata_and_errors(monkeypatch, tmp_path, capsys, zing_workspace):

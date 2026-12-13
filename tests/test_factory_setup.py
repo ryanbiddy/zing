@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from myzing import storage
+from myzing import doctor, storage
 from myzing.factory import command, tools
 from myzing.render import hyperframes_adapter as hf
 
@@ -133,7 +133,7 @@ def test_factory_doctor_needs_no_render_extras(npm, monkeypatch, capsys):
     assert command.run(["doctor"]) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["sidecar"]["fix"] == "The factory sidecar is not installed. Run 'zing factory setup'."
-    assert not result["stock_keys"]["ok"] and "myzing[factory]==" in result["stock_keys"]["fix"]
+    assert not result["stock_keys"]["ok"] and doctor._install_command("myzing[factory]") in result["stock_keys"]["fix"]
 
 
 def test_hyperframes_names_checkout(tmp_path, monkeypatch):

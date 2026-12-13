@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from myzing import doctor
 from myzing.study import captions
 from myzing.study.captions import Line, Observation
 
@@ -235,7 +236,7 @@ def test_read_captions_missing_backend_is_honest_skip(monkeypatch):
     result = captions.read_captions(Path("m.mp4"), duration=10.0)
 
     assert result.captions == []
-    assert any("myzing[study]" in w for w in result.warnings)
+    assert any(doctor._install_command("myzing[study]") in w for w in result.warnings)
 
 
 def test_read_captions_frame_ocr_error_warns(monkeypatch):

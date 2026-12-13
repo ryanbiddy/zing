@@ -43,8 +43,9 @@ def test_missing_runtime_names_optional_extra(monkeypatch):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", missing)
-    with pytest.raises(detector.LayoutError, match=r"myzing\[layout\]"):
+    with pytest.raises(detector.LayoutError) as error:
         detector.load_cv2()
+    assert detector.INSTALL_HINT in str(error.value)
 
 
 def test_doctor_layout_is_offline_and_actionable(tmp_path, monkeypatch):
@@ -54,7 +55,7 @@ def test_doctor_layout_is_offline_and_actionable(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     check = doctor.check_layout()
     assert check.tier == doctor.OPTIONAL and not check.ok
-    assert "myzing[layout]" in check.fix
+    assert doctor._install_command("myzing[layout]") in check.fix
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
     def version(name):
         if name == "opencv-python-headless":

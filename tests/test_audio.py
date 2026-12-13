@@ -52,12 +52,13 @@ def test_import_and_help_work_without_numpy(monkeypatch, capsys):
     monkeypatch.setattr(builtins, "__import__", without_numpy)
     assert cli.main(["--help"]) == 0
     assert "audio" in capsys.readouterr().out
-    with pytest.raises(media.AudioError, match=r'myzing\[audio\]'):
+    with pytest.raises(media.AudioError) as error:
         media.numpy()
+    assert doctor._install_command("myzing[audio]") in str(error.value)
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     check = doctor.check_audio()
     assert not check.ok and check.tier == doctor.OPTIONAL
-    assert 'myzing[audio]' in check.fix
+    assert doctor._install_command("myzing[audio]") in check.fix
 
 
 def test_ffmpeg_missing_and_timeout_have_remedies(monkeypatch):

@@ -46,3 +46,36 @@ def test_dependency_update_uses_installer(monkeypatch, prefix, expected):
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
     monkeypatch.setattr(doctor, "_run_version_cached", lambda cmd: "2020.01.01")
     assert expected.format(python=sys.executable) in doctor.check_ytdlp(date(2026, 11, 9)).fix
+
+
+def test_source_checkout_adds_locked_extra_without_removing_existing_ones(tmp_path, monkeypatch):
+    root = tmp_path / "source checkout"
+    package = root / "src" / "myzing"
+    package.mkdir(parents=True)
+    env = root / ".venv"
+    env.mkdir()
+    (root / "uv.lock").touch()
+    (env / "pyvenv.cfg").write_text("home = /opt/python\nuv = 0.9.30\n", encoding="utf-8")
+    monkeypatch.setattr(doctor, "__file__", str(package / "doctor.py"))
+    monkeypatch.setattr(sys, "prefix", str(env))
+    monkeypatch.chdir(tmp_path)
+    assert doctor.check_scenedetect().fix == f'uv sync --frozen --inexact --extra study --project "{root}"'
+    assert doctor._install_command("myzing[mcp]") == f'uv sync --frozen --inexact --extra mcp --project "{root}"'
+    assert doctor._install_command("kokoro-onnx") == f'uv pip install --python "{sys.executable}" kokoro-onnx'
+    # A pip environment in the same checkout still needs its own installer.
+    (env / "pyvenv.cfg").write_text("home = /opt/python\n", encoding="utf-8")
+    assert doctor._install_command("myzing[study]") == f'python -m pip install "myzing[study]=={__version__}"'
+
+
+@pytest.mark.parametrize("extras, expected", [(["mcp"], "mcp,study"), (["all"], "all")])
+def test_local_uv_tool_keeps_its_source_and_existing_extras(tmp_path, monkeypatch, extras, expected):
+    import json
+
+    root = tmp_path / "source checkout"
+    root.mkdir()
+    (root / "pyproject.toml").touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "uv-receipt.toml").write_text(
+        '[tool]\nrequirements = [{ name = "myzing", extras = ' + json.dumps(extras) +
+        ', directory = ' + json.dumps(root.as_posix()) + ' }]\n', encoding="utf-8")
+    assert doctor.check_scenedetect().fix == f'uv tool install --force "myzing[{expected}] @ {root.as_uri()}"'

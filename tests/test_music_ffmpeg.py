@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from myzing import doctor
 from myzing.audio import analyze
 from myzing.audio.media import decode_mono, SAMPLE_RATE
 from myzing.composition import AssetRef, Composition, CompositionAudio, CompositionClip
@@ -353,7 +354,7 @@ def test_plain_music_bed_renders_without_numpy(tmp_path, monkeypatch):
     assert not (tmp_path / "plain/source-stem.wav").exists() and not (tmp_path / "plain/music-stem.wav").exists()
     planned = render_composition(plan(tracks=[{"id": "m1"}]), tmp_path / "planned.mp4", work_dir=tmp_path / "planned")
     assert planned.output_path.is_file() and planned.audio_measurements is None
-    assert any("measurement skipped" in w and "myzing[audio]" in w for w in planned.warnings)
+    assert any("measurement skipped" in w and doctor._install_command("myzing[audio]") in w for w in planned.warnings)
 
 
 def test_voiceover_only_render_writes_no_stems(tmp_path):

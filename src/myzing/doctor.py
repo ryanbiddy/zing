@@ -102,17 +102,64 @@ def _which(binary: str) -> str | None:
     return shutil.which(binary)
 
 
+def _uv_checkout() -> Path | None:
+    """A source repair must target the checkout that owns this interpreter."""
+    root = Path(__file__).resolve().parents[2]
+    prefix = Path(sys.prefix)
+    if prefix != root / ".venv" or not (root / "uv.lock").is_file():
+        return None
+    try:
+        config = (prefix / "pyvenv.cfg").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    return root if re.search(r"^uv\s*=", config, re.MULTILINE) else None
+
+
+def _local_uv_tool(extra: str) -> str | None:
+    """A uv tool installed from a directory can predate publication on PyPI."""
+    import tomllib
+
+    try:
+        receipt = tomllib.loads((Path(sys.prefix) / "uv-receipt.toml").read_text(encoding="utf-8"))
+        for requirement in receipt["tool"]["requirements"]:
+            if requirement.get("name") != "myzing" or not requirement.get("directory"):
+                continue
+            root = Path(requirement["directory"])
+            if not root.is_absolute() or not (root / "pyproject.toml").is_file():
+                continue
+            extras = set(requirement.get("extras", []))
+            if extra:
+                extras.add(extra)
+            if any(not re.fullmatch(r"[\w-]+", name) for name in extras):
+                return None
+            selected = "all" if "all" in extras else ",".join(sorted(extras))
+            spec = f"myzing[{selected}]" if selected else "myzing"
+            return f'uv tool install --force "{spec} @ {root.as_uri()}"'
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return None
+
+
 def _install_command(package: str, *, upgrade: bool = False) -> str:
     from myzing import __version__
 
     prefix = sys.prefix.replace("\\", "/").lower()
     pipx = "/pipx/venvs/" in prefix
-    uv = "/uv/tools/" in prefix
-    if package == "myzing" or package.startswith("myzing["):
+    uv = "/uv/tools/" in prefix or (Path(sys.prefix) / "uv-receipt.toml").is_file()
+    checkout = _uv_checkout()
+    project = re.fullmatch(r"myzing(?:\[([\w-]+)\])?", package)
+    if project:
+        extra = project[1] or ""
+        if checkout:
+            # --inexact keeps the user's other extras (e.g. an existing MCP install).
+            select = f" --extra {extra}" if extra else ""
+            return f'uv sync --frozen --inexact{select} --project "{checkout}"'
+        if uv and (local := _local_uv_tool(extra)):
+            return local
         installer = "pipx install --force" if pipx else "uv tool install --force" if uv else "python -m pip install"
         return f'{installer} "{package}=={__version__}"'
     installer = "pipx runpip myzing install" if pipx else (
-        f'uv pip install --python "{sys.executable}"' if uv else "python -m pip install")
+        f'uv pip install --python "{sys.executable}"' if uv or checkout else "python -m pip install")
     requirement = package if re.fullmatch(r"[\w-]+", package) else f'"{package}"'
     return f"{installer}{' -U' if upgrade else ''} {requirement}"
 

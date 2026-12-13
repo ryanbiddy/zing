@@ -540,7 +540,8 @@ def next_step(answers=None, *, cache=None):
                            for name, label in speech_models.choices().items()}
                 ask("speech_setup", "Speech setup: to keep spoken lines whole and place captions, choose a cached model or explicitly download one.",
                     recommended if recommended in choices else "skip",
-                    reason + " Choosing a download option explicitly consents to that model. Enter never authorizes a download.",
+                    reason + " Choosing a download option explicitly consents to that model. Enter never authorizes a download."
+                    " Studio saves your choice, including skip, for later runs. Change it with zing doctor --speech-model small.en.",
                     choices, required=True)
         # A supplied model is used (reference and output studies) even when no
         # clip has audio, so its download needs the same consent before the plan.

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from myzing import storage
+from myzing import doctor, storage
 from myzing.study import ingest
 from myzing.study.proc import MediaError, ToolMissing
 
@@ -237,8 +237,9 @@ def test_d11_no_ytdlp_at_all_is_actionable_before_running_anything(
     calls = []
     monkeypatch.setattr("myzing.study.ingest.proc.run", lambda *a, **k: calls.append(a))
     monkeypatch.setattr("myzing.doctor.resolve_ytdlp_argv", lambda: None)
-    with pytest.raises(MediaError, match="myzing\\[study\\]"):
+    with pytest.raises(MediaError, match="yt-dlp is not installed") as error:
         ingest.ingest("https://www.tiktok.com/@x/video/9")
+    assert doctor._install_command("myzing[study]") in str(error.value)
     assert calls == []  # no subprocess ran just to fail with ENOENT
 
 

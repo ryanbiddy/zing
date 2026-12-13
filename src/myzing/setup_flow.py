@@ -176,13 +176,11 @@ def finish_pack(name: str, *, study_missing: bool = False) -> dict[str, Any]:
         # ships in the wheel, so an ImportError here means the study
         # extras are absent — and "update Zing" is advice that cannot
         # work, because a newer version has exactly the same extras.
+        from myzing.doctor import _install_command
+
         return {
             "ok": False,
-            "error": (
-                "building a preset pack needs the study extras, which are "
-                'not installed in this Python: python -m pip install '
-                '"myzing[study]"'
-            ),
+            "error": "Building a preset pack needs the study extras. Run " + _install_command("myzing[study]"),
         }
     try:
         result = build_pack(path, study_missing=study_missing)

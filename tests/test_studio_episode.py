@@ -83,6 +83,7 @@ def test_recommendations_and_plan_use_episode_evidence(inputs, monkeypatch, clau
     assert a["transcript"] == str(inputs.transcript)
     assert a["clips"] == 3 and a["shapes"] == ["9x16"]
     assert a["judge"] == ("claude" if claude else "host")
+    assert "transcript text" in questions[3]["reason"] and "Anthropic" in questions[3]["reason"]
     if not claude:
         assert "you or your agent" in questions[3]["reason"].lower()
         assert "review page" in questions[3]["reason"] and "zing factory answer" in questions[3]["reason"]
@@ -91,8 +92,26 @@ def test_recommendations_and_plan_use_episode_evidence(inputs, monkeypatch, clau
     assert plan["execution"][0]["tool"] == "zing_studio_run"
     screen = io.StringIO()
     command.show_plan(plan, screen)
+    assert "search terms" in screen.getvalue() and "public image archives" in screen.getvalue()
+    assert plan["downloads"] and "pictures" in plan["downloads"][0]
+    assert ("Anthropic" in screen.getvalue()) is claude
+    assert ("transcript text" in screen.getvalue()) is claude
     assert "30:00" in screen.getvalue() and all(label in screen.getvalue() for label in ("Episode", "Length", "Transcript", "Clips", "Shapes", "Judge", "Project"))
     assert not inputs.project.exists()
+
+
+def test_offline_episode_never_suggests_claude_or_online_searches(inputs, monkeypatch):
+    inputs.project.mkdir()
+    (inputs.project / "factory.json").write_text('{"offline": true}', encoding="utf-8")
+    monkeypatch.setattr(episode.shutil, "which", lambda _: "claude")
+    answers, plan, questions = complete(inputs)
+    assert answers["judge"] == "host"
+    judge_step = next(q for q in questions if q["id"] == "judge")
+    assert [item["value"] for item in judge_step["options"]] == ["host"]
+    assert "offline" in judge_step["reason"]
+    assert not plan["downloads"] and not plan["warnings"]
+    with pytest.raises(ValueError, match="offline.*host"):
+        complete(inputs, judge="claude")
 
 
 @pytest.mark.parametrize("suffix", [".srt", ".vtt", ".json", None])

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from myzing import mcp_server, storage
+from myzing import doctor, mcp_server, storage
 from myzing.schemas import Breakdown, VideoMeta
 
 SRC_URL = "https://www.tiktok.com/@a/video/999"
@@ -294,7 +294,7 @@ def test_study_video_engine_absent_is_honest(zing_workspace, monkeypatch):
     # PINNED the stale message and so protected it from being noticed.
     # A test asserting a message is also a test asserting that message
     # stays correct; when the world moved, the pin held the lie in place.
-    assert 'myzing[study]' in result["error"]
+    assert doctor._install_command("myzing[study]") in result["error"]
 
 
 def test_study_video_job_lifecycle(zing_workspace, fake_engine):
@@ -1028,7 +1028,7 @@ def test_serve_without_sdk_exits_2_with_install_hint(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "mcp", None)  # import mcp -> ImportError
     assert mcp_server.run([]) == 2
     err = capsys.readouterr().err
-    assert "myzing[mcp]" in err and "-e" in err
+    assert doctor._install_command("myzing[mcp]") in err and "--extra mcp" in err
 
 
 def test_print_config_notes_missing_sdk(monkeypatch, capsys):
@@ -1036,7 +1036,7 @@ def test_print_config_notes_missing_sdk(monkeypatch, capsys):
     assert mcp_server.run(["--print-config"]) == 0
     out = capsys.readouterr().out
     assert "not installed" in out
-    assert "myzing[mcp]" in out
+    assert doctor._install_command("myzing[mcp]") in out
     assert "source checkout" in out
 
 
@@ -1054,9 +1054,16 @@ def test_sdk_v1_is_named_as_incompatible_not_reported_as_missing(monkeypatch, ca
     assert mcp_server.run([]) == 2
     err = capsys.readouterr().err
     assert "1.28.1" in err
-    assert "mcp>=2.3,<3" in err
+    assert doctor._install_command("mcp>=2.3,<3") in err
     assert "MCPServer" in err
     assert "not installed" not in err
+
+
+def test_incompatible_sdk_repair_targets_the_active_uv_environment(monkeypatch, tmp_path):
+    _sdk_v1_shape(monkeypatch)
+    monkeypatch.setattr(doctor, "_uv_checkout", lambda: tmp_path)
+    message = mcp_server.mcp_sdk_defect()
+    assert f'uv pip install --python "{sys.executable}" "mcp>=2.3,<3"' in message
 
 
 @pytest.mark.parametrize("version", ["2.2.0", "3.0.0", "unknown version"])
@@ -1082,7 +1089,7 @@ def test_export_otio_without_render_extras_is_actionable(
     monkeypatch.setitem(sys.modules, "myzing.render.otio_export", None)
     result = mcp_server.h_export_otio(str(edl))
     if result["ok"] is False and "render extras" in result["error"]:
-        assert 'myzing[render]' in result["error"]
+        assert doctor._install_command("myzing[render]") in result["error"]
     else:
         # EDL validation may reject first on this build — either way the
         # handler answered with the envelope, never a traceback.
@@ -1227,7 +1234,7 @@ def test_bundle_user_is_told_to_install_extras_not_to_wait(
     ):
         assert result["ok"] is False
         error = result["error"]
-        assert 'myzing[study]' in error
+        assert doctor._install_command("myzing[study]") in error
         assert "not in this build yet" not in error
         assert "Sprint" not in error
         assert "once it lands" not in error
@@ -1238,7 +1245,7 @@ def test_profile_builder_absence_names_the_extras_too(zing_workspace, extras_abs
     storage.save_breakdown(b, slug=SLUG)
     result = mcp_server.h_build_profile("mine", [SLUG])
     assert result["ok"] is False
-    assert 'myzing[study]' in result["error"]
+    assert doctor._install_command("myzing[study]") in result["error"]
     assert "Sprint" not in result["error"]
 
 
