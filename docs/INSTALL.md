@@ -4,21 +4,18 @@ Zing 1.0.0rc1 is a release candidate. It runs in a terminal, the window where yo
 and press Enter. No Zing account or API key is needed. Install Python, Zing's
 Python packages and FFmpeg, then let `zing doctor` check them.
 
-Use the pinned release candidate or the source checkout below. The package
-install is `pipx install "myzing[all]==1.0.0rc1"`, or `uv tool install "myzing[all]==1.0.0rc1"`.
-Keep the version pin so the installer selects this release candidate.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It can
+supply Python 3.11 or newer. Choose your system below to set up FFmpeg, then
+[install Zing from source](#source-checkout-available-now).
 
 ## Windows
 
-1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/windows/).
-   In the installer, enable the option to add Python to PATH. PATH is the list
-   of folders Windows searches for commands. Close and reopen PowerShell.
-   Alternatively, install [uv](https://docs.astral.sh/uv/getting-started/installation/),
-   which can install a suitable Python for you. The checkout path needs uv.
-2. Open PowerShell in a folder you own, such as Documents. Check Python:
+1. Open PowerShell in a folder you own, such as Documents. Reopen PowerShell
+   if you just installed uv.
+2. Check that PowerShell can find uv.
 
    ```console
-   python --version
+   uv --version
    ```
 
 3. Install FFmpeg with Windows Package Manager:
@@ -31,16 +28,7 @@ Keep the version pin so the installer selects this release candidate.
    If winget is missing, install Microsoft's App Installer from the Microsoft
    Store and reopen PowerShell. If you already use Chocolatey, its alternative is
    `choco install ffmpeg-full` in an administrator terminal. You only need one.
-4. Reopen PowerShell so the new commands can be found. Install Zing with pipx.
-
-   ```console
-   python -m pip install --user pipx
-   python -m pipx ensurepath
-   pipx install "myzing[all]==1.0.0rc1"
-   ```
-
-   Reopen PowerShell after `ensurepath`. With uv, the equivalent package install
-   is `uv tool install "myzing[all]==1.0.0rc1"`. Choose one tool, not both.
+4. Reopen PowerShell and [install Zing](#source-checkout-available-now).
 
 ## macOS
 
@@ -58,10 +46,7 @@ Keep the version pin so the installer selects this release candidate.
    so installing it does not put its commands first on PATH. Add the export
    line above to your `~/.zprofile` file to keep it for new Terminal windows
    (or your shell's startup file if you do not use zsh).
-3. Install Zing with
-   `uv tool install "myzing[all]==1.0.0rc1"`, or install pipx through Homebrew with
-   `brew install pipx`, run `pipx ensurepath`, reopen Terminal, then run
-   `pipx install "myzing[all]==1.0.0rc1"`.
+3. [Install Zing](#source-checkout-available-now) in the same terminal.
 
 ## Linux
 
@@ -80,10 +65,7 @@ Keep the version pin so the installer selects this release candidate.
    Fedora's `ffmpeg-free` may lack libx264. Follow that repository's current
    instructions if packages conflict. Zing does not enable repositories or
    remove conflicting packages for you.
-3. Install Zing with
-   `uv tool install "myzing[all]==1.0.0rc1"`. For pipx, install your distribution's `pipx`
-   package, run `pipx ensurepath`, reopen Terminal, then run
-   `pipx install "myzing[all]==1.0.0rc1"`.
+3. [Install Zing](#source-checkout-available-now) in the same terminal.
 
 ## Source checkout, available now
 
@@ -93,9 +75,8 @@ that folder. You should see `pyproject.toml` in the file browser. Install uv
 using the link above if you have not already, then run:
 
 ```console
-uv sync --all-extras
+uv sync --frozen --all-extras
 uv run --frozen zing doctor
-uv run --frozen zing studio
 ```
 
 The first command installs the Python packages and can download Python. It
@@ -103,9 +84,44 @@ does not install FFmpeg or download speech models. In this checkout, put
 `uv run --frozen` before each `zing` command in the guides. For example,
 `zing setup --ffmpeg` becomes `uv run --frozen zing setup --ffmpeg`.
 
-After a package install through pipx or uv tool, use `zing doctor`, then
-`zing studio` directly. Follow [your first draft](STUDIO.md#your-first-draft-in-10-minutes)
-to try generated media before using your own clips.
+Run `uv run --frozen zing studio` for [your first draft](STUDIO.md#your-first-draft-in-10-minutes)
+with generated media. For an episode, set up the renderer first.
+
+### Episode clips
+
+Install [Node.js 20 or later](https://nodejs.org/) with npm and either Chrome
+or Edge. The setup command installs the renderer's Node dependency. The next
+command downloads the YuNet face model for speaker framing.
+
+```console
+uv run --frozen zing factory setup
+uv run --frozen zing layout fetch-model
+uv run --frozen zing factory doctor
+```
+
+Check the browser and face model entries. Depth, cutouts and upscaling are
+optional. For an English episode, [prepare the speech model](#models-and-disk-space)
+before you start. Review the size before you confirm the download. For other
+languages, replace `small.en` with `large-v2`.
+
+```console
+uv run --frozen zing doctor --speech-model small.en
+```
+
+Run `uv run --frozen zing studio` and choose **7** for episode clips. Use a
+video at least 60 seconds long. Studio suggests Claude Code if it finds it.
+With `claude`, editing prompts can send transcript text and contact sheets of
+public images to Anthropic. Choose `host` to answer the prompts yourself or
+with your agent. New Studio projects can search public archives for pictures.
+For local-only assets, [create an offline factory project](FACTORY.md#cut-from-unreleased-footage).
+Keep the terminal open and press **Run** on the review page to begin.
+
+### Package install after publication
+
+Version 0.0.1 is a placeholder. Once [PyPI](https://pypi.org/project/myzing/)
+lists 1.0.0rc1, choose `pipx install "myzing[all]==1.0.0rc1"` or
+`uv tool install "myzing[all]==1.0.0rc1"`. Run `zing doctor` and `zing studio`
+directly. The episode renderer still needs its own setup.
 
 ## Let Zing help with FFmpeg
 
@@ -136,6 +152,8 @@ For speech, Studio offers **small.en**, about 486 MB for English,
 Selecting a model and confirming a plan are separate from consenting to its
 download. Type **yes** only if you want the listed files. To prepare English
 speech separately, run `zing doctor --speech-model small.en` and confirm.
+Studio and doctor save the choice for later runs. That command also turns
+speech back on after you choose **skip**.
 
 Speech downloads use pinned revisions and SHA-256 checks. They are cached in
 `ZING_HOME/models/speech`; doctor names the cache and reports available space.
@@ -169,13 +187,12 @@ you no longer use them.
 
 ## Command verification
 
-The Windows source workflow and generated-media walkthrough were exercised for
-REL2 with FFmpeg 8.1.2. Package installation and uninstallation were checked in
-isolated tool directories using this checkout. PyPI commands remain unverified
-until release. Windows system installers were not run: winget is unavailable in
-the test shell. macOS and Linux instructions were checked against package docs
-only in this pass. The repository CI config installs ffmpeg-full on macOS and
-apt FFmpeg on Ubuntu; that config is not a new CI run for this patch.
+The RC1 source setup and MCP connection checks passed on Windows and Ubuntu
+24.04 under WSL. On both systems, a checkout with only the MCP extra kept
+it after running the study repair command from `zing doctor`. The Windows
+generated-media walkthrough used FFmpeg 8.1.2. This pass did not run the
+system package installers or test macOS locally. The PyPI commands still
+need verification after publication.
 
 Package references: [Microsoft's Gyan.FFmpeg manifest](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Gyan/FFmpeg),
 [Gyan build contents and Chocolatey commands](https://www.gyan.dev/ffmpeg/builds/),

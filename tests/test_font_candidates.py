@@ -189,7 +189,7 @@ def test_doctor_names_missing_runtime_and_assets(monkeypatch):
     from myzing import doctor
     monkeypatch.setattr(doctor, "_has_module", lambda name: name != "PIL")
     check = doctor.check_fonts()
-    assert not check.ok and "myzing[fonts]" in check.fix
+    assert not check.ok and doctor._install_command("myzing[fonts]") in check.fix
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
     monkeypatch.setattr(library, "inventory", lambda: [{"id": "anton", "available": False}])
     check = doctor.check_fonts()

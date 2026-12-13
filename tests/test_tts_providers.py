@@ -287,7 +287,7 @@ def test_doctor_prescribes_the_runtime_not_the_download(monkeypatch, tmp_path):
     # command that cannot install kokoro-onnx, because no extra contains
     # it. The pin protected my own wrong advice for exactly one cycle.
     # Sixth instance of the pinned-message trap this session.
-    assert "pip install kokoro-onnx" in check.fix
+    assert doctor._install_command("kokoro-onnx") in check.fix
     assert "download the kokoro model files" not in check.fix
 
 
@@ -316,7 +316,7 @@ def test_kokoro_advice_matches_the_providers_own_error(monkeypatch, tmp_path):
         tts_providers.importlib.util, "find_spec", lambda name: None
     )
     fix = doctor.check_tts().fix
-    assert "pip install kokoro-onnx" in fix
+    assert doctor._install_command("kokoro-onnx") in fix
     assert "3.10-3.13" in fix
     # the command that cannot work must never come back
     assert "myzing[render]" not in fix

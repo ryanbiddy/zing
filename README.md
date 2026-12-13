@@ -26,17 +26,20 @@ Nothing is posted.
 
 ## Get started
 
-Zing 1.0.0rc1 is a release candidate. Install the pinned version from PyPI.
+Zing 1.0.0rc1 is a release candidate. Start from the [source checkout](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md#source-checkout-available-now).
+Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg 6+ with ffprobe, libx264 and libass.
+For episode clips, you also need Node.js 20+ with npm and Chrome or Edge.
 
 ```console
-pipx install "myzing[all]==1.0.0rc1"
+git clone https://github.com/ryanbiddy/zing.git
+cd zing
+uv sync --frozen --all-extras
+uv run --frozen zing doctor
 ```
 
-Or use `uv tool install "myzing[all]==1.0.0rc1"`. The [source checkout](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md#source-checkout-available-now)
-is another option. Install FFmpeg with libx264 and libass
-through your OS package manager, then run `zing doctor`, followed by `zing studio`.
-Doctor checks FFmpeg 6+, ffprobe, encoders and filters and names what is missing.
+Doctor checks your encoders and filters and names what is missing.
 `zing setup --ffmpeg` shows the install command and requires a typed **yes**.
+In the checkout, prefix each `zing` command with `uv run --frozen`.
 
 Follow [Install](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md) for Windows, macOS or Linux,
 [Troubleshooting](https://github.com/ryanbiddy/zing/blob/main/docs/TROUBLESHOOTING.md) for failed checks,
@@ -45,15 +48,26 @@ Follow [Install](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md) fo
 generated media. Package setup and model downloads can take longer than the
 walkthrough itself.
 
-For the episode path, install Node.js 20+ and run `zing factory setup` once.
-It installs the pinned sidecar and uses your existing Chrome or Edge.
+For episode clips, run `zing factory setup` once to install the renderer.
+The second command downloads the face model for speaker framing.
 
-In a source checkout, run `uv sync --all-extras` once and put FFmpeg on PATH.
-Then start Studio.
+```console
+uv run --frozen zing factory setup
+uv run --frozen zing layout fetch-model
+uv run --frozen zing factory doctor
+```
+
+For English speech, run `uv run --frozen zing doctor --speech-model small.en`
+before starting an episode. Review the download size before you confirm.
+Substitute `large-v2` for other languages. Start Studio from the same folder.
 
 ```console
 uv run --frozen zing studio
 ```
+
+Once [PyPI](https://pypi.org/project/myzing/) lists 1.0.0rc1, you can install it with
+`pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
+Use `zing` directly after a package install. Version 0.0.1 is a placeholder.
 
 Start with “What are we making?” Choose an episode for Shorts, a reference edit, an edit from your
 clips, a photo meme, a style breakdown, music advice, or another delivery shape.
@@ -65,14 +79,21 @@ The plan shows the default output folder, with an option to change it. The
 finish screen compares playable drafts by shape and recommends where to start.
 Continue with `zing studio --resume <project>`.
 
-On a first install, choose **small.en (~486 MB)** for a faster English draft,
+When Studio asks about speech, choose **small.en (~486 MB)** for a faster English draft,
 **large-v2 (~3.09 GB)** for multilingual speech and better accuracy, or **skip
 speech (0 MB)**. Enter recommends small.en for the shorter first download;
 you must then type **yes** to authorize it. Small.en can miss names, accents and
-quiet words, so review its captions. Large-v2 remains the `zing study` default.
+quiet words, so review its captions. Studio and doctor save the choice for
+future runs, including **skip**. Change it with `zing doctor --speech-model small.en`.
 Studio verifies the download's SHA-256 and caches it under `ZING_HOME`.
 Skipping disables spoken captions and whole-line continuity; clips without safe
 speech timing may be excluded. The finish screen reports the model and download.
+
+New Studio episode projects can search public archives for pictures. If Claude
+Code is installed, Studio suggests it for editing decisions. Accepting that choice
+can send transcript text and public image contact sheets to Anthropic when you
+press **Run**. Choose `host` to answer the prompts yourself or with your agent.
+For local-only assets, [start an offline project](https://github.com/ryanbiddy/zing/blob/main/docs/FACTORY.md#cut-from-unreleased-footage).
 
 `zing doctor` and `zing setup` list cached speech models. To prepare one before
 editing, run `zing doctor --speech-model small.en` and confirm the download.

@@ -60,7 +60,9 @@ def main():
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
     version = release_version()
-    args.output.write_text(notes(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")), encoding="utf-8")
+    body = notes(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(body, encoding="utf-8")
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
             output.write(f"version={version}\n")

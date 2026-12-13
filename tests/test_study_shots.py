@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from myzing import doctor
 from myzing.schemas import Shot
 from myzing.study import shots
 
@@ -74,7 +75,7 @@ def test_missing_scenedetect_is_honest_skip(monkeypatch):
     result = shots.detect_shots(Path("m.mp4"), duration=10.0, fps=30.0)
     assert result.shots == []
     assert any("scenedetect not installed" in w for w in result.warnings)
-    assert any("myzing[study]" in w for w in result.warnings)
+    assert any(doctor._install_command("myzing[study]") in w for w in result.warnings)
 
 
 def test_detector_crash_is_honest_skip(monkeypatch):

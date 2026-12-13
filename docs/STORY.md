@@ -517,8 +517,9 @@ The mix is temporary: `narration.wav` and `timings.json` stay unchanged.
 
 ### Credits and photo rights
 
-Head cuts and automatic face detection need the factory image dependencies. Install
-`myzing[factory]==1.0.0rc1` in Zing's environment if they are missing.
+Head cuts and automatic face detection need the factory image dependencies.
+In a [source checkout](INSTALL.md#source-checkout-available-now), run
+`uv sync --frozen --all-extras` to install them.
 Every photo needs a credit, a license and a source URL. The rights check uses
 the factory's license rules and accepts only cleared or attribution licenses.
 NC (noncommercial), ND (no derivatives), unknown and editorial-only licenses

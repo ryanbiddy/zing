@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from myzing import mcp_server, setup_flow, storage
+from myzing import doctor, mcp_server, setup_flow, storage
 from myzing.schemas import Breakdown, StatSummary, StyleProfile, VideoMeta
 
 LINKS = [
@@ -343,7 +343,7 @@ def test_finish_pack_error_paths(pack_dir, monkeypatch):
     # means the study extras are absent, and updating gets the user the
     # same extras they already lack.
     assert result["ok"] is False
-    assert 'myzing[study]' in result["error"]
+    assert doctor._install_command("myzing[study]") in result["error"]
 
 
 # -- main-red regression 2026-07-19: torn status reads --------------------------
@@ -444,7 +444,7 @@ def test_summary_preserves_start_denied_cause(zing_workspace, monkeypatch, capsy
     assert "[not-started]" in summary.replace(" ", "") or "not-started" in summary
     # the CAUSE must reach the summary; the cause is now named
     # accurately (missing extras) rather than as a stale sprint note.
-    assert 'myzing[study]' in summary
+    assert doctor._install_command("myzing[study]") in summary
 
 
 # -- SG-2: onboarding FAILURE paths (what a new user actually hits) ----------

@@ -18,8 +18,9 @@ The v1 guides are [Install](https://github.com/ryanbiddy/zing/blob/main/docs/INS
 [Troubleshooting](https://github.com/ryanbiddy/zing/blob/main/docs/TROUBLESHOOTING.md),
 [Privacy](https://github.com/ryanbiddy/zing/blob/main/docs/PRIVACY.md) and
 [Studio](https://github.com/ryanbiddy/zing/blob/main/docs/STUDIO.md).
-Install release candidate 1.0.0rc1 with its exact version pin. The package command
-is `pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
+For release candidate 1.0.0rc1, run `uv sync --frozen --all-extras` in the source checkout.
+Once PyPI lists 1.0.0rc1, you can use
+`pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
 
 Doctor detects pipx and uv tool environments from the venv path. Extra install
 hints reinstall the pinned release with that tool. Other environments use pip.

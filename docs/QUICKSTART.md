@@ -15,16 +15,16 @@ not exercised: this run used installed tools and a hash-verified cached YuNet.
 ## Install and choose a workspace
 
 Have Python 3.11+, uv, and FFmpeg/ffprobe (including libx264 and libass) on PATH.
-Zing 1.0.0rc1 is a release candidate. Install it with
-`pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`,
-or use a source checkout. The blocks below use the source checkout and uv.
+Zing 1.0.0rc1 is a release candidate. Start in a [source checkout](INSTALL.md#source-checkout-available-now).
+Once [PyPI](https://pypi.org/project/myzing/) lists 1.0.0rc1, you can also use
+`pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
 For a package install, skip `uv sync` and replace `uv run --frozen zing` with
 `zing`. See [installation](INSTALL.md).
 The sync command can download Python packages. Agents should get consent before
 installing packages or fetching assets that the user has not already authorized.
 
 ```powershell
-uv sync --all-extras
+uv sync --frozen --all-extras
 ```
 
 ```powershell

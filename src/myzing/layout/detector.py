@@ -23,7 +23,7 @@ MODEL_URL = (f"https://media.githubusercontent.com/media/opencv/opencv_zoo/{MODE
 MODEL_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 MODEL_SIZE = 232589
 MODEL_LICENSE = "MIT"
-INSTALL_HINT = f"Install the optional runtime with {_install_command('myzing[layout]')} (or uv sync --all-extras in a checkout)."
+INSTALL_HINT = f"Install the optional runtime with {_install_command('myzing[layout]')}"
 
 
 class LayoutError(RuntimeError):

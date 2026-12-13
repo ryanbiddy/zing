@@ -2,7 +2,8 @@
 
 Zing measures and renders media on your machine. It has no telemetry or
 analytics, requires no Zing account, and does not automatically publish drafts.
-The CLI and stdio MCP server do not open a listening web service.
+The stdio MCP connection needs no listening web service. Commands such as
+`zing factory serve` start a local review server.
 Your AI client has its own privacy policy and network behavior.
 
 ## Local media and AI clients
@@ -17,6 +18,25 @@ sensitive even without a video upload.
 with a client whose handling of those images you accept. A cloud AI client may
 send images and other tool results to its provider. Timeline inspection returns
 a local path. Choosing a local AI client is separate from installing Zing.
+
+## Episodes, editing prompts and publishing
+
+- New Studio episode projects are online. Pressing **Run** can send search
+  terms to public image archives and download pictures. Check `network.jsonl`
+  in the project folder. Create a [factory project](FACTORY.md#cut-from-unreleased-footage)
+  with `--offline` to skip those searches.
+- Studio recommends `claude` if Claude Code is installed. Accepting it or
+  running the factory with `--judge claude` sends editing prompts to Anthropic
+  through Claude Code. These can include transcript text and contact sheets
+  of public images. Choose `host` to answer locally or with your own agent.
+  The factory CLI defaults to `--judge host`. Your agent may still use a remote
+  provider.
+- Optional `--rank jev` sends transcript excerpts to Jev or Featherless, even
+  without a key if you use the public demo. Offline projects skip remote ranking.
+- [Channel tools](CHANNELS.md) can read public feeds and YouTube data. YouTube
+  uploads are off by default. If you connect an account and enable publishing,
+  Zing can send the video and its metadata to YouTube for a private or
+  scheduled upload. Use `--dry-run` with the upload command to preview it.
 
 ## Downloads you request
 
@@ -38,13 +58,12 @@ model setup is also an explicit, pinned download. These files are cached under
 the Zing workspace and their setup commands report paths and verification.
 Existing model caches may be reused. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
-**Legacy OCR exception:** ordinary `zing study` can initialize RapidOCR's default
-engine, which may fetch missing weights. It does not have the same explicit,
-pinned provisioning boundary as the newer local-model path. Studio, Match and
-Explain use local models only. For offline work use those paths and provision
-models first. A local input to ordinary study is not a promise of zero network
-access. This exception is why the install guide does not claim all commands
-are offline by default.
+**Text recognition.** The `zing study` command can start
+RapidOCR's default engine, which may download missing model files even for a
+local video. Studio, Match and Explain use local OCR files. Prepare those
+files before working offline. OCR settings do not control episode picture
+searches or editing prompts. See [the episode settings](#episodes-editing-prompts-and-publishing)
+for those choices.
 
 ## Reference URLs
 

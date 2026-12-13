@@ -27,7 +27,7 @@ def test_missing_numpy_has_install_hint_and_json_error(monkeypatch, capsys):
     monkeypatch.setattr(builtins, "__import__", missing)
     assert command.run(["match", "--reference", "r", "--clip", "c", "--out", "o", "--json"]) == 1
     payload = json.loads(capsys.readouterr().out)
-    assert payload["ok"] is False and 'myzing[color]' in payload["error"]
+    assert payload["ok"] is False and doctor._install_command("myzing[color]") in payload["error"]
 
 
 def test_core_and_color_contracts_import_without_site_packages():
@@ -44,6 +44,6 @@ def test_doctor_reports_optional_color_with_remedy(monkeypatch):
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     absent = doctor.check_color()
     assert not absent.ok and absent.tier == doctor.OPTIONAL
-    assert "myzing[color]" in absent.fix
+    assert doctor._install_command("myzing[color]") in absent.fix
     monkeypatch.setattr(doctor, "_has_module", lambda name: name == "numpy")
     assert doctor.check_color().ok

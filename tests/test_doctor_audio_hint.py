@@ -13,7 +13,7 @@ def test_audio_ml_fix_skips_the_install_when_the_runtime_is_fine(monkeypatch, tm
         result = doctor.check_audio_ml()
     assert not result.ok
     assert tag_models.FETCH_HINT in result.fix
-    assert ("myzing[audio-ml]" in result.fix) is install
+    assert (doctor._install_command("myzing[audio-ml]") in result.fix) is install
 
 
 def test_audio_ml_fix_names_only_the_runtime_when_weights_are_verified(monkeypatch):

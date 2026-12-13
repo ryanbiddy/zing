@@ -2,10 +2,12 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from myzing import doctor
 from myzing.composition import AssetRef, CompositionAudio
 from myzing.composition.encoding import DeliveryEncoding
 from myzing.music import measurement
@@ -75,6 +77,23 @@ def test_alternate_staging_path_cannot_overwrite_input(fake_render, tmp_path, ve
             composition.render_composition(plan(fake_render), output, work_dir=work)
     assert fake_render.read_bytes() == b"source"
     assert output.read_bytes() == b"previous video"
+
+
+def test_missing_numpy_keeps_the_checkout_repair_in_the_render_warning(fake_render, tmp_path, monkeypatch):
+    music = tmp_path / "music.wav"
+    music.write_bytes(b"music")
+    p = plan(fake_render)
+    p.assets.append(AssetRef("m", str(music), None))
+    p.audio = [CompositionAudio(str(music), "music", id="bed", asset_id="m", role="music")]
+    attach(p, MusicPlan(tracks=[{"id": "bed"}]))
+    monkeypatch.setattr(pipeline, "probe_media", lambda path, *a, **k: MediaInfo(10, path == fake_render, path == music))
+    monkeypatch.setattr(doctor, "_source_checkout", lambda: (tmp_path, True))
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    result = composition.render_composition(p, tmp_path / "out.mp4", work_dir=tmp_path / "work")
+    assert result.output_path.is_file() and result.audio_measurements is None
+    assert not (tmp_path / "out.music.json").exists()
+    repair = f'uv sync --frozen --inexact --extra audio --project "{tmp_path}"'
+    assert any("measurement skipped" in w and "NumPy" in w and repair in w for w in result.warnings)
 
 
 @pytest.mark.parametrize("failure", ["encoding", "music", None])

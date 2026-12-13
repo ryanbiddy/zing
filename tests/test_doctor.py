@@ -229,7 +229,7 @@ def test_ytdlp_stale_version_warns_with_fix(monkeypatch):
     check = doctor.check_ytdlp(today=date(2026, 7, 18))
     assert check.ok is True  # stale is a warning, not a failure
     assert check.data["stale"] is True
-    assert 'pip install -U "yt-dlp[default]"' in check.fix
+    assert doctor._install_command("yt-dlp[default]", upgrade=True) in check.fix
     assert "days old" in check.detail
 
 
@@ -289,7 +289,7 @@ def test_stale_and_no_js_runtime_both_reported(monkeypatch):
     check = doctor.check_ytdlp(today=date(2026, 7, 18))
     assert check.data["stale"] is True and check.data["js_runtime"] is None
     assert "days old" in check.detail and "JS runtime" in check.detail
-    assert 'pip install -U "yt-dlp[default]"' in check.fix and "deno" in check.fix.lower()
+    assert doctor._install_command("yt-dlp[default]", upgrade=True) in check.fix and "deno" in check.fix.lower()
 
 
 # -- F-05: ocr check must match what the pipeline imports ---------------------
@@ -315,7 +315,7 @@ def test_ocr_rapidocr_onnxruntime_alone_is_not_ok(monkeypatch):
     check = doctor.check_ocr()
     assert check.ok is False
     assert "rapidocr_onnxruntime" in check.detail  # found, but honestly not wired
-    assert "myzing[study]" in check.fix
+    assert doctor._install_command("myzing[study]") in check.fix
     assert "caption OCR is skipped" in check.degraded_mode
 
 
@@ -329,7 +329,7 @@ def test_ocr_tesseract_alone_is_not_ok(monkeypatch):
     check = doctor.check_ocr()
     assert check.ok is False
     assert "tesseract" in check.detail  # found, but honestly not wired
-    assert "myzing[study]" in check.fix
+    assert doctor._install_command("myzing[study]") in check.fix
 
 
 def test_ocr_check_agrees_with_pipeline_import():
@@ -349,7 +349,7 @@ def test_scenedetect_missing_is_recommended_with_fix(bare_machine):
     check = doctor.check_scenedetect()
     assert check.tier == "recommended"
     assert check.ok is False
-    assert "myzing[study]" in check.fix
+    assert doctor._install_command("myzing[study]") in check.fix
     assert "shot detection is skipped" in check.degraded_mode
 
 
@@ -708,7 +708,7 @@ def test_every_required_and_recommended_failure_names_a_command(
     exempt: 'no uoink at ...' is calm absence with nothing to run."""
     import re
 
-    RUNNABLE = re.compile(r"pip install|winget|brew install|apt install|zing ")
+    RUNNABLE = re.compile(r"pip install|uv sync --frozen|winget|brew install|apt install|zing ")
     bad = [
         (c.name, c.fix)
         for c in doctor.run_checks(today=date(2026, 7, 20))

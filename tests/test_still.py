@@ -262,9 +262,10 @@ def test_unreadable_and_animated_photo_refused(photos):
 
 def test_core_without_pillow_has_install_hint(tmp_path):
     code = """
+from myzing import doctor
 from myzing.mcp_server import h_still_concepts
 r = h_still_concepts('.', 'bugs', 'new-output')
-assert not r['ok'] and 'myzing[memes]' in r['error'], r
+assert not r['ok'] and doctor._install_command("myzing[memes]") in r['error'], r
 """
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
     process = subprocess.run([sys.executable, "-S", "-c", code], cwd=tmp_path, env=env,

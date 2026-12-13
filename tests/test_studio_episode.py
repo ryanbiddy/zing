@@ -83,6 +83,7 @@ def test_recommendations_and_plan_use_episode_evidence(inputs, monkeypatch, clau
     assert a["transcript"] == str(inputs.transcript)
     assert a["clips"] == 3 and a["shapes"] == ["9x16"]
     assert a["judge"] == ("claude" if claude else "host")
+    assert "transcript text" in questions[3]["reason"] and "Anthropic" in questions[3]["reason"]
     if not claude:
         assert "you or your agent" in questions[3]["reason"].lower()
         assert "review page" in questions[3]["reason"] and "zing factory answer" in questions[3]["reason"]
@@ -91,8 +92,56 @@ def test_recommendations_and_plan_use_episode_evidence(inputs, monkeypatch, clau
     assert plan["execution"][0]["tool"] == "zing_studio_run"
     screen = io.StringIO()
     command.show_plan(plan, screen)
+    assert "search terms" in screen.getvalue() and "public image archives" in screen.getvalue()
+    assert plan["downloads"] and "pictures" in plan["downloads"][0]
+    assert ("Anthropic" in screen.getvalue()) is claude
+    assert ("transcript text" in screen.getvalue()) is claude
     assert "30:00" in screen.getvalue() and all(label in screen.getvalue() for label in ("Episode", "Length", "Transcript", "Clips", "Shapes", "Judge", "Project"))
     assert not inputs.project.exists()
+
+
+def test_offline_episode_never_suggests_claude_or_online_searches(inputs, monkeypatch):
+    inputs.project.mkdir()
+    (inputs.project / "factory.json").write_text('{"offline": true}', encoding="utf-8")
+    monkeypatch.setattr(episode.shutil, "which", lambda _: "claude")
+    answers, plan, questions = complete(inputs)
+    assert answers["judge"] == "host"
+    judge_step = next(q for q in questions if q["id"] == "judge")
+    assert [item["value"] for item in judge_step["options"]] == ["host"]
+    assert "offline" in judge_step["reason"]
+    assert not plan["downloads"] and not plan["warnings"]
+    updated, _, questions = complete(inputs, judge="claude")
+    assert updated["judge"] == "host" and any(q["id"] == "judge" for q in questions)
+
+
+def test_offline_folder_chosen_after_claude_reopens_judge_for_cli_and_mcp(inputs, monkeypatch, capsys):
+    monkeypatch.setattr(episode.shutil, "which", lambda _: "claude")
+    answers, _, _ = complete(inputs)
+    assert answers["judge"] == "claude"
+    answers.pop("project")
+    assert flow.next_step(answers)["question"]["id"] == "project"
+    other = inputs.project.parent / "offline project"
+    other.mkdir()
+    (other / "factory.json").write_text('{"offline": true}', encoding="utf-8")
+    answers["project"] = str(other)
+    file = inputs.project.parent / "answers.json"
+    file.write_text(json.dumps(answers), encoding="utf-8")
+
+    response = mcp_server.h_zing_studio(answers=answers)
+    assert response["status"] == "question"
+    assert command.run(["--answers", str(file), "--yes", "--json"]) == 2
+    event = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert event["event"] == "question"
+    for step in (response, event):
+        q = step["question"]
+        assert q["id"] == "judge" and q["recommended"] == "host" and "offline" in q["reason"]
+        assert [item["value"] for item in q["options"]] == ["host"]
+        assert step["answers"] == {k: v for k, v in answers.items() if k != "judge"}
+        result = flow.next_step({**step["answers"], "judge": "host"})
+        assert result["status"] == "plan" and not result["plan"]["downloads"]
+    assert answers["judge"] == "claude"  # Caller-owned input was not changed.
+    assert "judge" not in load_session(other).answers
+    assert not (other / "studio-result.json").exists()
 
 
 @pytest.mark.parametrize("suffix", [".srt", ".vtt", ".json", None])

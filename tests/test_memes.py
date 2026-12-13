@@ -208,7 +208,7 @@ def test_redirects_cannot_escape_memegen():
 def test_optional_pillow_doctor(monkeypatch):
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     check = doctor.check_pillow()
-    assert not check.ok and check.tier == doctor.OPTIONAL and "myzing[memes]" in check.fix
+    assert not check.ok and check.tier == doctor.OPTIONAL and doctor._install_command("myzing[memes]") in check.fix
     monkeypatch.setattr(doctor, "_has_module", lambda name: name == "PIL")
     assert doctor.check_pillow().ok
 
@@ -218,12 +218,13 @@ def test_core_without_site_packages_or_network(tmp_path):
     code = """
 import json, socket
 socket.create_connection = lambda *a, **kw: (_ for _ in ()).throw(AssertionError('network'))
+from myzing import doctor
 from myzing.mcp_server import h_meme_ideas, h_meme_templates, h_meme_check, h_meme_render
 assert h_meme_ideas('builds')['ok']
 assert h_meme_templates()['ok']
 assert h_meme_check(['setup', 'payoff'])['valid']
 result = h_meme_render(['hello'], image='anything.png')
-assert result['ok'] is False and 'myzing[memes]' in result['error'], result
+assert result['ok'] is False and doctor._install_command("myzing[memes]") in result['error'], result
 print('core works without Pillow')
 """
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"), "ZING_HOME": str(tmp_path)}

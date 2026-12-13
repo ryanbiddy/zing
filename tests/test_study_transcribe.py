@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+from myzing import doctor
 from myzing.schemas import Word
 from myzing.study import transcribe
 
@@ -60,7 +61,7 @@ def test_missing_faster_whisper_is_honest_skip(monkeypatch):
 
     assert result.words == []
     assert any("faster-whisper not installed" in w for w in result.warnings)
-    assert any("myzing[study]" in w for w in result.warnings)
+    assert any(doctor._install_command("myzing[study]") in w for w in result.warnings)
 
 
 def test_model_load_failure_is_honest_skip(monkeypatch):

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from myzing import model_fetch
+from myzing import doctor, model_fetch
 from myzing.study import caption_geometry as cg, caption_models
 
 
@@ -153,10 +153,9 @@ def test_missing_models_are_offline_and_actionable(tmp_path, monkeypatch):
 
 
 def test_doctor_geometry_checks_packages_and_assets_without_inference(tmp_path, monkeypatch):
-    from myzing import doctor
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     missing = doctor.check_caption_geometry()
-    assert not missing.ok and "myzing[study]" in missing.fix
+    assert not missing.ok and doctor._install_command("myzing[study]") in missing.fix
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
     monkeypatch.setattr(caption_models, "cache_dir", lambda: tmp_path)
     monkeypatch.setattr(caption_models, "find_spec", lambda name: None)

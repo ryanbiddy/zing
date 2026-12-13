@@ -8,14 +8,25 @@ for a kept episode. Uoink files get the same hash check as `zing from-uoink`.
 URLs are refused. Use `zing from-uoink` for a saved item, or download the file first.
 Audio-only files are refused for now; the clip factory needs a video stream.
 
+Before the first run, [set up the episode renderer](INSTALL.md#episode-clips)
+and prepare a speech model. Even with a sentence-level transcript, the
+factory needs word times for captions. For English, run
+`zing doctor --speech-model small.en` and review the download prompt.
+
 Studio recommends a sibling transcript with the same stem, checking `.srt`,
 `.vtt`, then `.json`. Enter accepts it. Type `none` to let the factory
 transcribe when you press Run. The first run recommends 3 moments and `9x16`.
 Choose 1–12 moments and any of `9x16`, `1x1`, `4x5` and `16x9`.
 
-The judge defaults to `claude` when Claude Code is on PATH. Otherwise it uses
-`host`, where you or your agent answer prompts on the review page or with
-`zing factory answer`. The plan lists the episode, measured duration,
+New Studio episode projects are online. When you press **Run**, Zing can
+send search terms to public image archives and download pictures. Studio
+recommends `claude` if Claude Code is on PATH. This sends editing prompts to
+Anthropic that can include transcript text and contact sheets of public images.
+Choose `host` to answer yourself or with your agent on the review page or
+with `zing factory answer`. This is the default if Claude Code is absent and
+the only choice for an [offline project](FACTORY.md#cut-from-unreleased-footage).
+
+The plan lists the episode, measured duration,
 transcript, clip count, shapes, judge and project folder. The folder defaults
 to `ZING_HOME/studio[-N]`. Use `o` on the plan screen to change it.
 

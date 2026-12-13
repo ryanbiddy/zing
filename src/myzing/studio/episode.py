@@ -5,10 +5,14 @@ import math
 import shutil
 from pathlib import Path
 
+from myzing.doctor import _zing_command
+
 from . import evidence
 from .models import read_json, write_json
 
 SHAPES = ("9x16", "1x1", "4x5", "16x9")
+CLAUDE_NOTICE = ("Claude Code sends editing prompts to Anthropic. They can include transcript text "
+                 "and contact sheets of public images.")
 
 
 def normalize(key, value):
@@ -89,7 +93,14 @@ def next_step(a, cache):
     for value in (media, a.get("transcript")):
         if value and value != "none" and Path(value) in reserved:
             raise ValueError(f"Output would replace input {value}. Choose a different project folder.")
-    judge = "claude" if shutil.which("claude") else "host"
+    cfg = read_json(root / "factory.json") if (root / "factory.json").is_file() else {}
+    offline = bool(cfg.get("offline"))
+    # A user can change the output folder after selecting a judge. Keep the
+    # other answers and get a fresh choice for an existing offline project.
+    if offline and a.get("judge") == "claude":
+        a = {key: value for key, value in a.items() if key != "judge"}
+    judge = "claude" if not offline and shutil.which("claude") else "host"
+    host_help = f"You or your agent answer prompts on the review page or with {_zing_command('factory answer')}."
     queue = [
         question("episode", "Which local video file holds the episode? A uoink:<id> also works.", None,
                  "Choose the full episode. It must be at least 60 seconds long.", facts, required=True),
@@ -100,27 +111,32 @@ def next_step(a, cache):
         question("shapes", "Which shapes? Separate several with commas.", ["9x16"],
                  "Start with vertical clips for Shorts.", facts, SHAPES),
         question("judge", "Who should answer the review prompts?", judge,
-                 "Claude Code is on PATH and can answer the prompts." if judge == "claude" else
-                 "You or your agent answer prompts on the review page or with zing factory answer.", facts,
-                 ("claude", "host")),
+                 "This project is offline. " + host_help if offline else
+                 f"{CLAUDE_NOTICE} Choose host for manual review. {host_help}", facts,
+                 ("host",) if offline else ("claude", "host")),
         question("project", "Where should I save the project?", str(root), "Keep this episode in its own project folder.", facts),
     ]
     for q in queue:
         if q.id not in a:
             return {"status": "question", "question": q.to_dict(), "answers": a}
-    cfg = read_json(root / "factory.json") if (root / "factory.json").is_file() else {}
     failed = cfg.get("transcript_sync", {}).get("status") == "failed"
     if failed and "no_sync_check" not in a:
         q = question("no_sync_check", "Have you confirmed this transcript matches? Skip the failed sync check?", True,
                      "Yes keeps your transcript and skips the check. No lets Zing transcribe the episode instead.", facts)
         return {"status": "question", "question": q.to_dict(), "answers": a}
+    warnings = []
+    if not offline:
+        warnings.append("When you press Run, Zing may send search terms to public image archives and download pictures.")
+    if a["judge"] == "claude":
+        warnings.append(CLAUDE_NOTICE)
     plan = {"version": 1, "path": "g", "title": PATHS["g"], "episode": str(media), "duration": duration,
             "transcript": "none" if failed and a.get("no_sync_check") is False else a["transcript"],
             "clips": a["clips"], "shapes": a["shapes"], "judge": a["judge"],
             "project": str(root), "output_folder": str(root), "aspects": a["shapes"],
             "steps": ["Create the factory project", "Open the review page", "Press Run to scout and render clips"],
             "estimate": {"seconds": None, "basis": "Rendering starts when you press Run.", "source_seconds": duration},
-            "downloads": [], "warnings": [], "evidence": facts, "confirmation_required": True,
+            "downloads": [] if offline else ["Public pictures, if needed when you press Run"],
+            "warnings": warnings, "evidence": facts, "confirmation_required": True,
             "execution": [{"tool": "zing_studio_run", "arguments": {"answers": a, "confirmed": True},
                            "after": "Confirm this plan, then call factory_run and poll factory_status with the returned project."}]}
     return {"status": "plan", "plan": plan, "answers": a}

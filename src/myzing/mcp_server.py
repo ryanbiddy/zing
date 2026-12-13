@@ -2122,11 +2122,11 @@ def mcp_sdk_defect() -> str | None:
     try:
         import mcp  # noqa: F401
     except ImportError:
-        return (
-            "the MCP SDK is not installed in this Python - run "
-            f"{doctor._install_command('myzing[mcp]')} "
-            '(or pip install -e ".[mcp]" in a source checkout)'
-        )
+        fix = doctor._install_command("myzing[mcp]")
+        if fix.startswith("uv sync "):
+            return "the MCP SDK is not installed in this source checkout. Run " + fix
+        return ("the MCP SDK is not installed in this Python. Run " + fix +
+                " (or uv sync --frozen --inexact --extra mcp in a source checkout)")
     try:
         from mcp.server.mcpserver import MCPServer  # noqa: F401
         from mcp.types.version import MODERN_PROTOCOL_VERSIONS
@@ -2136,10 +2136,12 @@ def mcp_sdk_defect() -> str | None:
         if major != 2 or minor < 3 or "2026-07-28" not in MODERN_PROTOCOL_VERSIONS:
             raise ImportError("unsupported MCP SDK")
     except (ImportError, ValueError):
+        _, uv_checkout = doctor._source_checkout()
+        repair = doctor._install_command("myzing[mcp]" if uv_checkout else "mcp>=2.3,<3")
         return (
             f"the installed MCP SDK ({_installed_mcp_version()}) is incompatible. "
-            "Zing requires the official SDK 2.3+ MCPServer API and dual-era stdio; "
-            'run python -m pip install "mcp>=2.3,<3"'
+            "Zing requires mcp>=2.3,<3 for the MCPServer API and dual-era stdio. "
+            f"Run {repair}"
         )
     return None
 

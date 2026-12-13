@@ -1,11 +1,13 @@
 """Generated lavfi musical evidence and actual rendered stems; no downloads."""
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from myzing import doctor
 from myzing.audio import analyze
 from myzing.audio.media import decode_mono, SAMPLE_RATE
 from myzing.composition import AssetRef, Composition, CompositionAudio, CompositionClip
@@ -331,13 +333,11 @@ def test_hundreds_of_speech_spans_render_and_measure(np, tmp_path):
 
 
 def test_plain_music_bed_renders_without_numpy(tmp_path, monkeypatch):
-    import myzing.audio.media as media
     source = video(tmp_path / "v.mp4", duration=3)
     bed = audio(tmp_path / "bed.wav", ".1*sin(2*PI*440*t)", 4)
 
-    def missing():
-        raise media.AudioError('Audio analysis needs NumPy; install: python -m pip install "myzing[audio]"')
-    monkeypatch.setattr(media, "numpy", missing)
+    # Exercise the real error and its installer hint, even on a host with NumPy.
+    monkeypatch.setitem(sys.modules, "numpy", None)
 
     def plan(**evidence):
         p = Composition(assets=[AssetRef("v", str(source), hash_file(source)), AssetRef("m", str(bed), hash_file(bed))],
@@ -353,7 +353,7 @@ def test_plain_music_bed_renders_without_numpy(tmp_path, monkeypatch):
     assert not (tmp_path / "plain/source-stem.wav").exists() and not (tmp_path / "plain/music-stem.wav").exists()
     planned = render_composition(plan(tracks=[{"id": "m1"}]), tmp_path / "planned.mp4", work_dir=tmp_path / "planned")
     assert planned.output_path.is_file() and planned.audio_measurements is None
-    assert any("measurement skipped" in w and "myzing[audio]" in w for w in planned.warnings)
+    assert any("measurement skipped" in w and doctor._install_command("myzing[audio]") in w for w in planned.warnings)
 
 
 def test_voiceover_only_render_writes_no_stems(tmp_path):

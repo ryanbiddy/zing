@@ -102,17 +102,82 @@ def _which(binary: str) -> str | None:
     return shutil.which(binary)
 
 
+def _source_checkout() -> tuple[Path | None, bool]:
+    """A source repair must target the checkout that owns this interpreter."""
+    try:
+        root = Path(__file__).resolve().parents[2]
+        prefix = Path(sys.prefix).resolve()
+        if prefix != (root / ".venv").resolve() or not (root / "uv.lock").is_file():
+            return None, False
+        config = (prefix / "pyvenv.cfg").read_text(encoding="utf-8")
+    except (OSError, RuntimeError, UnicodeError):
+        return None, False
+    return root, bool(re.search(r"^uv\s*=", config, re.MULTILINE))
+
+
+def _zing_command(args: str) -> str:
+    _, uv = _source_checkout()
+    return ("uv run --frozen zing " if uv else "zing ") + args
+
+
+def _local_uv_tool(extra: str) -> str | None:
+    """A uv tool installed from a directory can predate publication on PyPI."""
+    import tomllib
+
+    try:
+        receipt = tomllib.loads((Path(sys.prefix) / "uv-receipt.toml").read_text(encoding="utf-8"))
+        requirements = receipt["tool"]["requirements"]
+        for requirement in requirements:
+            if requirement.get("name") != "myzing":
+                continue
+            editable = requirement.get("editable")
+            directory = editable or requirement.get("directory")
+            if not directory:
+                continue
+            root = Path(directory)
+            if not root.is_absolute() or not (root / "pyproject.toml").is_file():
+                continue
+            extras = set(requirement.get("extras", []))
+            if extra:
+                extras.add(extra)
+            if any(not re.fullmatch(r"[\w-]+", name) for name in extras):
+                return None
+            selected = "all" if "all" in extras else ",".join(sorted(extras))
+            suffix = f"[{selected}]" if selected else ""
+            source = f'--editable "{root.as_uri()}{suffix}"' if editable else f'"myzing{suffix} @ {root.as_uri()}"'
+            if len(requirements) > 1:
+                # Replacing a tool would discard its other --with requirements.
+                return f'uv pip install --python "{sys.executable}" {source}'
+            return f"uv tool install --force {source}"
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return None
+
+
 def _install_command(package: str, *, upgrade: bool = False) -> str:
     from myzing import __version__
 
     prefix = sys.prefix.replace("\\", "/").lower()
     pipx = "/pipx/venvs/" in prefix
-    uv = "/uv/tools/" in prefix
-    if package == "myzing" or package.startswith("myzing["):
-        installer = "pipx install --force" if pipx else "uv tool install --force" if uv else "python -m pip install"
+    uv = "/uv/tools/" in prefix or (Path(sys.prefix) / "uv-receipt.toml").is_file()
+    checkout, uv_checkout = _source_checkout()
+    pip = f'python -m pip --python "{sys.executable}" install' if checkout else "python -m pip install"
+    project = re.fullmatch(r"myzing(?:\[([\w-]+)\])?", package)
+    if project:
+        extra = project[1] or ""
+        if uv_checkout:
+            # --inexact keeps the user's other extras (e.g. an existing MCP install).
+            select = f" --extra {extra}" if extra else ""
+            return f'uv sync --frozen --inexact{select} --project "{checkout}"'
+        if checkout:
+            suffix = f"[{extra}]" if extra else ""
+            return f'{pip} -e "{checkout.as_uri()}{suffix}"'
+        if uv and (local := _local_uv_tool(extra)):
+            return local
+        installer = "pipx install --force" if pipx else "uv tool install --force" if uv else pip
         return f'{installer} "{package}=={__version__}"'
     installer = "pipx runpip myzing install" if pipx else (
-        f'uv pip install --python "{sys.executable}"' if uv else "python -m pip install")
+        f'uv pip install --python "{sys.executable}"' if uv or uv_checkout else pip)
     requirement = package if re.fullmatch(r"[\w-]+", package) else f'"{package}"'
     return f"{installer}{' -U' if upgrade else ''} {requirement}"
 

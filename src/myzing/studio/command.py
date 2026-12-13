@@ -40,6 +40,8 @@ def show_plan(plan, out):
                              ("Transcript", plan["transcript"]), ("Clips", plan["clips"]),
                              ("Shapes", ", ".join(plan["shapes"])), ("Judge", plan["judge"]), ("Project", plan["project"])):
             print(f"{label}  {value}", file=out)
+        for warning in plan["warnings"]:
+            print(warning, file=out)
         print("The review page starts after confirmation. Press Run to begin.", file=out)
         return
     print(f"\nPlan: {plan['title']}", file=out)

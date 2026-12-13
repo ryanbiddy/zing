@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from myzing import mcp_server, storage
+from myzing import doctor, mcp_server, storage
 from myzing.schemas import Breakdown, StatSummary, StyleProfile, VideoMeta
 
 SLUGS = ["tiktok-1", "tiktok-2", "tiktok-3"]
@@ -69,7 +69,7 @@ def test_build_builder_absent_is_honest(studied_set, monkeypatch):
     result = mcp_server.h_build_profile("my-taste", SLUGS)
     assert result["ok"] is False
     # was "not in this build yet (Sprint 2 in progress)" — see #333
-    assert 'myzing[study]' in result["error"]
+    assert doctor._install_command("myzing[study]") in result["error"]
 
 
 def test_build_wires_seam_and_persists(studied_set, fake_builder):
@@ -180,4 +180,4 @@ def test_serve_mcp_without_sdk_is_actionable(monkeypatch, capsys):
 
     monkeypatch.setattr(builtins, "__import__", no_mcp)
     assert mcp_server.run([]) == 2
-    assert 'myzing[mcp]' in capsys.readouterr().err
+    assert doctor._install_command("myzing[mcp]") in capsys.readouterr().err
