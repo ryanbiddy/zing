@@ -1051,19 +1051,22 @@ def _sdk_v1_shape(monkeypatch):
 
 def test_sdk_v1_is_named_as_incompatible_not_reported_as_missing(monkeypatch, capsys):
     _sdk_v1_shape(monkeypatch)
+    monkeypatch.setattr(doctor, "_source_checkout", lambda: (None, False))
+    monkeypatch.setattr(sys, "prefix", "/opt/venvs/myzing")
     assert mcp_server.run([]) == 2
     err = capsys.readouterr().err
     assert "1.28.1" in err
-    assert doctor._install_command("mcp>=2.3,<3") in err
+    assert 'python -m pip install "mcp>=2.3,<3"' in err
     assert "MCPServer" in err
     assert "not installed" not in err
 
 
 def test_incompatible_sdk_repair_targets_the_active_uv_environment(monkeypatch, tmp_path):
     _sdk_v1_shape(monkeypatch)
-    monkeypatch.setattr(doctor, "_uv_checkout", lambda: tmp_path)
+    monkeypatch.setattr(doctor, "_source_checkout", lambda: (tmp_path, True))
     message = mcp_server.mcp_sdk_defect()
-    assert f'uv pip install --python "{sys.executable}" "mcp>=2.3,<3"' in message
+    assert f'uv sync --frozen --inexact --extra mcp --project "{tmp_path}"' in message
+    assert "uv pip install" not in message
 
 
 @pytest.mark.parametrize("version", ["2.2.0", "3.0.0", "unknown version"])

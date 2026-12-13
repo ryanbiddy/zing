@@ -5,6 +5,8 @@ import math
 import shutil
 from pathlib import Path
 
+from myzing.doctor import _zing_command
+
 from . import evidence
 from .models import read_json, write_json
 
@@ -93,8 +95,12 @@ def next_step(a, cache):
             raise ValueError(f"Output would replace input {value}. Choose a different project folder.")
     cfg = read_json(root / "factory.json") if (root / "factory.json").is_file() else {}
     offline = bool(cfg.get("offline"))
+    # A user can change the output folder after selecting a judge. Keep the
+    # other answers and get a fresh choice for an existing offline project.
+    if offline and a.get("judge") == "claude":
+        a = {key: value for key, value in a.items() if key != "judge"}
     judge = "claude" if not offline and shutil.which("claude") else "host"
-    host_help = "You or your agent answer prompts on the review page or with zing factory answer."
+    host_help = f"You or your agent answer prompts on the review page or with {_zing_command('factory answer')}."
     queue = [
         question("episode", "Which local video file holds the episode? A uoink:<id> also works.", None,
                  "Choose the full episode. It must be at least 60 seconds long.", facts, required=True),
@@ -113,8 +119,6 @@ def next_step(a, cache):
     for q in queue:
         if q.id not in a:
             return {"status": "question", "question": q.to_dict(), "answers": a}
-    if offline and a["judge"] == "claude":
-        raise ValueError("This project is offline. Choose host to answer review prompts.")
     failed = cfg.get("transcript_sync", {}).get("status") == "failed"
     if failed and "no_sync_check" not in a:
         q = question("no_sync_check", "Have you confirmed this transcript matches? Skip the failed sync check?", True,

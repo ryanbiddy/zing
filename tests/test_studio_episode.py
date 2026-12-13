@@ -110,8 +110,38 @@ def test_offline_episode_never_suggests_claude_or_online_searches(inputs, monkey
     assert [item["value"] for item in judge_step["options"]] == ["host"]
     assert "offline" in judge_step["reason"]
     assert not plan["downloads"] and not plan["warnings"]
-    with pytest.raises(ValueError, match="offline.*host"):
-        complete(inputs, judge="claude")
+    updated, _, questions = complete(inputs, judge="claude")
+    assert updated["judge"] == "host" and any(q["id"] == "judge" for q in questions)
+
+
+def test_offline_folder_chosen_after_claude_reopens_judge_for_cli_and_mcp(inputs, monkeypatch, capsys):
+    monkeypatch.setattr(episode.shutil, "which", lambda _: "claude")
+    answers, _, _ = complete(inputs)
+    assert answers["judge"] == "claude"
+    answers.pop("project")
+    assert flow.next_step(answers)["question"]["id"] == "project"
+    other = inputs.project.parent / "offline project"
+    other.mkdir()
+    (other / "factory.json").write_text('{"offline": true}', encoding="utf-8")
+    answers["project"] = str(other)
+    file = inputs.project.parent / "answers.json"
+    file.write_text(json.dumps(answers), encoding="utf-8")
+
+    response = mcp_server.h_zing_studio(answers=answers)
+    assert response["status"] == "question"
+    assert command.run(["--answers", str(file), "--yes", "--json"]) == 2
+    event = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert event["event"] == "question"
+    for step in (response, event):
+        q = step["question"]
+        assert q["id"] == "judge" and q["recommended"] == "host" and "offline" in q["reason"]
+        assert [item["value"] for item in q["options"]] == ["host"]
+        assert step["answers"] == {k: v for k, v in answers.items() if k != "judge"}
+        result = flow.next_step({**step["answers"], "judge": "host"})
+        assert result["status"] == "plan" and not result["plan"]["downloads"]
+    assert answers["judge"] == "claude"  # Caller-owned input was not changed.
+    assert "judge" not in load_session(other).answers
+    assert not (other / "studio-result.json").exists()
 
 
 @pytest.mark.parametrize("suffix", [".srt", ".vtt", ".json", None])

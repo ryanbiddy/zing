@@ -65,7 +65,12 @@ and resume the saved Studio session. Missing timed words remain missing evidence
 an audio stream alone does not prove speech or establish safe caption timing.
 For a uv source checkout, `uv sync --frozen --inexact --extra study`
 keeps the other installed extras. Doctor prints the checkout path so you
-can run the repair from another directory.
+can run the repair from another directory. For a pip checkout, doctor
+targets the project's Python and keeps the install editable.
+
+If you used `uv tool install` with `--with`, doctor adds the missing
+extra to that tool's environment in place. Your other packages stay
+installed. If you reinstall the tool later, include the extra you added.
 
 ## Learned audio tags (optional)
 

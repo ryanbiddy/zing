@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+from myzing.doctor import _zing_command
 from myzing.urls import is_http_url
 from . import evidence
 from .models import Question
@@ -541,7 +542,8 @@ def next_step(answers=None, *, cache=None):
                 ask("speech_setup", "Speech setup: to keep spoken lines whole and place captions, choose a cached model or explicitly download one.",
                     recommended if recommended in choices else "skip",
                     reason + " Choosing a download option explicitly consents to that model. Enter never authorizes a download."
-                    " Studio saves your choice, including skip, for later runs. Change it with zing doctor --speech-model small.en.",
+                    " Studio saves your choice, including skip, for later runs."
+                    f" Change it with {_zing_command('doctor --speech-model small.en')}.",
                     choices, required=True)
         # A supplied model is used (reference and output studies) even when no
         # clip has audio, so its download needs the same consent before the plan.
