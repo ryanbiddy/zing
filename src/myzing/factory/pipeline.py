@@ -69,8 +69,12 @@ def _write(path: Path, value) -> None:
         _write_atomic(path, text)
         return
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    _replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        _replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _stage(path: Path):

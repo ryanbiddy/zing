@@ -125,7 +125,7 @@ with jobs.claim(root):
 @pytest.mark.parametrize("action, options", [
     ("run", ["--no-sync-check"]), ("clip", ["--start", "2", "--end", "7"]),
     ("trim", ["clip01", "--start", "2", "--end", "7"]), ("edit", ["clip01", "--hook", "Title"]),
-    ("answer", ["scout"]),
+    ("answer", ["scout"]), ("redo", ["scout"]), ("color", ["--color-exposure", "0.3"]),
 ])
 def test_cli_refuses_changes_while_the_project_is_busy(project, capsys, action, options):
     before = {file: file.read_bytes() for file in project.glob("*.json")}
@@ -137,19 +137,86 @@ def test_cli_refuses_changes_while_the_project_is_busy(project, capsys, action, 
     assert {file: file.read_bytes() for file in project.glob("*.json")} == before
 
 
-def test_dashboard_busy_message_does_not_overwrite_active_run(project):
+def test_busy_project_still_allows_reading_color_settings(project, capsys):
+    with jobs.claim(project):
+        assert command.run(["color", str(project)]) == 0
+    assert "color" in json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("action", ["render", "attach", "rate", "copy"])
+def test_busy_project_rejects_direct_clip_changes(project, capsys, action, monkeypatch):
+    monkeypatch.setattr(serve.render, "render", lambda *a, **kw: pytest.fail("started a second render"))
+    clip = project / "clip01"
+    pipeline._write(clip / "plan.json", {"hook": "Original"})
+    before = {file: file.read_bytes() for file in project.rglob("*.json")}
+    studio = serve.Studio(project)
+    with jobs.claim(project):
+        if action in {"rate", "copy"}:
+            with pytest.raises(jobs.Busy):
+                if action == "rate":
+                    studio.rate({"clip": clip.name, "v": "post"})
+                else:
+                    studio.text({"clip": clip.name, "field": "x", "text": "Replacement"})
+        else:
+            args = (["render", str(clip), "--4k"] if action == "render" else
+                    ["scenes", "attach", str(clip), "v1", "still.jpg", "--made-with", "camera", "--kind", "own"])
+            assert command.run(args) == 2
+            assert "in progress" in capsys.readouterr().err
+    assert {file: file.read_bytes() for file in project.rglob("*.json")} == before
+
+
+@pytest.mark.parametrize("ending", [{"state": "done"}, {"state": "failed", "error": "Could not render"}])
+def test_dashboard_busy_message_does_not_overwrite_active_run(project, ending):
     other = project.parent / "other"
     pipeline._write(other / "factory.json", {"offline": True})
     studio = serve.Studio(project)
     with jobs.claim(project), jobs.claim(other):
         pipeline._write(project / "status.json", {"state": "running"})
         studio.run({})
-        worker = studio.worker
-        if worker:
-            worker.join(5)
-            assert not worker.is_alive()
+        studio.jobs.join()
         assert "could not start" in studio.state()["error"]
         assert pipeline._read(project / "status.json") == {"state": "running"}
+        pipeline._write(project / "status.json", ending)
+    assert studio.state().get("error") == ending.get("error")
+    pipeline._write(project / "status.json", {"state": "running"})
+    with jobs.claim(project):
+        assert not studio.state().get("error")
+    studio.close()
+
+
+def test_dashboard_lock_failure_is_local_and_does_not_replace_the_result(project, monkeypatch):
+    def denied(_project):
+        raise OSError("lock unavailable")
+
+    pipeline._write(project / "status.json", {"state": "done"})
+    studio = serve.Studio(project)
+    monkeypatch.setattr(jobs, "claim", denied)
+    studio.run({})
+    studio.jobs.join()
+    assert studio.state()["error"] == "run: lock unavailable"
+    assert not studio.state().get("error")
+    assert pipeline._read(project / "status.json") == {"state": "done"}
+    studio.close()
+
+
+def test_dashboard_reports_its_error_before_unlocking(project, monkeypatch):
+    studio = serve.Studio(project)
+    write = serve._write
+    held = []
+
+    def record(path, value):
+        held.append(jobs.active(project))
+        write(path, value)
+
+    def fail():
+        raise FactoryError("render failed")
+
+    monkeypatch.setattr(serve, "_write", record)
+    studio.queue("clip01", fail)
+    studio.jobs.join()
+    assert held == [True]
+    assert studio.state()["error"] == "clip01: render failed"
+    assert not jobs.active(project)
     studio.close()
 
 
@@ -187,8 +254,9 @@ def test_status_write_survives_a_reader_holding_the_file(project, monkeypatch, w
     assert pipeline._read(status) == {"state": "waiting"}
 
 
-def test_persistent_status_write_error_keeps_the_previous_file(project, monkeypatch):
-    status = project / "status.json"
+@pytest.mark.parametrize("name", ["status.json", "moments.json"])
+def test_persistent_status_write_error_keeps_the_previous_file(project, monkeypatch, name):
+    status = project / name
     pipeline._write(status, {"state": "running"})
     before = set(project.iterdir())
 

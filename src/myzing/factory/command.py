@@ -261,8 +261,13 @@ def run(argv: list[str]) -> int:
             return 0 if all(result[name]["ok"] for name in ("ffmpeg", "node", "sidecar", "browser")) else 1
         from . import jobs, pipeline
         from .judge import Judge
-        if args.command in {"run", "clip", "trim", "edit"}:
+        if args.command in {"run", "clip", "trim", "edit", "redo"} or (args.command == "color" and _color_values(args)):
             lease = jobs.claim(args.project)
+        elif args.command == "render" or (args.command == "scenes" and args.action == "attach"):
+            # Standalone clip folders also work outside a factory project.
+            clip = args.clip if args.command == "render" else args.clipdir
+            if (clip.parent / "factory.json").is_file():
+                lease = jobs.claim(clip.parent)
         if args.command == "new":
             project, settings = _channel_settings(args)
             result = pipeline.init(project, args.media, **settings)

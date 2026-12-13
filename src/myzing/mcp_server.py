@@ -1935,10 +1935,10 @@ def _run_factory(root: Path, lease=None) -> None:
                                                    "error": f"factory run could not finish ({type(exc).__name__})"})
     finally:
         try:
-            lease.close()
-        finally:
             with _JOBS_LOCK:
                 _FACTORY_JOBS.pop(str(root), None)
+        finally:
+            lease.close()
 
 
 def h_factory_run(project: str, no_sync_check: bool = False, offset: float | None = None,
