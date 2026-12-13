@@ -20,22 +20,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _Threadin
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import edit, pipeline, plan, render
+from . import edit, jobs, pipeline, plan, render
 from .edit import CLIP, TEXT_FIELDS
 from .judge import Judge
+from .pipeline import _read, _write
 from .tools import FactoryError, Processes, Stopped, data_path
 
 MEDIA = {".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp"}
-
-
-def _read(path: Path, default=None):
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
-
-
-def _write(path: Path, value) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
 
 
 @cache
@@ -52,6 +43,8 @@ class Studio:
             raise FactoryError(f"{self.project} is not a factory project")
         self.jobs: queue.Queue = queue.Queue()
         self.active: list[str] = []
+        self.busy_error = ""
+        self.local_error = ""
         self.lock = _project_lock(self.project)
         self._guard = threading.Lock()
         self.worker = None
@@ -68,27 +61,35 @@ class Studio:
                     return
                 self.active.append(label)
             try:
-                with self.processes.scope():       # saves take the lock; a long render must not block them
+                with jobs.claim(self.project), self.processes.scope():
+                    self.busy_error = ""
+                    self.local_error = ""
                     if self.stopped.is_set():
                         return
-                    job()
-            except Stopped:
-                return
-            except Exception as exc:                       # surfaced on the page, never kills the server
-                with self.lock:
                     try:
-                        state = _read(self.project / "status.json")
-                    except Exception:
-                        state = None
-                    try:
-                        _write(self.project / "status.json", {**(state if isinstance(state, dict) else {}),
-                                                              "error": f"{label}: {exc}"[:400]})
-                    except Exception:
-                        pass
+                        job()
+                    except Stopped:
+                        return
+                    except Exception as exc:
+                        self._save_error(label, exc)
+            except jobs.Busy:
+                # A rejected job must not overwrite the active worker's status.
+                self.busy_error = f"{label} could not start. Wait for the current run to finish and try again."
+            except Exception as exc:
+                self.local_error = f"{label}: {exc}"[:400]
             finally:
                 with self._guard:
                     self.active.remove(label)
                 self.jobs.task_done()
+
+    def _save_error(self, label: str, exc: Exception) -> None:
+        """Report failures before releasing the lease to the next worker."""
+        path = self.project / "status.json"
+        try:
+            state = _read(path) or {}
+        except (ValueError, OSError):
+            state = {}
+        _write(path, {**state, "error": f"{label}: {exc}"[:400]})
 
     def queue(self, label: str, job) -> dict:
         with self._guard:
@@ -110,6 +111,14 @@ class Studio:
 
     def state(self) -> dict:
         st = pipeline.status(self.project)
+        if self.local_error:
+            st.setdefault("error", self.local_error)
+            self.local_error = ""
+        if self.busy_error:
+            if not st.get("error") and jobs.active(self.project):
+                st["error"] = self.busy_error
+            else:
+                self.busy_error = ""
         ratings = _read(self.project / "ratings.json", {})
         clips = []
         for c in st["clips"]:
@@ -127,8 +136,9 @@ class Studio:
                           "videos": {name: str(rev) for name, rev in videos.items()},
                           "stale_videos": [name for name, rev in videos.items() if rev < edited]})
         with self._guard, self.jobs.mutex:
-            jobs = list(self.active) + [label for label, _ in self.jobs.queue]
-        st.update(clips=clips, packs={name: render.theme(name).get("name", name) for name in render.themes()}, jobs=jobs)
+            queued_jobs = list(self.active) + [label for label, _ in self.jobs.queue]
+        st.update(clips=clips, packs={name: render.theme(name).get("name", name) for name in render.themes()},
+                  jobs=queued_jobs)
         st["project"] = self.project.name
         st.pop("review", None)
         return st
@@ -145,14 +155,14 @@ class Studio:
     # ---------------------------------------------------------------- actions
     def run(self, _body: dict) -> dict:
         return self.queue("run", lambda: pipeline.run(self.project, Judge(self.project, self.judge),
-                          say=lambda m: None, stop=self.stopped.is_set))
+                          say=lambda m: None, stop=self.stopped.is_set, _locked=True))
 
     def _make(self, label: str, change) -> dict:
         """Change the moments, then run just that clip: queued, so it never races a run already going."""
         def job():
             clip = change()
             pipeline.run(self.project, Judge(self.project, self.judge), only={int(clip[4:])},
-                         say=lambda m: None, stop=self.stopped.is_set)
+                         say=lambda m: None, stop=self.stopped.is_set, _locked=True)
         return self.queue(label, job)
 
     def transcript(self) -> dict:
@@ -160,7 +170,7 @@ class Studio:
         return {"segments": [{"s": s["s"], "e": s["e"], "text": s["text"]} for s in segments]}
 
     def rate(self, body: dict) -> dict:
-        with self.lock:
+        with self.lock, jobs.claim(self.project):
             return edit.rate(self.project, body.get("clip"), body.get("v"), body.get("why") or "")
 
     def clip(self, body: dict) -> dict:
@@ -198,7 +208,7 @@ class Studio:
         field, value = body.get("field"), body.get("text")
         d, _, _ = edit._check_text(self.project, body.get("clip"), field, value)
         if field in TEXT_FIELDS:
-            with self.lock:
+            with self.lock, jobs.claim(self.project):
                 edit.text(self.project, d.name, field, value)
             return {"saved": field}
         return self.queue(f"{d.name}: new hook", lambda: edit.text(self.project, d.name, field, value,

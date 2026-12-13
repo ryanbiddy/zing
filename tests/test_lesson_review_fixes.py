@@ -329,6 +329,37 @@ def test_running_status_checks_the_run_lock(tmp_path):
     assert jobs.status(tmp_path)["state"] == "interrupted"
 
 
+@pytest.mark.parametrize("pid", [None, "not a pid", True, 2**64])
+def test_invalid_saved_pid_does_not_crash_the_status_reader(tmp_path, pid):
+    setup_files(tmp_path, skit())
+    save(tmp_path, "lesson-status", {"state": "running", "pid": pid})
+    assert jobs.status(tmp_path)["state"] == "interrupted"
+
+
+@pytest.mark.parametrize("local", [True, False])
+@pytest.mark.parametrize("outcome", [
+    {"state": "done", "receipt": "lesson-receipt.json"},
+    {"state": "failed", "error": "Could not save the lesson"},
+])
+def test_lesson_finishes_during_status_read(tmp_path, monkeypatch, local, outcome):
+    setup_files(tmp_path, skit())
+    save(tmp_path, "lesson-status", {"state": "running", "pid": os.getpid() if local else os.getppid()})
+    read = jobs.read_status_at
+
+    def finish_after_read(directory, *, filename):
+        snapshot = read(directory, filename=filename)
+        if snapshot["state"] == "running":
+            save(directory, "lesson-status", outcome)
+        return snapshot
+
+    monkeypatch.setattr(jobs, "read_status_at", finish_after_read)
+    result = mcp_server.h_lesson_status(str(tmp_path))
+    assert result["running"] is False
+    assert result["ok"] is (outcome["state"] == "done")
+    assert {key: result[key] for key in outcome} == outcome
+    assert read(tmp_path, filename=jobs.STATUS) == outcome
+
+
 # 11. A failed status without an error message.
 
 

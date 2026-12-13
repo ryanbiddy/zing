@@ -35,25 +35,35 @@ def _lock_held(directory):
         return True
 
 
-def status(directory):
-    directory = Path(directory).expanduser().resolve()
-    if not (directory / "plan.json").is_file():
-        raise LessonError("Choose a lesson folder containing plan.json")
+def _read_state(directory):
     path = directory / STATUS
     state = read_status_at(directory, filename=STATUS)
     if state is None and not path.exists():
         state = {"state": "draft"}
     if not isinstance(state, dict) or state.get("state") not in ("draft", "running", "done", "failed"):
         raise LessonError("Cannot read lesson-status.json. Run zing lesson build again.")
-    if state["state"] == "running":
+    return state
+
+
+def status(directory):
+    directory = Path(directory).expanduser().resolve()
+    if not (directory / "plan.json").is_file():
+        raise LessonError("Choose a lesson folder containing plan.json")
+    # A worker saves its result before unregistering or releasing its lease.
+    # If it vanished after our read, check the file once more for that result.
+    for _ in range(2):
+        state = _read_state(directory)
+        if state["state"] != "running":
+            break
         with _LOCK:
             here = str(directory) in _JOBS
-        # A worker in this process that has gone, or a lock nobody holds, means the build stopped.
-        if not here and (
-            state.get("pid") == os.getpid() or not _pid_alive(state.get("pid", -1)) or not _lock_held(directory)
-        ):
-            state["state"] = "interrupted"
-            state["hint"] = "The build stopped before finishing. Run zing lesson build again."
+        pid = state.get("pid")
+        foreign = type(pid) is int and 0 < pid <= 0x7FFFFFFF and pid != os.getpid()
+        if here or (foreign and _pid_alive(pid) and _lock_held(directory)):
+            break
+    else:
+        state["state"] = "interrupted"
+        state["hint"] = "The build stopped before finishing. Run zing lesson build again."
     return {**state, "directory": str(directory), "running": state["state"] == "running"}
 
 

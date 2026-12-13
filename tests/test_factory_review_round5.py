@@ -223,6 +223,7 @@ def test_stage_and_answer_writes_keep_the_previous_file_on_interruption(clip, mo
     with pytest.raises(OSError, match="interrupted write"):
         write()
     assert pipeline._read(path) == {"old": True}
+    assert not path.with_suffix(path.suffix + ".tmp").exists()
 
 
 def test_caption_fixes_preserve_unrelated_words_and_corrected_names(clip):
