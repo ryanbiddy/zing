@@ -185,7 +185,11 @@ runtime. It installs the dependencies recorded in its included lockfile.
 zing serve-mcp --print-config
 ```
 
-Zing 1.0.0rc1 is a release candidate. Install it with
+Zing 1.0.0rc1 is a release candidate. Start in a [source checkout](INSTALL.md#source-checkout-available-now).
+Run `uv sync --frozen --extra mcp` and then `uv run --frozen zing serve-mcp --print-config`.
+For media work, use `uv sync --frozen --all-extras`.
+
+Once [PyPI](https://pypi.org/project/myzing/) lists 1.0.0rc1, you can also run
 `pipx install "myzing[all]==1.0.0rc1"` or
 `uv tool install "myzing[all]==1.0.0rc1"`. Both include MCP support.
 For an MCP-only install, replace `[all]` with `[mcp]` and keep the version pin.

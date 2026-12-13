@@ -11,25 +11,32 @@ It pairs with the Uoink plugin for saved references and local breakdown notes.
 ## Install
 
 Use Hermes 0.23.0 or later. Install Zing first with Python 3.11 or later and uv.
-Zing 1.0.0rc1 is a release candidate. This command installs the pinned package
-with the media extras, including MCP support.
+Zing 1.0.0rc1 is a release candidate. Open a terminal in a
+[source checkout](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md#source-checkout-available-now)
+and install the locked dependencies.
 
 ```sh
-uv tool install "myzing[all]==1.0.0rc1"
-uv tool update-shell
+uv sync --frozen --all-extras
 ```
 
-Or use `pipx install "myzing[all]==1.0.0rc1"`. For only the MCP connection,
-replace `[all]` with `[mcp]` and keep the version pin. That does not install
-the media extras. The [install guide](https://github.com/ryanbiddy/zing/blob/main/llms-install.md) also covers source checkouts.
+Start Hermes from the same terminal after putting Zing on PATH. In PowerShell
+run `$env:Path = "$PWD\.venv\Scripts;$env:Path"`. On macOS or Linux run
+`export PATH="$PWD/.venv/bin:$PATH"`. Repeat this step in each new terminal
+you use for Hermes.
+
+Once [PyPI](https://pypi.org/project/myzing/) lists 1.0.0rc1, you can also use
+`uv tool install "myzing[all]==1.0.0rc1"` or `pipx install "myzing[all]==1.0.0rc1"`.
+For just the MCP connection, replace `[all]` with `[mcp]`. That skips the media extras.
 
 Install FFmpeg and ffprobe 6.0 or later with libx264 and libass, and put both on
-PATH. The [OS install guide](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md) gives the commands. Reopen
-your terminal and run `zing doctor` to see which features are ready.
+PATH. The [OS install guide](https://github.com/ryanbiddy/zing/blob/main/docs/INSTALL.md)
+gives the commands. Run `zing doctor` to see which features are ready.
 
-Factory rendering also needs Node.js 20 or later and Chrome or Edge. Run
-`zing factory setup` to install the bundled Node sidecar, then run
-`zing factory doctor`. See [factory setup](https://github.com/ryanbiddy/zing/blob/main/docs/FACTORY.md#setup).
+Factory rendering also needs Node.js 20 or later, npm and Chrome or Edge.
+Run `zing factory setup` to install the bundled Node sidecar. Run
+`zing layout fetch-model` for speaker framing, then `zing factory doctor`.
+Before an English episode, prepare captions with `zing doctor --speech-model small.en`.
+See [factory setup](https://github.com/ryanbiddy/zing/blob/main/docs/FACTORY.md#setup).
 Set `ZING_BROWSER_PATH` if browser detection needs help. Model downloads need
 separate consent; installing the package does not fetch model weights.
 

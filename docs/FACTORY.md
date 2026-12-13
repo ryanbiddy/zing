@@ -1172,16 +1172,33 @@ action for each section. See [Compare a draft](EXPLAIN.md#compare-a-draft).
 
 ## Setup
 
+Install Node.js 20+ with npm and Chrome or Edge first.
+
 ```bash
-python -m pip install "myzing[factory]==1.0.0rc1"
-zing layout fetch-model
-zing factory fetch-depth --yes          # optional: photos move through their depth
-zing factory fetch-cutout --yes         # optional: --cutout stands the speaker in front of pictures
-zing factory fetch-upscale --yes        # optional: small photos render sharp
-zing factory setup                    # pinned playwright-core; uses your Chrome or Edge
+uv sync --frozen --all-extras
+uv run --frozen zing factory setup
+uv run --frozen zing layout fetch-model
+uv run --frozen zing factory doctor
 ```
 
-Install Node.js 20+ with npm first. `zing factory setup` prints the folder and
+Run these commands in a [source checkout](INSTALL.md#source-checkout-available-now).
+The third downloads the face model for speaker framing. For the examples in
+this guide, prefix each `zing` command with `uv run --frozen` in a checkout.
+A package install uses `zing` directly and skips the sync step.
+Prepare a local speech model for transcription and word timing before
+the first run. Use `zing doctor --speech-model small.en` for English or
+`zing doctor --speech-model large-v2` for other languages. Confirm the
+download after checking its size.
+
+These optional downloads add depth, speaker cutouts and photo upscaling.
+
+```bash
+zing factory fetch-depth --yes
+zing factory fetch-cutout --yes
+zing factory fetch-upscale --yes
+```
+
+`zing factory setup` prints the folder and
 `npm ci` before running it. It downloads the pinned Node dependency, not a browser.
 Run it again after upgrading Zing. It skips npm when the lockfile matches and
 Playwright is installed, and refreshes the shipped scripts.

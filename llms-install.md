@@ -1,44 +1,38 @@
 # Install Zing with an AI agent
 
 Zing 1.0.0rc1 is a release candidate. The Python distribution is named `myzing`
-and its command is `zing`. Install the pinned package or use a source checkout.
+and its command is `zing`. Use the source checkout for RC1.
 
 Run these steps on the machine that holds the person's media. You need Python
-3.11 or newer and pipx or uv. For video work, put FFmpeg and ffprobe on PATH, using
+3.11 or newer and uv. For video work, put FFmpeg and ffprobe 6+ on PATH, using
 an FFmpeg build with libx264 and libass. Python extras do not install those
 binaries. See [developer setup](docs/DEVELOPER-GUIDE.md).
 
 ## Install and check
 
-Install the release candidate with its media and MCP extras.
-
-```sh
-pipx install "myzing[all]==1.0.0rc1"
-```
-
-Or use `uv tool install "myzing[all]==1.0.0rc1"`. For an MCP-only install,
-replace `[all]` with `[mcp]` and keep the version pin.
-
-For a source install, use Git and uv in a new folder or an existing checkout.
+Use Git and uv in a new folder. In an existing checkout, start with the sync step.
 
 ```sh
 git clone https://github.com/ryanbiddy/zing.git
 cd zing
-uv sync --extra mcp
+uv sync --frozen --all-extras
 ```
 
-This installs the MCP server and its Python dependencies. For local still images,
-add `--extra memes`. For video study and editing, use `uv sync --all-extras`.
+For just the MCP server and its dependencies, use `uv sync --frozen --extra mcp`.
+For local still images, add `--extra memes`.
+Once [PyPI](https://pypi.org/project/myzing/) lists 1.0.0rc1, you can also run
+`pipx install "myzing[all]==1.0.0rc1"` or `uv tool install "myzing[all]==1.0.0rc1"`.
+Version 0.0.1 is a placeholder.
 The [README extras table](README.md#optional-dependencies) explains `study`,
 `render`, `audio`, `color`, `fonts` and `layout`. OpenTimelineIO and the
 HyperFrames sidecar need separate installs. Installing all extras does not fetch
 model weights.
 
-Factory rendering needs Node.js 20 or later and Chrome or Edge. Run
-`zing factory setup` to install the bundled Node sidecar, then
-`zing factory doctor` to check it. See [factory setup](docs/FACTORY.md#setup).
-For a source install, prefix these commands and the checks below with
-`uv run --frozen`.
+Factory rendering needs Node.js 20 or later with npm and Chrome or Edge.
+In the checkout, prefix the commands below with `uv run --frozen`.
+Run `zing factory setup` to install the renderer. Ask before downloading the
+face model with `zing layout fetch-model`. Run `zing factory doctor` to check
+both. See [factory setup](docs/FACTORY.md#setup).
 
 Set an isolated workspace and keep Uoink disconnected for the first check.
 In PowerShell, run the following commands.

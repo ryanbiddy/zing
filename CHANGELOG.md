@@ -4,17 +4,26 @@
 
 ## 1.0.0rc1
 
-Release candidate for Zing v1. These notes cover merged PRs #401 through #605
+Release candidate for Zing v1. These notes cover merged PRs #401 through #609
 on main, newest first.
 
 ### Changes since #452
 
-- Make a sourced concept explainer with `zing lesson`. Check the plan before drawing, voice each line, and measure the rendered scenes before exporting the video. Four lesson MCP tools support background builds and status.
+- Install from the source checkout until the RC1 package is available.
+  Doctor suggests a repair command that keeps the checkout's existing extras.
+  Studio explains when an episode can send transcript text to Claude Code
+  or search public archives for pictures. Speech setup explains that skipping
+  speech also affects later projects.
+- Create missing output folders when generating release notes.
+- Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
+  to 4.3.0 (#608).
+
+- Make a sourced concept explainer with `zing lesson`. Check the plan before drawing, voice each line, and measure the rendered scenes before exporting the video. Four lesson MCP tools support background builds and status (#607).
 
 - Add the `story` factory pack and graphic: a photo, optional company-logo badge,
   red claim bar and timed serif facts from the clip. Cards fill the frame in 9:16,
   16:9 and 1:1 while captions pause. Missing photos fall back to text, and accepted
-  photos and logos retain their source and license on the receipt. Desk stays the default.
+  photos and logos retain their source and license on the receipt. Desk stays the default (#606).
 
 - Render thumbnails and covers from a local video frame with `zing cover`. Choose from four styles and four sizes. Each set includes a contact sheet and a receipt with the source, rights and text.
 - Create, check and render cover files through the `cover_new`, `cover_check` and `cover_render` MCP tools.

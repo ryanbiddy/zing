@@ -50,15 +50,22 @@ file. Zing checks the complete model before using it.
 Existing complete local model directories and Hugging Face snapshots can also
 be used offline. Doctor distinguishes these from Zing's verified cache and does
 not claim to have tested native loading. Study loads the exact folder doctor
-lists, read-only, so a snapshot from another publisher is used as reported. `ZING_WHISPER_MODEL` selects the model
-for ordinary study; Studio stores its choice per session. Downloading small.en
-does not change the large-v2 default for other commands. `zing study` never
-downloads a speech model: an uncached one leaves the transcript empty, with a
-warning that names this setup command.
+lists, read-only, so a snapshot from another publisher is used as reported.
+Studio and doctor save your choice in `ZING_HOME/speech.json`, including
+`skip`. Run `zing doctor --speech-model small.en` for English or use
+`large-v2` for other languages to turn speech back on.
+`ZING_WHISPER_MODEL` takes precedence over a run's choice and the saved
+setting. Without a choice, Zing prefers a cached `large-v2`, then a cached
+`small.en`. If neither is available, it reports the missing `large-v2`.
+`zing study` leaves the transcript empty and prints setup instructions
+when the model is missing. It never downloads a speech model.
 
-If inference is unavailable, install `myzing[study]`, inspect the study warnings,
+If inference is unavailable, add the study extra, inspect the study warnings,
 and resume the saved Studio session. Missing timed words remain missing evidence;
 an audio stream alone does not prove speech or establish safe caption timing.
+For a uv source checkout, `uv sync --frozen --inexact --extra study`
+keeps the other installed extras. Doctor prints the checkout path so you
+can run the repair from another directory.
 
 ## Learned audio tags (optional)
 

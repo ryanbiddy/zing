@@ -76,7 +76,34 @@ def test_install_docs_name_candidate_and_pinned_install(name):
 def test_hermes_uses_packaged_factory_setup():
     text = (ROOT / "plugins/hermes-zing/README.md").read_text(encoding="utf-8")
     assert "Node.js 20" in text and "zing factory setup" in text
+    assert "uv sync --frozen --all-extras" in text and ".venv/bin" in text and r".venv\Scripts" in text
     assert "npm ci" not in text and "git+https://" not in text
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/INSTALL.md", "docs/PRIVACY.md", "docs/STUDIO.md"])
+def test_episode_instructions_disclose_network_use_before_run(name):
+    text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+    for disclosure in ("transcript text", "Anthropic", "public image", "host", "FACTORY.md#cut-from-unreleased-footage"):
+        assert disclosure in text, (name, disclosure)
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/INSTALL.md", "docs/QUICKSTART.md",
+                                  "docs/CONNECT.md", "llms-install.md",
+                                  "plugins/hermes-zing/README.md", "skills/zing/references/commands.md"])
+def test_rc1_install_guides_offer_working_source_path_before_index_pin(name):
+    text = (ROOT / name).read_text(encoding="utf-8")
+    first_pin = text.index(f"myzing[all]=={VERSION}")
+    before = text[:first_pin]
+    assert "source checkout" in before.lower()
+    assert re.search(r"Once .*PyPI.*\s+lists\s+" + re.escape(VERSION), before)
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/INSTALL.md", "docs/FACTORY.md"])
+def test_episode_guide_covers_runtime_dependencies(name):
+    text = (ROOT / name).read_text(encoding="utf-8")
+    for dependency in ("Node.js 20", "npm", "Chrome or Edge", "zing factory setup",
+                       "zing layout fetch-model", "zing factory doctor", "zing doctor --speech-model small.en"):
+        assert dependency in " ".join(text.split()), (name, dependency)
 
 
 @pytest.mark.parametrize("section", [
@@ -106,4 +133,4 @@ def test_rc1_includes_round_two_release_fixes():
                  "suite-smoke", "CodeQL", "counter timing", "panel fill",
                  "hook banner", "credit contrast", "smaller files"):
         assert term in bullet, term
-    assert "PRs #401 through #605" in section
+    assert "PRs #401 through #609" in section

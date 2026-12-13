@@ -48,6 +48,21 @@ def test_version_parity_rejects_drift(tmp_path, surface):
         load("release_notes").release_version(tmp_path)
 
 
+def test_release_notes_cli_creates_destination_and_appends_version(tmp_path, monkeypatch):
+    module = load("release_notes")
+    destination = tmp_path / "new" / "reports" / "release.md"
+    output = tmp_path / "github-output"
+    output.write_text("previous=value\n", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["release_notes.py", "--output", str(destination),
+                                     "--github-output", str(output)])
+    module.main()
+
+    version = module.release_version()
+    expected = module.notes(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    assert destination.read_text(encoding="utf-8") == expected
+    assert output.read_text(encoding="utf-8") == f"previous=value\nversion={version}\n"
+
+
 def test_changelog_extracts_only_requested_release():
     module = load("release_notes")
     assert module.notes("1.0.0rc1", "# Log\n## 1.0.0rc1\nNew.\n## 0.1.0\nOld.\n") == "New.\n"
