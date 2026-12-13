@@ -23,19 +23,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import edit, pipeline, plan, render
 from .edit import CLIP, TEXT_FIELDS
 from .judge import Judge
+from .pipeline import _read, _write
 from .tools import FactoryError, Processes, Stopped, data_path
 
 MEDIA = {".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp"}
-
-
-def _read(path: Path, default=None):
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
-
-
-def _write(path: Path, value) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
 
 
 @cache

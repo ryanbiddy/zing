@@ -13,6 +13,8 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+from myzing.storage import _write_atomic, read_status_at
+
 from . import campaign, color, context, cut, jev, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
@@ -40,13 +42,24 @@ def _checkpoint(stop):
 
 
 def _read(path: Path, default=None):
+    if path.name == "status.json":
+        # Retry brief sharing violations. If the file is still unreadable,
+        # surface the error below instead of reporting a new project.
+        status = read_status_at(path.parent)
+        if status is not None:
+            return status
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
 def _write(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(value, indent=1, ensure_ascii=False)
+    if path.name == "status.json":
+        # A Windows status reader can briefly prevent replacement of the old file.
+        _write_atomic(path, text)
+        return
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
 
 

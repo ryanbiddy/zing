@@ -1982,9 +1982,15 @@ def h_factory_status(project: str) -> dict[str, Any]:
     root = Path(project).expanduser().resolve()
     if not (root / "factory.json").is_file():
         return _err(f"{root} is not a factory project")
-    result = pipeline.status(root)
-    running = str(root) in _FACTORY_JOBS
-    if result.get("state") == "running" and not running:
+    # A worker can publish its final report and unregister during the read.
+    # Rebuild the report once on a mismatch, without holding the lock over I/O.
+    for _ in range(2):
+        result = pipeline.status(root)
+        with _JOBS_LOCK:
+            running = str(root) in _FACTORY_JOBS
+        if running or result.get("state") != "running":
+            break
+    else:
         result["state"] = "interrupted"
         result["hint"] = "The run stopped without finishing; factory_run resumes where it left off."
     result["running"] = running
