@@ -1,12 +1,14 @@
-"""A completed run with only failed clips must fail at both caller boundaries."""
+"""Factory results, status polling and shared project ownership at the CLI and MCP boundaries."""
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from myzing import mcp_server
-from myzing.factory import command, pipeline, serve
+from myzing.factory import command, jobs, pipeline, serve
 from myzing.factory.tools import FactoryError
 
 
@@ -82,9 +84,92 @@ def test_factory_without_a_worker_still_reports_interruption(project):
     assert pipeline.status(project)["state"] == "running"
 
 
-@pytest.mark.parametrize("writer", [pipeline, serve])
-def test_status_write_survives_a_reader_holding_the_file(project, monkeypatch, writer):
-    status = project / "status.json"
+def test_cli_run_is_visible_without_an_mcp_worker(project, monkeypatch):
+    from myzing.factory.judge import Judge
+
+    def during_run(*args, **kwargs):
+        status = mcp_server.h_factory_status(str(project))
+        assert status["state"] == "running" and status["running"]
+        assert mcp_server.h_factory_run(str(project))["status"] == "already_running"
+        assert not mcp_server.h_factory_run(str(project), color_strength=.8)["ok"]
+        assert not mcp_server.h_factory_run(str(project), no_sync_check=True)["ok"]
+        assert "in progress" in mcp_server.h_factory_edit(str(project), "clip01", "rate")["error"]
+        assert "in progress" in mcp_server.h_factory_answer(str(project), "scout", {})["error"]
+        assert "in progress" in mcp_server.h_factory_clip(str(project))["error"]
+        with pytest.raises(FactoryError, match="in progress"):
+            pipeline.run(project, Judge(project))
+        return []
+
+    monkeypatch.setattr(pipeline, "_moments", during_run)
+    assert command.run(["run", str(project)]) == 0
+    assert mcp_server.h_factory_status(str(project))["state"] == "done"
+
+
+def test_crashed_process_does_not_block_a_new_run(project):
+    script = """
+import os, sys
+from pathlib import Path
+from myzing.factory import jobs, pipeline
+
+root = Path(sys.argv[1])
+with jobs.claim(root):
+    pipeline._write(root / "status.json", {"state": "running"})
+    os._exit(0)
+"""
+    subprocess.run([sys.executable, "-c", script, str(project)], check=True, timeout=20)
+    assert mcp_server.h_factory_status(str(project))["state"] == "interrupted"
+    with jobs.claim(project):
+        assert jobs.active(project)
+
+
+@pytest.mark.parametrize("action, options", [
+    ("run", ["--no-sync-check"]), ("clip", ["--start", "2", "--end", "7"]),
+    ("trim", ["clip01", "--start", "2", "--end", "7"]), ("edit", ["clip01", "--hook", "Title"]),
+    ("answer", ["scout"]),
+])
+def test_cli_refuses_changes_while_the_project_is_busy(project, capsys, action, options):
+    before = {file: file.read_bytes() for file in project.glob("*.json")}
+    if action == "answer":
+        options = [*options, str(project / "factory.json")]
+    with jobs.claim(project):
+        assert command.run([action, str(project), *options]) == 2
+    assert "in progress" in capsys.readouterr().err
+    assert {file: file.read_bytes() for file in project.glob("*.json")} == before
+
+
+def test_dashboard_busy_message_does_not_overwrite_active_run(project):
+    other = project.parent / "other"
+    pipeline._write(other / "factory.json", {"offline": True})
+    studio = serve.Studio(project)
+    with jobs.claim(project), jobs.claim(other):
+        pipeline._write(project / "status.json", {"state": "running"})
+        studio.run({})
+        worker = studio.worker
+        if worker:
+            worker.join(5)
+            assert not worker.is_alive()
+        assert "could not start" in studio.state()["error"]
+        assert pipeline._read(project / "status.json") == {"state": "running"}
+    studio.close()
+
+
+def test_mcp_worker_start_failure_releases_the_project(project, monkeypatch):
+    def broken_start(self):
+        raise RuntimeError("thread did not start")
+
+    monkeypatch.setattr(mcp_server, "_FACTORY_JOBS", {})
+    monkeypatch.setattr(mcp_server.threading.Thread, "start", broken_start)
+    assert not mcp_server.h_factory_run(str(project))["ok"]
+    assert not mcp_server._FACTORY_JOBS
+    monkeypatch.setattr(pipeline, "_moments", lambda *args, **kwargs: [])
+    assert command.run(["run", str(project)]) == 0
+
+
+@pytest.mark.parametrize("writer, name", [
+    (pipeline, "status.json"), (serve, "status.json"), (pipeline, "moments.json"),
+])
+def test_status_write_survives_a_reader_holding_the_file(project, monkeypatch, writer, name):
+    status = project / name
     pipeline._write(status, {"state": "running"})
     replace = os.replace
     blocked = False
@@ -117,9 +202,10 @@ def test_persistent_status_write_error_keeps_the_previous_file(project, monkeypa
     assert pipeline._read(status) == {"state": "running"}
 
 
-def test_status_read_survives_a_writer_replacing_the_file(project, monkeypatch):
-    status = project / "status.json"
-    pipeline._write(status, {"state": "waiting"})
+@pytest.mark.parametrize("name", ["status.json", "moments.json"])
+def test_status_read_survives_a_writer_replacing_the_file(project, monkeypatch, name):
+    status = project.resolve() / name
+    pipeline._write(project / "status.json", {"state": "waiting"})
     read_text = Path.read_text
     blocked = False
 
@@ -135,10 +221,12 @@ def test_status_read_survives_a_writer_replacing_the_file(project, monkeypatch):
     assert blocked
 
 
-def test_corrupt_status_is_not_a_new_factory_run(project):
-    (project / "status.json").write_text("{", encoding="utf-8")
-    with pytest.raises(json.JSONDecodeError):
+@pytest.mark.parametrize("bad", ["{", "[]", "null", '"running"'])
+def test_corrupt_status_is_not_a_new_factory_run(project, bad):
+    (project / "status.json").write_text(bad, encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError if bad == "{" else ValueError):
         pipeline.status(project)
+    assert not mcp_server.h_factory_status(str(project))["ok"]
 
 
 @pytest.mark.parametrize("state,failed,renders", [

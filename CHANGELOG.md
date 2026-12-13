@@ -14,8 +14,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 ### Changes since #452
 
 - Keep the receipt, error or next question when a lesson or factory job
-  finishes during a status check. On Windows, retry the save if another
-  reader briefly holds the file open (#611).
+  finishes during a status check. Factory runs share a project lock across
+  the terminal, dashboard and MCP. On Windows, retry reads and saves when
+  another process briefly holds a project file open (#611).
 - Install from the source checkout until the RC1 package is available (#610).
   Doctor suggests a repair command that keeps the checkout's existing extras.
   Studio explains when an episode can send transcript text to Claude Code

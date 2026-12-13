@@ -57,8 +57,9 @@ def status(directory):
             break
         with _LOCK:
             here = str(directory) in _JOBS
-        pid = state.get("pid", -1)
-        if here or (pid != os.getpid() and _pid_alive(pid) and _lock_held(directory)):
+        pid = state.get("pid")
+        foreign = type(pid) is int and 0 < pid <= 0x7FFFFFFF and pid != os.getpid()
+        if here or (foreign and _pid_alive(pid) and _lock_held(directory)):
             break
     else:
         state["state"] = "interrupted"

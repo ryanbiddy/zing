@@ -10,12 +10,14 @@ import json
 import math
 import re
 import shutil
+import time
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
-from myzing.storage import _write_atomic, read_status_at
+from myzing.storage import _replace, _write_atomic
 
-from . import campaign, color, context, cut, jev, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
+from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
 
@@ -42,25 +44,33 @@ def _checkpoint(stop):
 
 
 def _read(path: Path, default=None):
-    if path.name == "status.json":
-        # Retry brief sharing violations. If the file is still unreadable,
-        # surface the error below instead of reporting a new project.
-        status = read_status_at(path.parent)
-        if status is not None:
-            return status
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+    if not path.is_file():
+        return default
+    # On Windows, a concurrent replacement can briefly block a status poll
+    # from reading any of the project files, including the clip list.
+    for attempt in range(20):
+        try:
+            text = path.read_text(encoding="utf-8")
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.002)
+    data = json.loads(text)
+    if path.name == "status.json" and not isinstance(data, dict):
+        raise ValueError("Expected a JSON object in status.json")
+    return data
 
 
 def _write(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(value, indent=1, ensure_ascii=False)
     if path.name == "status.json":
-        # A Windows status reader can briefly prevent replacement of the old file.
         _write_atomic(path, text)
         return
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    _replace(tmp, path)
 
 
 def _stage(path: Path):
@@ -640,8 +650,8 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     return waiting
 
 
-def run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print, stop=None) -> dict:
-    with network.scope(project):
+def run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print, stop=None, _locked=False) -> dict:
+    with (nullcontext() if _locked else jobs.claim(project)), network.scope(project):
         return _run(project, judge, only=only, say=say, **({"stop": stop} if stop else {}))
 
 

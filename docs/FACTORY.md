@@ -61,6 +61,11 @@ Zing command. Start with `factory_new`, call `factory_run` and poll
 then resumes the run. Use `factory_clip` for new cuts and `factory_edit` for
 caption, hook, copy or visual changes. Return the review page and receipts.
 
+Only one run can use a project folder at a time. If the terminal or dashboard
+already has a run in progress, `factory_run` returns `already_running`. Poll
+`factory_status` until `running` is false before changing clips or answering
+prompts. You can work on a different project while you wait.
+
 MCP hints mark `factory_status` and `factory_prompt` as read-only. The other
 factory tools write files and can replace existing work. `factory_run` can
 fetch visuals, so its open-world hint is true even when a project is offline.

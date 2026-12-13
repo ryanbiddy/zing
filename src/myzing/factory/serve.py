@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _Threadin
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import edit, pipeline, plan, render
+from . import edit, jobs, pipeline, plan, render
 from .edit import CLIP, TEXT_FIELDS
 from .judge import Judge
 from .pipeline import _read, _write
@@ -43,6 +43,7 @@ class Studio:
             raise FactoryError(f"{self.project} is not a factory project")
         self.jobs: queue.Queue = queue.Queue()
         self.active: list[str] = []
+        self.busy_error = ""
         self.lock = _project_lock(self.project)
         self._guard = threading.Lock()
         self.worker = None
@@ -59,12 +60,16 @@ class Studio:
                     return
                 self.active.append(label)
             try:
-                with self.processes.scope():       # saves take the lock; a long render must not block them
+                with jobs.claim(self.project), self.processes.scope():
+                    self.busy_error = ""
                     if self.stopped.is_set():
                         return
                     job()
             except Stopped:
                 return
+            except jobs.Busy:
+                # A rejected job must not overwrite the active worker's status.
+                self.busy_error = f"{label} could not start. Wait for the current run to finish and try again."
             except Exception as exc:                       # surfaced on the page, never kills the server
                 with self.lock:
                     try:
@@ -101,6 +106,8 @@ class Studio:
 
     def state(self) -> dict:
         st = pipeline.status(self.project)
+        if self.busy_error:
+            st["error"] = self.busy_error
         ratings = _read(self.project / "ratings.json", {})
         clips = []
         for c in st["clips"]:
@@ -136,14 +143,14 @@ class Studio:
     # ---------------------------------------------------------------- actions
     def run(self, _body: dict) -> dict:
         return self.queue("run", lambda: pipeline.run(self.project, Judge(self.project, self.judge),
-                          say=lambda m: None, stop=self.stopped.is_set))
+                          say=lambda m: None, stop=self.stopped.is_set, _locked=True))
 
     def _make(self, label: str, change) -> dict:
         """Change the moments, then run just that clip: queued, so it never races a run already going."""
         def job():
             clip = change()
             pipeline.run(self.project, Judge(self.project, self.judge), only={int(clip[4:])},
-                         say=lambda m: None, stop=self.stopped.is_set)
+                         say=lambda m: None, stop=self.stopped.is_set, _locked=True)
         return self.queue(label, job)
 
     def transcript(self) -> dict:

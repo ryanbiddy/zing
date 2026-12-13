@@ -248,6 +248,7 @@ def run(argv: list[str]) -> int:
     commands.add_parser("doctor", help="check FFmpeg, Node, the sidecar, a browser and the models")
     commands.add_parser("setup", help="install the factory sidecar with npm; needs Node.js 20 or newer")
     args = parser.parse_args(argv)
+    lease = None
     try:
         if args.command == "setup":
             from .tools import setup
@@ -258,8 +259,10 @@ def run(argv: list[str]) -> int:
             result = check()
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0 if all(result[name]["ok"] for name in ("ffmpeg", "node", "sidecar", "browser")) else 1
-        from . import pipeline
+        from . import jobs, pipeline
         from .judge import Judge
+        if args.command in {"run", "clip", "trim", "edit"}:
+            lease = jobs.claim(args.project)
         if args.command == "new":
             project, settings = _channel_settings(args)
             result = pipeline.init(project, args.media, **settings)
@@ -272,12 +275,14 @@ def run(argv: list[str]) -> int:
         elif args.command == "run":
             pipeline.configure_sync(args.project, no_sync_check=args.no_sync_check, offset=args.offset)
             judge = Judge(args.project, args.judge, **({"model": args.model} if args.model else {}))
-            result = pipeline.run(args.project, judge, only=args.clips, say=lambda m: print(m, file=sys.stderr, flush=True))
+            result = pipeline.run(args.project, judge, only=args.clips, _locked=True,
+                                  say=lambda m: print(m, file=sys.stderr, flush=True))
         elif args.command == "status":
             result = pipeline.status(args.project)
         elif args.command == "answer":
             text = sys.stdin.read() if args.answer == "-" else Path(args.answer).read_text(encoding="utf-8")
-            result = pipeline.answer(args.project, args.task, text)
+            with jobs.claim(args.project):
+                result = pipeline.answer(args.project, args.task, text)
         elif args.command == "clip":
             if args.bench is not None:
                 made = pipeline.make_bench(args.project, args.bench - 1)
@@ -394,3 +399,6 @@ def run(argv: list[str]) -> int:
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         print(f"zing factory: {exc}", file=sys.stderr)
         return 2
+    finally:
+        if lease is not None:
+            lease.close()

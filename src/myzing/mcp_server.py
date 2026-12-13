@@ -1920,20 +1920,25 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
         return _err(str(exc))
 
 
-def _run_factory(root: Path) -> None:
-    from myzing.factory import pipeline
+def _run_factory(root: Path, lease=None) -> None:
+    from myzing.factory import jobs, pipeline
+    if lease is None:
+        lease = jobs.claim(root)
     try:
         pipeline._write(root / "status.json", {"state": "running", "at": _now()})
         from myzing.factory.judge import Judge
-        pipeline.run(root, Judge(root, "host"), say=lambda _m: None)
+        pipeline.run(root, Judge(root, "host"), say=lambda _m: None, _locked=True)
     except Exception as exc:
         status = storage.read_status_at(root)
         if not status or status.get("state") not in {"done", "failed", "waiting", "stopped"}:
             pipeline._write(root / "status.json", {"state": "failed", "at": _now(),
                                                    "error": f"factory run could not finish ({type(exc).__name__})"})
     finally:
-        with _JOBS_LOCK:
-            _FACTORY_JOBS.pop(str(root), None)
+        try:
+            lease.close()
+        finally:
+            with _JOBS_LOCK:
+                _FACTORY_JOBS.pop(str(root), None)
 
 
 def h_factory_run(project: str, no_sync_check: bool = False, offset: float | None = None,
@@ -1947,7 +1952,7 @@ def h_factory_run(project: str, no_sync_check: bool = False, offset: float | Non
     color_look is source or cinematic-cool; color_strength is 0..1, color_exposure -1..1 stops, and
     color_temperature/color_tint -.25...25. Omitted values keep the saved settings. Source restores original footage.
     """
-    from myzing.factory import pipeline
+    from myzing.factory import jobs, pipeline
     from myzing.factory.tools import FactoryError
     root = Path(project).expanduser().resolve()
     if not (root / "factory.json").is_file():
@@ -1956,38 +1961,56 @@ def h_factory_run(project: str, no_sync_check: bool = False, offset: float | Non
                       "color_exposure": color_exposure, "color_temperature": color_temperature,
                       "color_tint": color_tint}.items() if value is not None}
     with _JOBS_LOCK:
-        if str(root) in _FACTORY_JOBS:
+        try:
+            lease = None if str(root) in _FACTORY_JOBS else jobs.claim(root)
+        except jobs.Busy:
+            lease = None
+        except (FactoryError, OSError) as exc:
+            return _err(str(exc))
+        if lease is None:
             if color_settings:
                 return _err("Wait for the factory run to finish before changing color settings.")
             if no_sync_check or offset is not None:
                 return _err("Wait for the factory run to finish before changing transcript sync.")
             return _ok(project=str(root), status="already_running", hint="Poll factory_status(project).")
+        started = False
         try:
             if color_settings:
                 pipeline.color.normalize({**pipeline._read(root / "factory.json", {}), **color_settings})
             pipeline.configure_sync(root, no_sync_check=no_sync_check, offset=offset)
             if color_settings:
                 pipeline.configure_color(root, **color_settings)
-        except (FactoryError, ValueError, OSError) as exc:
+            thread = threading.Thread(target=_run_factory, args=(root, lease), name=f"zing-factory-{root.name}", daemon=True)
+            _FACTORY_JOBS[str(root)] = thread
+            thread.start()
+            started = True
+        except (RuntimeError, ValueError, OSError) as exc:
             return _err(str(exc))
-        thread = threading.Thread(target=_run_factory, args=(root,), name=f"zing-factory-{root.name}", daemon=True)
-        _FACTORY_JOBS[str(root)] = thread
-        thread.start()
+        finally:
+            if not started:
+                _FACTORY_JOBS.pop(str(root), None)
+                lease.close()
     return _ok(project=str(root), status="started",
                hint="Poll factory_status(project). When it lists pending tasks, read each with factory_prompt and answer with factory_answer, then call factory_run again.")
 
 
 def h_factory_status(project: str) -> dict[str, Any]:
-    from myzing.factory import pipeline
+    from myzing.factory import jobs, pipeline
+    from myzing.factory.tools import FactoryError
     root = Path(project).expanduser().resolve()
     if not (root / "factory.json").is_file():
         return _err(f"{root} is not a factory project")
     # A worker can publish its final report and unregister during the read.
     # Rebuild the report once on a mismatch, without holding the lock over I/O.
     for _ in range(2):
-        result = pipeline.status(root)
-        with _JOBS_LOCK:
-            running = str(root) in _FACTORY_JOBS
+        try:
+            result = pipeline.status(root)
+            with _JOBS_LOCK:
+                running = str(root) in _FACTORY_JOBS
+            if not running and result.get("state") == "running":
+                running = jobs.active(root)
+        except (FactoryError, OSError, ValueError) as exc:
+            return _err(str(exc))
         if running or result.get("state") != "running":
             break
     else:
@@ -2022,6 +2045,14 @@ def mcp_factory_prompt(project: str, task: str) -> list[Any]:
     return [json.dumps(package, ensure_ascii=False), *(Image(path=p) for p in package["images"])]
 
 
+def _claim_factory_edit(root: Path):
+    from myzing.factory import jobs
+    with _JOBS_LOCK:
+        if str(root) in _FACTORY_JOBS:
+            raise jobs.Busy("a factory run is in progress for this project; wait for factory_status to show it finished")
+        return jobs.claim(root)
+
+
 def h_factory_clip(project: str, start: float | None = None, end: float | None = None, hook: str | None = None,
                    bench: int | None = None, clip: str | None = None) -> dict[str, Any]:
     """Make a clip by hand: a stretch of the episode (start and end in seconds), one of the scout's runners-up (bench,
@@ -2032,9 +2063,7 @@ def h_factory_clip(project: str, start: float | None = None, end: float | None =
         root = Path(project).expanduser().resolve()
         if not (root / "factory.json").is_file():
             return _err(f"{root} is not a factory project; create one with factory_new")
-        with _JOBS_LOCK:
-            if str(root) in _FACTORY_JOBS:
-                return _err("a factory run is in progress for this project; wait for factory_status to show it finished")
+        with _claim_factory_edit(root):
             if clip:
                 if start is None or end is None:
                     return _err("moving a clip needs start and end")
@@ -2057,9 +2086,7 @@ def h_factory_answer(project: str, task: str, answer: dict[str, Any] | str) -> d
         root = Path(project).expanduser().resolve()
         if not (root / "factory.json").is_file():
             return _err(f"{root} is not a factory project; create one with factory_new")
-        with _JOBS_LOCK:
-            if str(root) in _FACTORY_JOBS:
-                return _err("a factory run is in progress for this project; wait for factory_status to show it finished")
+        with _claim_factory_edit(root):
             pipeline.answer(root, task, answer)
     except (FactoryError, ValueError, OSError) as exc:
         return _err(str(exc))
@@ -2092,14 +2119,12 @@ def h_factory_edit(project: str, clip: str, action: Literal["rate", "hook", "cop
     from myzing.factory.tools import FactoryError
     try:
         root = Path(project).expanduser().resolve()
-        with _JOBS_LOCK:
-            if str(root) in _FACTORY_JOBS:
-                return _err("a factory run is in progress for this project; wait for factory_status to show it finished")
-        result = edit.apply(root, clip, action, verdict=verdict, why=why, text=text, field=field,
-                            request=request, index=index, at=at, old=old, new=new, shape=shape, pack=pack,
-                            **{key: value for key, value in {"color_look": color_look, "color_strength": color_strength,
-                               "color_exposure": color_exposure, "color_temperature": color_temperature,
-                               "color_tint": color_tint}.items() if value is not None})
+        with _claim_factory_edit(root):
+            result = edit.apply(root, clip, action, verdict=verdict, why=why, text=text, field=field,
+                                request=request, index=index, at=at, old=old, new=new, shape=shape, pack=pack,
+                                **{key: value for key, value in {"color_look": color_look, "color_strength": color_strength,
+                                   "color_exposure": color_exposure, "color_temperature": color_temperature,
+                                   "color_tint": color_tint}.items() if value is not None})
         return _ok(action=action, **result)
     except subprocess.SubprocessError as exc:
         detail = getattr(exc, "stderr", None) or str(exc)

@@ -329,6 +329,13 @@ def test_running_status_checks_the_run_lock(tmp_path):
     assert jobs.status(tmp_path)["state"] == "interrupted"
 
 
+@pytest.mark.parametrize("pid", [None, "not a pid", True, 2**64])
+def test_invalid_saved_pid_does_not_crash_the_status_reader(tmp_path, pid):
+    setup_files(tmp_path, skit())
+    save(tmp_path, "lesson-status", {"state": "running", "pid": pid})
+    assert jobs.status(tmp_path)["state"] == "interrupted"
+
+
 @pytest.mark.parametrize("local", [True, False])
 @pytest.mark.parametrize("outcome", [
     {"state": "done", "receipt": "lesson-receipt.json"},
