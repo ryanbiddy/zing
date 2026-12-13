@@ -122,6 +122,12 @@ def test_directory_descriptions_explain_factory(section, tool_count):
         assert term.lower() in copy.lower(), (section, term)
 
 
+def test_rc1_leads_with_the_current_tool_count(tool_count):
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    opening = text.split(f"## {VERSION}\n", 1)[1].split("\n### ", 1)[0]
+    assert f"{tool_count} MCP tools" in opening
+
+
 def test_rc1_includes_round_two_release_fixes():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = text.split("## 1.0.0rc1\n", 1)[1].split("\n## ", 1)[0]
@@ -133,4 +139,4 @@ def test_rc1_includes_round_two_release_fixes():
                  "suite-smoke", "CodeQL", "counter timing", "panel fill",
                  "hook banner", "credit contrast", "smaller files"):
         assert term in bullet, term
-    assert "PRs #401 through #609" in section
+    assert "PRs #401 through #610" in section

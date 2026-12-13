@@ -4,12 +4,16 @@
 
 ## 1.0.0rc1
 
-Release candidate for Zing v1. These notes cover merged PRs #401 through #609
-on main, newest first.
+Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
+for the pictures and graphics it adds. The release candidate has 55 MCP tools
+over stdio. Earlier tool counts below describe the project at the time of
+each change.
+
+These notes cover changes from PRs #401 through #610, newest first.
 
 ### Changes since #452
 
-- Install from the source checkout until the RC1 package is available.
+- Install from the source checkout until the RC1 package is available (#610).
   Doctor suggests a repair command that keeps the checkout's existing extras.
   Studio explains when an episode can send transcript text to Claude Code
   or search public archives for pictures. Speech setup explains that skipping

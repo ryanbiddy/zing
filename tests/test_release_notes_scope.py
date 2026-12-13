@@ -35,7 +35,7 @@ def test_current_release_has_no_unfolded_notes():
     "Keep review headers compact",
     "Keep text cards and slides whole",
     "Add a long episode path",
-    "PRs #401 through #609",
+    "PRs #401 through #610",
     "8.23.1 (#609)",
     "4.3.0 (#608)",
     "the `story` factory pack",
