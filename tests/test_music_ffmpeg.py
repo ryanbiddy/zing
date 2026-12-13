@@ -1,6 +1,7 @@
 """Generated lavfi musical evidence and actual rendered stems; no downloads."""
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -332,13 +333,11 @@ def test_hundreds_of_speech_spans_render_and_measure(np, tmp_path):
 
 
 def test_plain_music_bed_renders_without_numpy(tmp_path, monkeypatch):
-    import myzing.audio.media as media
     source = video(tmp_path / "v.mp4", duration=3)
     bed = audio(tmp_path / "bed.wav", ".1*sin(2*PI*440*t)", 4)
 
-    def missing():
-        raise media.AudioError('Audio analysis needs NumPy; install: python -m pip install "myzing[audio]"')
-    monkeypatch.setattr(media, "numpy", missing)
+    # Exercise the real error and its installer hint, even on a host with NumPy.
+    monkeypatch.setitem(sys.modules, "numpy", None)
 
     def plan(**evidence):
         p = Composition(assets=[AssetRef("v", str(source), hash_file(source)), AssetRef("m", str(bed), hash_file(bed))],

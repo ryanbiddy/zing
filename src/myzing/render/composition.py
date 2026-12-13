@@ -269,10 +269,9 @@ def render_composition(
         from myzing.audio.media import AudioError, numpy
         try:
             numpy()
-        except AudioError:
+        except AudioError as exc:
             measure_music = False
-            measurement_warnings = ("Music mix measurement skipped: NumPy is unavailable, so no .music.json "
-                                    'sidecar was written; install "myzing[audio]" to measure the rendered bed.',)
+            measurement_warnings = (f"Music mix measurement skipped. No .music.json file was written. {exc}",)
     joins = timeline_joins(c)
     output = Path(output).expanduser().resolve()
     if output in prepared.input_paths:
