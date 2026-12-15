@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-from . import evidence, library, plan, prepare, storyboard
+from . import evidence, library, plan, storyboard
 
 DATA = Path(__file__).parents[1] / "_data" / "creative"
 # Index into a 2 x 2 sheet of original, generated framing guides. Screen
@@ -45,17 +45,13 @@ def _write(name, dest):
     target = dest / "zing-storyboard.json"
     takes = dest / "Takes"
     rehearsal = dest / "rehearse.html"
-    if (target.exists() and evidence.read(target) != board or takes.is_symlink() or rehearsal.is_symlink() or
-            takes.exists() and not takes.is_dir()):
+    if target.is_symlink() or target.exists() and evidence.read(target) != board:
         raise ValueError("Choose a fresh shoot folder. Existing work was left in place.")
     if not (dest / "plan.json").exists() and any(p.name != plan.EXPORT_LOCK for p in dest.iterdir()):
         raise ValueError("Choose an empty folder for the example.")
     file = plan.write_claimed(data, dest, photos=photos(name, board))
     if not target.exists():
         evidence.save(target, board)
-    takes.mkdir(exist_ok=True)
-    if not rehearsal.exists():
-        prepare.write_claimed(prepare.inspect(data, None), rehearsal)
     return dict(example=name, title=data["product"], plan=str(file), board=str(target),
                 storyboard=str(dest / "storyboard.html"), shot_list=str(dest / "shot-list.md"),
                 rehearsal=str(rehearsal),

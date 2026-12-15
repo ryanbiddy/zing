@@ -47,6 +47,15 @@ download in your working directory. Create a fresh plan for your version.
 zing creative plan "My meeting" --board zing-storyboard.json --out my-meeting
 ```
 
+Open `my-meeting/rehearse.html` to practice your new lines and timing. Record
+the whole sketch in one take if you kept the original grouping. Save it as
+`my-meeting/Takes/01.mp4`. For a second take, use `02.mp4`. Check the plan
+you just made before you leave the location.
+
+```sh
+zing creative prepare my-meeting/plan.json --out my-meeting/check.html
+```
+
 The examples have no source film. Practicing with them leaves your library
 and technique ratings alone.
 

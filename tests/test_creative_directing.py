@@ -296,6 +296,36 @@ def test_crew_can_prepare_and_assemble_without_the_private_library(indexed, tmp_
             plan.assemble(broken, [takes / "01.mp4"])
 
 
+@pytest.mark.parametrize("failure", ["render", "publish"])
+def test_interrupted_pitch_exports_can_retry(tmp_path, monkeypatch, failure):
+    from myzing.creative.actions import _publish_pitches
+    dest = tmp_path / "ideas"
+    pitches = [dict(title=title) for title in ("one", "two", "three")]
+    save, move = storage._write_atomic, Path.rename
+
+    def fail_save(path, data):
+        if path.name == "ideas.html":
+            raise OSError("out of space")
+        return save(path, data)
+
+    def fail_move(path, dst):
+        if dst == dest / "idea-2.json":
+            raise OSError("out of space")
+        return move(path, dst)
+
+    with monkeypatch.context() as patch:
+        if failure == "render":
+            patch.setattr(storage, "_write_atomic", fail_save)
+        else:
+            patch.setattr(Path, "rename", fail_move)
+        with pytest.raises(OSError, match="out of space"):
+            _publish_pitches(dest, pitches, "all pitches")
+    assert not [p for p in dest.iterdir() if p.name != plan.EXPORT_LOCK]
+    result = _publish_pitches(dest, pitches, "all pitches")
+    assert Path(result["ideas"]).read_text() == "all pitches"
+    assert [evidence.read(Path(name)) for name in result["boards"]] == pitches
+
+
 def test_pitch_folder_cannot_mix_two_brainstorms(indexed, tmp_path, capsys, monkeypatch):
     request = tmp_path / "request.json"
     evidence.save(request, spec(indexed))

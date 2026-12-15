@@ -150,7 +150,13 @@ def write(plan, dest: Path):
 
 def write_claimed(plan, dest: Path, *, photos=None):
     """Hold the destination lease across the entire shoot, including example extras."""
+    from . import prepare
     target = dest / "plan.json"
+    takes = dest / "Takes"
+    rehearsal = dest / "rehearse.html"
+    if (takes.is_symlink() or takes.resolve() != takes or takes.exists() and not takes.is_dir()
+            or rehearsal.is_symlink() or rehearsal.exists() and not rehearsal.is_file()):
+        raise ValueError("Choose a fresh shoot folder. Existing work was left in place.")
     if target.exists() and evidence.read(target) != plan:
         raise ValueError("This folder holds a different cut. Choose a new output folder.")
     lines = [f"# {plan['product']}", "",
@@ -184,12 +190,18 @@ def write_claimed(plan, dest: Path, *, photos=None):
     page = dest / "storyboard.html"
     if page.exists() and not target.exists():
         raise ValueError("A storyboard already exists. Choose a new output folder.")
+    if rehearsal.exists() and not target.exists():
+        raise ValueError("A rehearsal already exists. Choose a new output folder.")
     html = storyboard.portable(plan, photos=photos) if not page.exists() else None
+    practice = prepare.inspect(plan, None) if not rehearsal.exists() else None
+    takes.mkdir(exist_ok=True)
     evidence.save(target, plan)
     from myzing.storage import _write_atomic
     _write_atomic(md, body)
     if html:
         _write_atomic(page, html)
+    if practice:
+        prepare.write_claimed(practice, rehearsal)
     return target
 
 

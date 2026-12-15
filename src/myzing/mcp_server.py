@@ -2530,7 +2530,7 @@ def h_creative_plan(product: str, out: str, board: dict[str, Any] | str | None =
                     picks: list[str] | None = None, directions: list[str] | None = None,
                     durations: list[float] | None = None, seconds: float | None = None,
                     metric: str = "hold-3s") -> dict[str, Any]:
-    """Write plan.json, shot-list.md and storyboard.html for an original shoot. Pass a storyboard object or JSON path from the player, creative_example or creative_brainstorm. Or use checked note IDs with your own directions and durations or total seconds."""
+    """Create an original shoot with plan.json, shot-list.md, storyboard.html, rehearse.html and a Takes folder. Pass your edited storyboard object or exported JSON path from the player, creative_example or creative_brainstorm. Or use checked note IDs with your own directions and durations or total seconds."""
     from myzing.creative import agent
     return agent.call("plan", product=product, out=agent.path(out), board=agent.document(board), pick=picks or [],
                       direction=directions or [], duration=durations or [], seconds=seconds, metric=metric)

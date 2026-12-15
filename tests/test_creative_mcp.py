@@ -63,6 +63,8 @@ def test_agent_reference_to_receipt(indexed, tmp_path):
     assert len(pitches["boards"]) == 3 and Path(pitches["ideas"]).is_file()
     ready = m.h_creative_plan("The call", str(tmp_path / "my-plan"), board=pitches["boards"][0])
     assert ready["ok"] and ready["takes"] == 1 and ready["shots"] == 4
+    assert Path(ready["rehearsal"]).is_file() and Path(ready["shot_list"]).is_file()
+    assert Path(ready["takes_folder"]).is_dir()
     takes = tmp_path / "takes"
     takes.mkdir()
     preview = m.h_creative_prepare(ready["plan"], takes=str(takes), out=str(tmp_path / "today.html"))

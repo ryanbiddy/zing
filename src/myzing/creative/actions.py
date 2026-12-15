@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import tempfile
 
 from myzing import storage
 from . import catalog, director, evidence, library, plan, storyboard, taste
@@ -79,6 +81,36 @@ def _empty_pitch_folder(dest):
         raise ValueError("Choose a new or empty folder for the pitches.")
 
 
+def _publish_pitches(dest, boards, html):
+    """Stage the whole set under the lease. A failed write leaves a retryable folder."""
+    names = [f"idea-{i}.json" for i in range(1, len(boards) + 1)]
+    with plan.claim(dest), tempfile.TemporaryDirectory(dir=dest / plan.EXPORT_LOCK) as temp:
+        _empty_pitch_folder(dest)
+        stage = Path(temp)
+        for name, board in zip(names, boards):
+            evidence.save(stage / name, board)
+        storage._write_atomic(stage / "ideas.html", html)
+        _empty_pitch_folder(dest)
+        # The self-contained page holds all three boards even if the process
+        # is killed between moves. Roll back interrupted moves we still own.
+        moved = {}
+        try:
+            for name in ["ideas.html", *names]:
+                src, dst = stage / name, dest / name
+                moved[dst] = src.stat()
+                src.rename(dst)
+        except BaseException:
+            for dst, original in reversed(moved.items()):
+                if not dst.exists():
+                    continue
+                now = dst.lstat()
+                if (os.path.samestat(now, original) and now.st_size == original.st_size
+                        and now.st_mtime_ns == original.st_mtime_ns):
+                    dst.rename(stage / dst.name)
+            raise
+    return {"ideas": str(dest / "ideas.html"), "boards": [str(dest / name) for name in names]}
+
+
 def _refresh():
     from .viewer import build
     return str(build())
@@ -147,11 +179,7 @@ def execute(a):
                   brainstorm.generate(spec, model=a.model, projector=a.projector, llama=a.llama))
         refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]})
         html = storyboard.render(refs, initial=boards[0], key=director.revision(boards), pitches=boards)
-        with plan.claim(dest):
-            _empty_pitch_folder(dest)
-            paths = [_save_json(b, dest / f"idea-{i}.json")["file"] for i, b in enumerate(boards, 1)]
-            storage._write_atomic(dest / "ideas.html", html)
-        return {"ideas": str(dest / "ideas.html"), "boards": paths}
+        return _publish_pitches(dest, boards, html)
     if cmd == "sync":
         from . import inbox
         result = inbox.sync(a.shelf, new_only=a.new_only, limit=a.limit, max_seconds=a.max_seconds)
@@ -221,6 +249,8 @@ def execute(a):
         file = plan.write(data, a.out)
         return {"plan": str(file), "id": data["id"], "duration": data["duration"],
                 "shots": len(data["shots"]), "takes": len(storyboard.takes(data)),
+                "rehearsal": str(file.with_name("rehearse.html")), "takes_folder": str(file.with_name("Takes")),
+                "shot_list": str(file.with_name("shot-list.md")),
                 "storyboard": str(file.with_name("storyboard.html"))}
     if cmd == "assemble":
         saved = evidence.read(a.plan)

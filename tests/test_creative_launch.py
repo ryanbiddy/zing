@@ -46,14 +46,33 @@ def test_standalone_shoot_never_reads_or_seeds_saves(zing_workspace, tmp_path, c
     assert sum(len(t["beats"]) for t in report["takes"]) == count
     board["shots"][0]["action"] = "Look up from the desk."
     board["shots"][0]["line"] = "Wait </script><script>oops()</script>"
+    board["shots"][0]["frames"] += 30
     evidence.save(tmp_path / "rewrite.json", board)
     updated = _json(capsys, "plan", "Original", "--board", tmp_path / "rewrite.json", "--out", tmp_path / "custom")
     new = evidence.read(Path(updated["plan"]))
     assert new["shots"][0]["direction"] == "Look up from the desk."
+    assert new["duration"] == pytest.approx(seconds + 1)
+    assert Path(updated["takes_folder"]).is_dir()
+    assert Path(updated["shot_list"]).is_file()
+    revised = Path(updated["rehearsal"]).read_text("utf-8")
+    assert "oops()" in revised and "oops()" not in rehearsal
+    assert "</script><script>oops" not in revised
+    assert new["id"] in revised
     report = _json(capsys, "prepare", updated["plan"], "--out", tmp_path / "rehearsal.html")
     assert "oops()" in Path(report["report"]).read_text("utf-8")
     assert "</script><script>oops" not in Path(report["report"]).read_text("utf-8")
     assert not library.folder().exists()
+
+
+@pytest.mark.parametrize("name", ["rehearse.html", "Takes"])
+def test_plan_preserves_unrelated_shoot_files(zing_workspace, tmp_path, name):
+    dest = tmp_path / "existing"
+    dest.mkdir()
+    (dest / name).write_bytes(b"another project")
+    with pytest.raises(ValueError, match="folder"):
+        plan.write(storyboard.make_plan(examples.boards()["mugs"]), dest)
+    assert (dest / name).read_bytes() == b"another project"
+    assert not (dest / "plan.json").exists()
 
 
 def test_demo_does_not_overwrite_existing_work(zing_workspace, tmp_path):
