@@ -10,8 +10,10 @@ import pytest
 
 from myzing import cli, storage, uoink_bridge
 from myzing.creative import catalog, director, evidence, frames, library, moments, plan, sources, taste, viewer, vision
+from myzing.factory import tools
 from myzing.schemas import AudioLayout, Breakdown, CaptionEvent, Shot, VideoMeta, Word
 from myzing.study import captions, ingest
+from test_factory_brand_kit import browser_tools
 
 
 def _json(capsys, *args, code=0):
@@ -337,6 +339,94 @@ def test_reject_candidate_without_a_positive_then_add_a_note(indexed, tmp_path, 
     assert _json(capsys, "review", fid, path, "--append")["director_notes"] == 1
     assert not _json(capsys, "find", "X posts")
     assert library.load(fid)["director"]["dismiss"] == [post["id"]]
+
+
+def test_review_one_draft_and_finish_the_others_in_later_sessions(indexed, tmp_path, capsys):
+    fid = indexed["id"]
+    draft = library.film_dir(fid) / "draft.json"
+    # Same time, same technique. The first check changes the timing and title.
+    evidence.save(draft, _answer(indexed, {}, {"title": "Another reading"}, {"title": "A third"}))
+    original = draft.read_bytes()
+    first, second, third = [m["id"] for m in library.load(fid)["draft"]["moments"]]
+    path = tmp_path / "checked.json"
+    evidence.save(path, _answer(indexed, {"title": "A new reading", "start": 3.4, "from_draft": first}))
+    for _ in range(2):
+        result = _json(capsys, "review", fid, path)
+        assert (result["director_notes"], result["draft_notes"]) == (1, 2)
+    assert {m["id"] for m in _json(capsys, "find", "--status", "draft")} == {second, third}
+    assert [m["id"] for m in _json(capsys, "packet", fid)["draft"]["moments"]] == [second, third]
+    film = library.load(fid)
+    card = viewer._card(film, taste.Learning([film]))
+    assert [m["id"] for m in card["moments"] if m["status"] == "draft"] == [second, third]
+    mid = film["director"]["moments"][0]["id"]
+    change = _answer(indexed, {"title": "Corrected"}, {"title": "New angle", "from_draft": second})
+    change.update(base=card["reviewVersion"], replaces=[mid, None])
+    evidence.save(path, change)
+    result = _json(capsys, "review", fid, path, "--append")
+    assert (result["director_notes"], result["draft_notes"]) == (2, 1)
+    assert [m["id"] for m in _json(capsys, "find", "--status", "draft")] == [third]
+    assert "changed" in _json(capsys, "review", fid, path, "--append", code=1)["error"]
+    evidence.save(path, dict(sha256=indexed["sha256"], moments=[], dismiss=[third]))
+    assert _json(capsys, "review", fid, path, "--append")["draft_notes"] == 0
+    assert not _json(capsys, "find", "--status", "draft")
+    assert len(_json(capsys, "find", "--status", "director")) == 2
+    assert draft.read_bytes() == original
+
+
+def test_plain_review_only_retires_an_exact_draft_match(indexed):
+    fid = indexed["id"]
+    draft = library.film_dir(fid) / "draft.json"
+    evidence.save(draft, _answer(indexed, {}, {"title": "Different explanation"}))
+    first, second = library.load(fid)["draft"]["moments"]
+    with pytest.raises(ValueError, match="draft from this film"):
+        director.review(fid, _answer(indexed, {"from_draft": indexed["observed"][0]["id"]}))
+    with pytest.raises(ValueError, match="Unknown note fields"):
+        director.validate(indexed, _answer(indexed, {"from_draft": first["id"]}), status="draft")
+    film = director.review(fid, _answer(indexed, {"what": "A correction without a source ID."}))
+    assert film["draft"]["moments"] == [first, second]
+    film = director.review(fid, _answer(indexed), replace=True)
+    assert film["draft"]["moments"] == [second]
+
+
+def test_player_keeps_manual_dismissal_when_replacement_is_removed(indexed, tmp_path, browser_tools):
+    fid = indexed["id"]
+    evidence.save(library.film_dir(fid) / "draft.json", _answer(indexed, {}, {"title": "Another draft"}))
+    first, second = library.load(fid)["draft"]["moments"]
+    post = next(m for m in indexed["observed"] if "tweet-screenshot" in m["tags"])
+    script = tmp_path / "review.cjs"
+    script.write_text(r"""
+const {chromium}=require(require.resolve('playwright-core',{paths:[process.cwd()]}));
+const [url,post,draft,out]=process.argv.slice(2);
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.ZING_BROWSER_PATH});
+ try{
+  const page=await browser.newPage({offline:true,viewport:{width:390,height:810}});
+  page.setDefaultTimeout(5000);
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await page.goto(url+'#'+post);
+  await click('Dismiss suggestion');await click('Write a note');
+  for(const [name,value] of Object.entries({summary:'A preview.',title:'A label',why:'A reminder.',
+      adapt:'Use a label.',tags:'label'}))await page.fill('[name='+name+']',value);
+  await click('Save checked note');await page.reload();
+  await click('Edit checked note');await click('Remove from export');
+  await page.getByRole('button',{name:'Undo dismissal'}).waitFor();
+  await page.goto(url+'#'+draft);await click('Review draft');
+  await page.fill('[name=title]','Changed after checking');await click('Save checked note');
+  const [download]=await Promise.all([page.waitForEvent('download'),click('Export checked notes (1)')]);
+  await download.saveAs(out);
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});
+""", encoding="utf-8")
+    node, sidecar = tools.node_sidecar()
+    path = tmp_path / "review.json"
+    run = tools.run(node, script, viewer.build().as_uri(), post["id"], first["id"], path,
+                    cwd=sidecar, env=tools.sidecar_env(tmp_path / "browser"), capture_output=True,
+                    text=True, encoding="utf-8", timeout=35)
+    assert run.returncode == 0, run.stderr
+    answer = evidence.read(path)
+    assert answer["dismiss"] == [post["id"]]
+    assert answer["moments"][0]["from_draft"] == first["id"]
+    assert director.review(fid, answer)["draft"]["moments"] == [second]
 
 
 def test_corrections_keep_references_and_choices_and_reject_stale_changes(indexed, capsys, tmp_path):

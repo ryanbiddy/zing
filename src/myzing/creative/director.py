@@ -22,6 +22,8 @@ def _note(film, value, *, status="director"):
         raise ValueError("Each director note must be an object.")
     extra = value.keys() - {"kind", "title", "what", "why", "adapt", "start", "end",
                             "at", "tags", "beats", "basis"}
+    if status == "director":
+        extra.discard("from_draft")
     if extra:
         raise ValueError("Unknown note fields: " + ", ".join(sorted(extra)))
     kind, basis = value.get("kind"), value.get("basis", "picture")
@@ -73,7 +75,27 @@ def _note(film, value, *, status="director"):
                           _text(value.get("what"), "what"), why=_text(value.get("why"), "why"),
                           adapt=_text(value.get("adapt"), "adapt"), tags=list(dict.fromkeys(tags)),
                           status=status, at=point, beats=sequence)
+    if "from_draft" in value:
+        if value["from_draft"] not in film.get("_draft_ids", []):
+            raise ValueError("Choose a draft from this film. Reload to check the current suggestions.")
+        item["from_draft"] = value["from_draft"]
     return dict(item, basis=basis, at=point)
+
+
+def pending(drafts, review):
+    """One decision closes one suggestion, even if other notes overlap it."""
+    closed = set(review.get("dismiss", []))
+    # Plain answers (including an unmodified draft.json) and old exports
+    # have no provenance. Only identical readings are safe to match.
+    def reading(note):
+        return {k: v for k, v in note.items() if k not in ("id", "status")}
+    legacy = []
+    for note in review.get("moments", []):
+        if "from_draft" in note:
+            closed.add(note["from_draft"])
+        else:
+            legacy.append(reading(note))
+    return [d for d in drafts if d["id"] not in closed and reading(d) not in legacy]
 
 
 def validate(film, answer, *, status="director"):
@@ -83,14 +105,16 @@ def validate(film, answer, *, status="director"):
         raise ValueError("Use only sha256, summary, moments and dismiss at the top level.")
     raw = answer.get("moments")
     if not isinstance(raw, list) or len(raw) > 120 or not raw and not answer.get("dismiss"):
-        raise ValueError("Supply up to 120 director notes or dismiss a candidate.")
+        raise ValueError("Supply up to 120 director notes or dismiss a suggestion.")
     notes = [_note(film, row, status=status) for row in raw]
     if len({m["id"] for m in notes}) != len(notes):
         raise ValueError("Duplicate director note. Combine the techniques in its tags.")
     dismiss = answer.get("dismiss", [])
     candidates = {m["id"] for m in film["observed"] if m["status"] == "candidate"}
+    if status == "director":
+        candidates.update(film.get("_draft_ids", []))
     if not isinstance(dismiss, list) or any(not isinstance(i, str) or i not in candidates for i in dismiss):
-        raise ValueError("Only existing candidate IDs may be dismissed.")
+        raise ValueError("Only existing candidate or draft IDs may be dismissed.")
     return {"sha256": film["sha256"], "summary": _text(answer.get("summary"), "Summary", 1000) if notes else "",
             "moments": notes, "dismiss": list(dict.fromkeys(dismiss))}
 
@@ -100,6 +124,12 @@ def revision(record):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def _link(old, note):
+    note["id"] = old["id"]
+    if "from_draft" in old:
+        note.setdefault("from_draft", old["from_draft"])
+
+
 def _keep_links(previous, notes):
     """Preserve links and votes for unambiguous wording or timing corrections."""
     assigned = {n["id"] for n in notes}
@@ -107,7 +137,7 @@ def _keep_links(previous, notes):
         same = [m for m in previous if m["kind"] == note["kind"] and m["tags"] == note["tags"]
                 and m["what"] == note["what"] and m["start"] < note["end"] and m["end"] > note["start"]]
         if len(same) == 1 and same[0]["id"] not in assigned:
-            note["id"] = same[0]["id"]
+            _link(same[0], note)
             assigned.add(note["id"])
 
 
@@ -141,7 +171,7 @@ def _amend(film, answer, append):
             replaced.add(old)
             if m["id"] in notes and m["id"] != old:
                 raise ValueError("That note already exists in this film.")
-            m["id"] = old
+            _link(notes[old], m)
         elif m["id"] in notes and m != notes[m["id"]]:
             raise ValueError("This note already exists. Edit the existing note or choose a different title.")
         notes[m["id"]] = m

@@ -112,7 +112,10 @@ in reading order.
 Choose **Dismiss suggestion** for a false detection. You can export a
 dismissal on its own. Checking a candidate and saving a different reading
 also removes the earlier suggestion. The measurements stay in the packet.
-Save the checked notes you want for the film and export them together.
+You can check one draft now and return to the rest later. Only the drafts
+you check or dismiss leave **Needs review** after import. If you remove a
+replacement from the export, an earlier dismissal still counts until you
+choose **Undo dismissal**.
 Browser storage is local to that browser and file location. Keep a copy of
 the export.
 

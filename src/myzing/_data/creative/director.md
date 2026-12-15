@@ -27,4 +27,6 @@ Each note has these fields.
 - `tags` contains 1 to 10 short, lowercase, hyphenated technique names. Reuse existing terms when the mechanics match. Examples include `match-cut`, `cold-open`, `incoming-call`, `visual-pun`, `tweet-screenshot`, `message`, `sound-bridge`, `product-reveal` and `delayed-brand`.
 - `beats` is an optional ordered list of objects with `at` and `text`. Jokes need at least two. All beats must lie inside the note. A visual pun within one saved still can use its timestamp for both beats. Give the details in reading order.
 
-Save the answer alone as JSON. Review it with `zing creative review FILM answer.json`. Copy the film ID from the packet. Use `--append` to add to an earlier review. A rejection can stand on its own with an empty `moments` list and one or more candidate IDs in `dismiss`. Never use the source movie as an edit asset.
+If you check a vision draft, put its ID in `from_draft` on the resulting note, even if you change its title or timing. Leave unchecked drafts out of the answer. They stay available for later review.
+
+Save the answer alone as JSON. Review it with `zing creative review FILM answer.json`. Copy the film ID from the packet. Use `--append` to add to an earlier review. A rejection can stand on its own with an empty `moments` list and one or more candidate or draft IDs in `dismiss`. Never use the source movie as an edit asset.

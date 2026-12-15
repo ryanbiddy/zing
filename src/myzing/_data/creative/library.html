@@ -354,7 +354,8 @@ function draw(){
   rows=all.filter(m=>{
    if(filter&&!tags(m).includes(filter)||!match(m,q))return false;
    if(scope==='candidate')return ['draft','candidate'].includes(m.status);
-   if(checked[m.film.id]?.dismiss?.includes(m.id))return false;
+   const review=checked[m.film.id];
+   if(review?.dismiss?.includes(m.id)&&!review.notes[m.id])return false;
    if(scope==='director')return authored(m);
    if(scope==='all')return true;
    if(isTrack(m))return !!q;
@@ -547,7 +548,10 @@ function finishEdit(){
  const id=selected.id;remember();editor.close();draw();openMoment(id,false);
 }
 $('cancelEdit').onclick=()=>editor.close();
-$('forgetEdit').onclick=()=>{delete checked[selected.film.id].notes[selected.id];finishEdit()};
+$('forgetEdit').onclick=()=>{
+ const review=checked[selected.film.id];
+ delete review.notes[selected.id];delete review.edits?.[selected.id];finishEdit();
+};
 $('editForm').onsubmit=e=>{
  e.preventDefault();
  const f=selected.film,problem=t=>{$('editorProblem').textContent=t};
@@ -578,7 +582,6 @@ $('editForm').onsubmit=e=>{
  const added=Object.keys(entry.notes).filter(id=>id!==selected.id&&!entry.edits?.[id]);
  if(f.moments.filter(authored).length+added.length+Number(!correcting)>120)return problem('Each film can have up to 120 checked notes.');
  entry.edits??={};entry.edits[selected.id]=correcting;
- entry.dismiss=(entry.dismiss||[]).filter(id=>id!==selected.id);
  entry.summary=fields.summary.value.trim();entry.notes[selected.id]=note;checked[f.id]=entry;finishEdit();
 };
 function seek(time,play,stop=true){
@@ -637,10 +640,10 @@ function openMoment(id,play=false){
  const filename=(f.reviewVersion?'zing-changes-':'zing-review-')+f.id+'.json';
  const write=button(authored(m)?'icon':'cta',review.notes[m.id]?'Edit checked note':m.status==='draft'?'Review draft':'Write a note',()=>editNote(m));
  if(!authored(m))actions.append(write);
- if(m.status==='candidate'&&!review.notes[m.id]){
-  const hidden=dismiss.includes(m.id);
+ if(['candidate','draft'].includes(m.status)&&!review.notes[m.id]){
+  const explicit=review.dismiss||[],hidden=explicit.includes(m.id);
   actions.append(button('icon',hidden?'Undo dismissal':'Dismiss suggestion',()=>{
-   review.dismiss=hidden?dismiss.filter(id=>id!==m.id):[...(review.dismiss||[]),m.id];
+   review.dismiss=hidden?explicit.filter(id=>id!==m.id):[...explicit,m.id];
    checked[f.id]=review;finishEdit();
   }));
  }
@@ -661,7 +664,9 @@ function openMoment(id,play=false){
   go('moments');filter=tag;draw()
  }));
  if(exporting)actions.append(button('icon',ids.length?'Export checked notes ('+ids.length+')':'Export dismissals',()=>{
-  const data={sha256:f.sha256,summary:review.summary,moments:Object.values(review.notes),dismiss};
+  const moments=ids.map(id=>momentById.get(id)?.status==='draft'
+   ?{...review.notes[id],from_draft:id}:review.notes[id]);
+  const data={sha256:f.sha256,summary:review.summary,moments,dismiss};
   if(f.reviewVersion){
    data.base=f.reviewVersion;data.replaces=ids.map(id=>review.edits?.[id]?id:null);
   }
@@ -694,7 +699,7 @@ function openMoment(id,play=false){
   refreshVotes();reading.append(votes,hint);
  }
  if(m.tags.length)reading.append(el('p','note',m.tags.map(pretty).join(' · ')));
- let related=all.filter(x=>x.film===f&&(authored(x)||x.id===m.id||!f.summary&&!isTrack(x)));
+ let related=all.filter(x=>x.film===f&&(authored(x)||x.status==='draft'||x.id===m.id||!f.summary&&!isTrack(x)));
  if(related.length<2&&!f.summary&&!movie)related=all.filter(x=>x.film===f&&(x.id===m.id||x.kind===(f.frames.length?'frame':'dialogue')));
  const strip=$('strip');strip.replaceChildren();
  for(const x of related){

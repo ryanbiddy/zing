@@ -72,10 +72,16 @@ def load(film_id):
         raise ValueError(f"Director notes no longer match {film_id}.")
     draft = d / "draft.json"
     record["draft"] = {}
-    if not review.get("moments") and draft.is_file():
+    if draft.is_file():
         from . import director
         try:
-            record["draft"] = director.validate(record, evidence.read(draft, 500_000), status="draft")
+            proposed = director.validate(record, evidence.read(draft, 500_000), status="draft")
+            # Keep the original IDs available to validate a repeated import.
+            # Every reader (including packet, search and the player) sees only
+            # the outstanding suggestions. Never rewrite the model's file.
+            record["_draft_ids"] = [m["id"] for m in proposed["moments"]]
+            proposed["moments"] = director.pending(proposed["moments"], review)
+            record["draft"] = proposed
         except (ValueError, OSError) as exc:
             record["warnings"].append(f"Draft unavailable. {exc}")
     return record
