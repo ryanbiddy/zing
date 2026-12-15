@@ -252,7 +252,7 @@ def _stage(story):
     for beat in story["beats"]:
         action = beat["action"].strip()
         # Some small models echo their other JSON fields inside this field.
-        action = re.split(r"\s+(?:sound(?: effect)?|pose|source|seconds|exit)\s*:", action, 1, flags=re.I)[0]
+        action = re.split(r"\s+(?:sound(?: effect)?|pose|source|seconds|exit)\s*:", action, maxsplit=1, flags=re.I)[0]
         # A model sometimes puts the move under exit and just the pose under
         # action. Keep that actual move, without doubling it in the shot list.
         if len(action.split()) < 3 and len(beat["exit"].split()) >= 5:

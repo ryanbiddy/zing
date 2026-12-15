@@ -280,6 +280,26 @@ def test_prepare_distinguishes_an_empty_shoot_from_an_explicit_typo(zing_workspa
     assert not out.exists()
 
 
+def test_studio_prepare_accepts_a_plan_before_the_crew_has_any_takes(zing_workspace, tmp_path):
+    from myzing.studio.execute import run_confirmed
+
+    example = examples.write("mugs", tmp_path / "original")
+    source = tmp_path / "crew" / "plan.json"
+    source.parent.mkdir()
+    source.write_bytes(Path(example["plan"]).read_bytes())
+    args = {"path": "h", "creative_start": "prepare", "creative_plan": str(source),
+            "project": str(tmp_path / "check")}
+    report = run_confirmed(args)
+    assert report["ok"] and Path(report["page"]).is_file()
+    assert report["result"] == {"ready_to_assemble": False, "pickups": [1]}
+    assert not (source.parent / "Takes").exists()
+
+    # A file occupying the folder name is a real input error.
+    (source.parent / "Takes").touch()
+    with pytest.raises(ValueError, match="existing folder"):
+        run_confirmed({**args, "project": str(tmp_path / "again")})
+
+
 def test_study_validates_the_staged_copy_before_other_readers(zing_workspace, tmp_path, monkeypatch):
     original = tmp_path / "reference.mp4"
     owner = library.folder()

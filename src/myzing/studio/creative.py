@@ -86,7 +86,7 @@ def create(a, info):
         actions = [detail["next"], _zing_command(f'creative prepare "{detail["plan"]}" --out "{root / "check.html"}"')]
     elif choice == "prepare":
         path = Path(a["creative_plan"])
-        report = prepare.inspect(evidence.read(path), path.parent / "Takes")
+        report = prepare.inspect(evidence.read(path), path.parent / "Takes", allow_missing=True)
         page = prepare.write(report, _fresh_report(root))
         detail = {"ready_to_assemble": report["ready_to_assemble"], "pickups": report["pickups"]}
         outputs = [page]
