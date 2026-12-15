@@ -13,6 +13,10 @@ small,.meta{font-size:14px;font-weight:550;color:var(--muted)}h1,h2,h3,p{margin:
 h1{margin:30px 0 10px;font-size:clamp(32px,5.5vw,62px);line-height:1.06;letter-spacing:-.04em;text-wrap:balance}
 h2{font-size:24px;line-height:1.25;letter-spacing:-.02em}h3{font-size:19px;line-height:1.3}
 #state{color:var(--blue);font-size:20px;font-weight:750;margin:21px 0 5px}
+#matches{border:1px solid var(--line);border-radius:16px;padding:clamp(14px,3vw,25px);margin:18px 0}
+#matches p{margin:8px 0}#pairs .source-info:empty{display:none}#pairs .source-info{color:var(--blue);margin-top:3px}#file-notes .warn{font-size:15px}#pairs label{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,35%);align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:16px;min-height:44px}
+#pairs small{display:block;font-variant-numeric:tabular-nums}#pairs select,#sequence{border:1px solid var(--muted);background:var(--paper);color:var(--ink);border-radius:8px;min-width:0;width:100%;font:inherit;min-height:44px;padding:7px}
+#sequence{font:15px/1.5 monospace;margin-top:8px}#matches button:disabled{opacity:.6;cursor:default}
 #export{border-left:4px solid var(--blue);padding-left:14px;margin:18px 0}
 button{font:inherit;font-size:15px;font-weight:700;min-height:44px;padding:8px 14px;border:1px solid currentColor;color:inherit;background:transparent;border-radius:9px;cursor:pointer}
 button[aria-pressed=true],.primary{background:var(--gold);color:#14263e;border-color:var(--gold)}
@@ -24,11 +28,19 @@ details{margin-top:10px}summary{color:var(--blue);cursor:pointer;font-weight:650
 .beat{border-left:2px solid var(--line);padding-left:16px;margin:16px 0}.beat p{margin:5px 0}
 .line{font-size:1.18em;font-weight:670}footer{padding-top:20px;border-top:2px solid var(--ink)}
 footer label{display:block;padding:9px 0}input{accent-color:var(--blue);width:20px;height:20px;vertical-align:middle;margin:0 8px 0 0}
-@media(max-width:550px){button{font-size:14px;padding:8px 10px}header,.row,nav{gap:8px}article .row div{flex-basis:170px}h2{font-size:21px}body{font-size:16px}}
+@media(max-width:550px){#pairs label{grid-template-columns:1fr;gap:5px;padding:14px 0}#pairs select{max-width:100%}#pairs small{font-size:14px}button{font-size:14px;padding:8px 10px}header,.row,nav{gap:8px}article .row div{flex-basis:170px}h2{font-size:21px}body{font-size:16px}}
 @media print{body{background:white;color:black;font-size:11pt}button,nav,dialog,summary{display:none!important}main{padding:0}article{break-inside:auto}.beat{break-inside:avoid}.meta,small,.place{color:black}h1{font-size:24pt}h2{font-size:16pt}}
 </style>__REHEARSAL_STYLE__</head><body>
 <main><header><strong class="brand">ZING / Shoot</strong><button id="print">Print shot list</button></header>
 <h1 id="title"></h1><p class="meta" id="details"></p><p id="state"></p><p id="snapshot" class="meta">This is a snapshot. Run Prepare again after changing your takes.</p>
+<section id="matches" aria-labelledby="matches-title" hidden>
+<h2 id="matches-title">Match recordings to shots</h2>
+<p>Play the files in your camera folder. Choose the recording for each shot, even if the numbers look right.</p>
+<div id="pairs"></div><div id="file-notes"></div>
+<p id="progress" role="status"></p>
+<button class="primary" id="confirm" disabled>Confirm order</button>
+<div id="confirmed" hidden><p id="use-order"></p><textarea id="sequence" rows="4" spellcheck="false" aria-label="Confirmed clip order" readonly></textarea></div>
+</section>
 <section id="export" hidden></section>
 <nav aria-label="Take order"><button id="all" aria-pressed="true">Edit order</button><button id="place" aria-pressed="false">By location</button><button id="missing" aria-pressed="false">Pickups only</button></nav>
 <div id="list"></div>
@@ -43,8 +55,66 @@ const add=(parent,tag,value,cls)=>{const el=document.createElement(tag);if(value
 const pad=n=>String(n).padStart(2,'0'),count=report.takes.length;
 $('title').textContent=report.product;
 $('details').textContent=[report.aspect,report.duration.toFixed(2)+' s',report.beats+' beats',count+' take'+(count===1?'':'s')].join(' · ');
-$('state').textContent=report.practice?'Pick a take to rehearse.':report.ready_to_assemble?'All takes cover the edit.':'Check '+report.pickups.map(n=>'take '+pad(n)).join(', ')+'.';
+$('state').textContent=report.practice?'Pick a take to rehearse.':report.ready_to_assemble?'All takes cover the edit.':report.order_advice?'Check the order before you cut. These files have no matching plan.':'Check '+report.pickups.map(n=>'take '+pad(n)).join(', ')+'.';
+if(report.order_advice) $('missing').hidden=true;
 if(report.practice){$('missing').hidden=true;$('snapshot').textContent='This copy follows the original script. Rehearse edits directly in the storyboard.'}
+if(report.order_advice){
+ $('matches').hidden=false;
+ const picks=report.takes.map(t=>{
+  const label=add($('pairs'),'label');
+  const title=add(label,'span');
+  add(title,'strong',pad(t.take)+' · '+t.beats[0].title);
+  add(title,'small',t.required.toFixed(2)+' s needed');
+  const cue=t.beats[0].line||t.beats[0].action;
+  if(cue)add(title,'small',cue);
+  add(title,'small').className='source-info';
+  const select=add(label,'select');
+  select.add(new Option('Choose file',''));
+  for(const source of report.takes){
+   const when=source.start?' from '+source.start+' s':'';
+   select.add(new Option(source.file+' · '+source.media.seconds.toFixed(2)+' s'+when,String(source.take)));
+  }
+  select.onchange=updateOrder;
+  return select;
+ });
+ function updateOrder(){
+  const notes=$('file-notes');notes.replaceChildren();
+  const warnings=new Map();
+  for(const f of report.takes)for(const msg of f.warnings){
+   if(!warnings.has(msg))warnings.set(msg,[]);
+   warnings.get(msg).push(f.file);
+  }
+  for(const [msg,names] of warnings)add(notes,'p',names.join(', ')+' · '+msg,'warn');
+  $('confirmed').hidden=true;$('sequence').value='';$('confirm').disabled=true;$('confirm').textContent='Confirm order';
+  const chosen=picks.map(s=>s.value), used=chosen.filter(Boolean);
+  const say=text=>{$('progress').textContent=text};
+  $('pairs').querySelectorAll('.source-info').forEach((el,i)=>{
+   const f=report.takes[Number(chosen[i])-1];
+   el.textContent=f?'Use '+f.file+' from '+f.start+' s':'';
+  });
+  if(new Set(used).size!==used.length)return say('A file is used twice. Choose each recording once.');
+  if(used.length!==count)return say(used.length+' of '+count+' matched');
+  const files=chosen.map(id=>report.takes[Number(id)-1]);
+  const noAudio=files.flatMap((file,i)=>!file.media.audio&&report.takes[i].beats.some(b=>b.line)?[pad(i+1)]:[]);
+  if(noAudio.length)add(notes,'p','No recorded audio for dialogue in '+(noAudio.length===1?'shot ':'shots ')+noAudio.join(', ')+'. Check the voice track.','warn');
+  const short=files.findIndex((file,i)=>file.media.seconds+.0001<report.takes[i].required+file.start);
+  if(short>=0)return say(files[short].file+' is too short for shot '+pad(short+1)+'. Check the recording or trim.');
+  say('All '+count+' matched. Check the order once more.');
+  $('confirm').disabled=false;
+  return files;
+ }
+ $('confirm').onclick=()=>{
+  const files=updateOrder();if(!files)return;
+  const order=report.recording_set+':'+files.map(f=>f.take).join(',');
+  const trims=files.some(f=>f.start)?files.map(f=>' --start '+f.start).join(''):'';
+  $('use-order').textContent='In Creative Assemble, keep the plan and camera folder. Replace any earlier start offsets with the arguments below. After a file change, run Prepare again.';
+  $('sequence').value='--order "'+order+'"'+trims;
+  $('confirm').textContent='Order confirmed';$('confirm').disabled=true;
+  $('progress').textContent='You matched '+count+' recordings. Zing checked length. Review the action and trims before rendering.';
+  $('confirmed').hidden=false;$('sequence').focus();$('sequence').select();
+ };
+ updateOrder();
+}
 if(report.cut){
  const cut=report.cut,box=$('export');box.hidden=false;
  add(box,'h2',cut.state==='matched'?'Export timing and shape match':'Check the export');
@@ -55,11 +125,11 @@ for(const text of report.reminders){const label=add($('reminders'),'label');add(
 function takeCard(t){
  const a=add($('list'),'article'),top=add(a,'div','','row'),heading=add(top,'div');
  add(heading,'h2',pad(t.take)+' · '+t.beats[0].title);
- add(heading,'p',[t.file,t.required.toFixed(2)+' s needed',t.places.join(' / ')].join(' · '),'meta');
+ add(heading,'p',[report.order_advice?'':t.file,t.required.toFixed(2)+' s needed',t.places.join(' / ')].filter(Boolean).join(' · '),'meta');
  const rehearse=add(top,'button','Rehearse','primary');rehearse.setAttribute('aria-label','Rehearse take '+pad(t.take));rehearse.onclick=()=>window.rehearseTake(t,report.fps);
- if(!report.practice)add(a,'p',t.state==='ready'?'Ready to cut from '+t.start.toFixed(2)+' s.':t.action,t.state==='ready'?'':'warn');
+ if(!report.practice&&!report.order_advice)add(a,'p',t.state==='ready'?'Ready to cut from '+t.start.toFixed(2)+' s.':t.action,t.state==='ready'?'':'warn');
  if(t.candidates)add(a,'p',t.candidates.join(', '));
- for(const warning of t.warnings)add(a,'p',warning,'warn');
+ if(!report.order_advice)for(const warning of t.warnings)add(a,'p',warning,'warn');
  const d=add(a,'details');add(d,'summary',t.beats.length===1?'Shooting directions':t.beats.length+' beats · keep rolling');
  for(const [i,b] of t.beats.entries()){
   const block=add(d,'div','','beat');add(block,'h3',(b.start_frame/report.fps).toFixed(2)+'s · '+b.title);

@@ -131,7 +131,8 @@ def _parser():
     a.add_argument("plan", type=Path)
     clips = a.add_mutually_exclusive_group(required=True)
     clips.add_argument("--clip", action="append", type=Path, help="one per take, in order")
-    clips.add_argument("--takes", type=Path, help="folder of takes named 01.mp4, 02.mov and so on")
+    clips.add_argument("--takes", type=Path, help="numbered takes, such as 01.mp4 and 02.mov")
+    a.add_argument("--order", help="confirmed recording order from the Prepare report for a detached shoot")
     a.add_argument("--start", action="append", type=float, default=[], help="trim in seconds, one per clip")
     a.add_argument("--portrait", action="store_true")
     a.add_argument("--music", type=Path, help="optional local soundtrack you have rights to use")
@@ -152,7 +153,7 @@ def _print(a, result):
     elif a.command == "prepare":
         print(f"{result['product']} · {result['duration']:.2f}s · {result['aspect']}")
         print("Ready to assemble." if result["ready_to_assemble"] else
-              "Check takes " + ", ".join(f"{i:02}" for i in result["pickups"]) + ".")
+              result.get("order_advice") or "Check takes " + ", ".join(f"{i:02}" for i in result["pickups"]) + ".")
         for row in result["takes"]:
             print(f"{row['take']:02}  {row['beats'][0]['title']}  {', '.join(row['places'])}  "
                   f"{row['state']}  {row['action']}")

@@ -256,10 +256,17 @@ def execute(a):
                 "storyboard": str(file.with_name("storyboard.html"))}
     if cmd == "assemble":
         saved = evidence.read(a.plan)
+        order = getattr(a, "order", None)
+        if order is not None and not a.takes:
+            raise ValueError("Use a confirmed order with numbered takes, not individual clips.")
         if a.takes:
             plan.check_plan(saved, require_library=False)
             folder = storyboard.take_folder(a.takes, saved)
             a.clip = storyboard.numbered(folder, len(storyboard.takes(saved)))
+            if order is not None:
+                a.clip = storyboard.confirmed_order(saved["id"], a.clip, order)
+            elif advice := storyboard.order_advice(folder, len(a.clip)):
+                raise ValueError(advice)
         data = plan.assemble(saved, a.clip, a.start, portrait=a.portrait, music=a.music)
         return {**_output(data, a.out), "render": f'zing render "{a.out}"'}
     if cmd == "outcome":

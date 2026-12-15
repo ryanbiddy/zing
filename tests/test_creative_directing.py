@@ -258,7 +258,10 @@ def test_shot_list_and_assembly_share_one_take_for_several_beats(indexed, tmp_pa
         storyboard.numbered(takes, 2)
     (takes / "01.mp4").write_bytes(b"take one")
     edl = tmp_path / "edit.json"
-    _json(capsys, "assemble", result["plan"], "--takes", takes, "--out", edl)
+    wrong = _json(capsys, "assemble", result["plan"], "--takes", takes, "--out", edl, code=1)
+    assert "Check the order" in wrong["error"] and not edl.exists()
+    _json(capsys, "assemble", result["plan"], "--clip", takes / "01.mp4", "--clip", takes / "02.mov",
+          "--out", edl)
     edit = evidence.read(edl)
     assert [Path(c["src"]).name for c in edit["clips"]] == ["01.mp4", "02.mov"]
     assert edit["width"] == 1080 and edit["height"] == 1920
@@ -413,3 +416,60 @@ def test_sound_credit_survives_rescan_and_unsupported_credits_fail(indexed, monk
     with pytest.raises(ValueError, match="sound title"):
         sound.scan(fid, title="Title", url="https://example.com/music")
     assert library.load(fid)["credit"]["title"] == "A quick riff"
+
+
+def test_detached_order_chooser_requires_a_real_permutation(zing_workspace, tmp_path, monkeypatch, browser_tools):
+    from myzing.creative import examples
+    info = examples.write("park", tmp_path / "shoot")
+    camera = tmp_path / "camera"
+    camera.mkdir()
+    for i in range(1, 8):
+        (camera / f"{i:02}.mp4").touch()
+    monkeypatch.setattr(prepare, "_inspect", lambda path, label: dict(seconds=10, width=640, height=360, audio=True))
+    report = prepare.inspect(evidence.read(Path(info["plan"])), camera, starts=[0, 2, 0, 0, 0, 0, 0])
+    assert report["order_advice"] and not report["ready_to_assemble"]
+    page = Path(prepare.write(report, tmp_path / "order.html"))
+    script = tmp_path / "order.cjs"
+    script.write_text(r"""
+const {chromium}=require(require.resolve('playwright-core',{paths:[process.cwd()]}));
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.ZING_BROWSER_PATH});
+ try{
+  for(const [width,colorScheme] of [[320,"light"],[1280,"dark"]]){
+   const page=await browser.newPage({offline:true,viewport:{width,height:800},colorScheme});
+   page.setDefaultTimeout(3500);
+   const errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(process.argv[2]);
+   const picks=page.locator('#pairs select'), confirm=page.locator('#confirm'), output=page.locator('#sequence');
+   assert.equal(await picks.count(),7);
+   assert(await confirm.isDisabled());
+   assert(await picks.evaluateAll(els=>els.every(e=>e.value==="")));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   for(let i=0;i<7;i++)await picks.nth(i).selectOption(String(i===0?2:i+1));
+   assert(await confirm.isDisabled());
+   assert.match(await page.innerText('#progress'),/twice/);
+   await picks.nth(1).selectOption("1");
+   assert(await confirm.isEnabled());
+   await confirm.press("Enter");
+   assert.match(await output.inputValue(),/^--order "[a-f0-9]{24}:2,1,3,4,5,6,7" --start 2( --start 0){6}$/);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await picks.nth(3).selectOption("");
+   assert(await output.isHidden());
+   assert.equal(await output.inputValue(),"");
+   assert(await confirm.isDisabled());
+   await page.evaluate(()=>{report.takes[0].required=5;report.takes[1].start=6});
+   await picks.nth(3).selectOption("4");
+   assert(await confirm.isDisabled());
+   assert.match(await page.innerText('#progress'),/too short for shot 01/);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});
+""", encoding="utf-8")
+    node, sidecar = tools.node_sidecar()
+    result = tools.run(node, script, page.as_uri(), cwd=sidecar, env=tools.sidecar_env(tmp_path / "browser"),
+                       capture_output=True, text=True, encoding="utf-8", timeout=35)
+    assert result.returncode == 0, result.stderr

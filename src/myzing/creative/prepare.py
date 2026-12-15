@@ -11,6 +11,9 @@ from myzing.storage import _write_atomic
 from . import evidence, library, plan, storyboard
 
 
+NO_AUDIO = "This take has lines but no audio track. Record the voice separately or retake it."
+
+
 def _beats(data):
     groups = []
     for i, shot in enumerate(data["shots"], 1):
@@ -63,7 +66,7 @@ def _take(folder, index, beats, start, aspect):
     if _shape(media, aspect):
         row["warnings"].append(f"Check the crop for {aspect}. The recording is {media['width']} × {media['height']}.")
     if not media["audio"] and any(b["line"] for b in beats):
-        row["warnings"].append("This take has lines but no audio track. Record the voice separately or retake it.")
+        row["warnings"].append(NO_AUDIO)
     available = media["seconds"] - start
     if available + .0001 < need:
         first = next(b for b in beats if b["end_frame"] / plan.FPS > available + .0001)
@@ -113,6 +116,19 @@ def inspect(data, folder, *, starts=(), cut=None, portrait=False, allow_missing=
     rows = [_take(folder, i+1, beats, evidence.number(starts[i] if starts else 0, "Clip offset"), aspect)
             for i, beats in enumerate(groups)]
     pickups = [r["take"] for r in rows if r["state"] != "ready"]
+    advice, revision = "", ""
+    if folder is not None and all(row["state"] in ("ready", "short") for row in rows):
+        advice = storyboard.order_advice(folder, len(rows))
+        if advice:
+            # A short recording may fit another shot. Resolve order before suggesting a retake.
+            revision = storyboard.recording_set(data["id"], [folder / row["file"] for row in rows])
+            pickups = []
+            for row in rows:
+                row.update(state="unmatched", action="Match this recording to a shot first.")
+                # Dialogue is a shot property. Warn about missing sound only after matching.
+                row["warnings"] = [w for w in row["warnings"] if w != NO_AUDIO]
+                row.pop("short_by", None)
+                row.pop("first_missing_beat", None)
     setups = {}
     for row in rows:
         for place in row["places"]:
@@ -126,7 +142,8 @@ def inspect(data, folder, *, starts=(), cut=None, portrait=False, allow_missing=
     return dict(version=1, kind="zing-prepare", plan_id=data["id"], product=data["product"], practice=folder is None,
                 fps=plan.FPS, aspect=aspect, duration=data["duration"], beats=len(data["shots"]),
                 takes=rows, setups=[dict(place=k, takes=v) for k, v in setups.items()],
-                pickups=pickups, ready_to_assemble=not pickups, cut=export,
+                pickups=pickups, ready_to_assemble=not pickups and not advice, order_advice=advice,
+                recording_set=revision, cut=export,
                 reminders=["Play the ending with sound. Check the last word and leave time for the reaction.",
                            f"Watch once on a phone with sound off. {muted}",
                            "Check names, screen recordings, music credits and permission to use every insert."])

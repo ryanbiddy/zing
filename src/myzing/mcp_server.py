@@ -2540,7 +2540,7 @@ def h_creative_plan(product: str, out: str, board: dict[str, Any] | str | None =
 def h_creative_prepare(plan: str, takes: str | None = None, starts: list[float] | None = None,
                        cut: str | None = None, portrait: bool = False,
                        out: str | None = None) -> dict[str, Any]:
-    """Group by location, check numbered recordings and identify the first beat lost after each start offset. Defaults to Takes beside plan.json. A supplied folder must exist and match the plan's take numbers. Optional cut checks the export. Set out to a new HTML path for rehearsal, teleprompter and pickups. No upload."""
+    """Group by location, check numbered recordings and identify the first beat lost after each start offset. Defaults to Takes beside plan.json. A supplied folder must exist and match the plan's take numbers. When order_advice is present, use the HTML report to match the recordings and return its confirmed order to creative_assemble. Optional cut checks the export. Set out to a new HTML path for rehearsal, teleprompter and pickups. No upload."""
     from myzing.creative import agent
     return agent.call("prepare", plan=agent.path(plan), takes=agent.path(takes) if takes else None,
                       start=starts or [], cut=agent.path(cut) if cut else None, portrait=portrait,
@@ -2550,14 +2550,14 @@ def h_creative_prepare(plan: str, takes: str | None = None, starts: list[float] 
 @_creative
 def h_creative_assemble(plan: str, out: str, takes: str | None = None, clips: list[str] | None = None,
                         starts: list[float] | None = None, portrait: bool = False,
-                        music: str | None = None) -> dict[str, Any]:
-    """Bind your own recordings to plan.json. Choose the plan's numbered Takes folder. To reuse footage from another plan, supply clips explicitly in the new order, one per take. Optional starts are seconds. Supply only cleared local music. Pass the output JSON file to render_edl."""
+                        music: str | None = None, order: str | None = None) -> dict[str, Any]:
+    """Bind your own recordings to plan.json. Choose the plan's numbered Takes folder. For a detached folder keep takes and supply the order confirmed in the Prepare report plus any adjusted starts. Otherwise verify and supply individual clips in edit order. Never infer a match from filenames. Optional starts are seconds. Supply only cleared local music. Pass the output JSON file to render_edl."""
     from myzing.creative import agent
     if takes and clips:
         raise ValueError("Choose numbered takes or individual clips.")
     file = agent.path(plan)
     folder = agent.path(takes) if takes else None if clips else file.parent / "Takes"
-    return agent.call("assemble", plan=file, out=agent.path(out), takes=folder, clip=[agent.path(c) for c in clips or []],
+    return agent.call("assemble", plan=file, out=agent.path(out), takes=folder, order=order, clip=[agent.path(c) for c in clips or []],
                       start=starts or [], portrait=portrait, music=agent.path(music) if music else None)
 
 

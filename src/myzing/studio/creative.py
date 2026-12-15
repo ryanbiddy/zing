@@ -91,7 +91,9 @@ def create(a, info):
         detail = {"ready_to_assemble": report["ready_to_assemble"], "pickups": report["pickups"]}
         outputs = [page]
         actions = ([_zing_command(f'creative assemble "{path}" --takes "{path.parent / "Takes"}" --out "{root / "edit.json"}"')]
-                   if report["ready_to_assemble"] else ["Open the report and record the missing beats."])
+                   if report["ready_to_assemble"] else [report.get("order_advice") or "Open the report and record the missing beats."])
+        if report.get("order_advice"):
+            detail["order_advice"] = report["order_advice"]
     else:
         detail = {}
         if choice == "study":

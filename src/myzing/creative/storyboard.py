@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 
@@ -238,13 +239,13 @@ def take_folder(folder, plan, *, allow_missing=False):
             return folder
         raise ValueError("Choose an existing folder of numbered takes. Check the path before recording again.")
 
-    # A crew can also supply a plain folder of recordings without a plan.
+    # A plain camera folder can still be inspected for missing and short takes.
     owner = folder.parent / "plan.json"
     if folder.name.casefold() == "takes" and (owner.exists() or owner.is_symlink()):
         if owner.is_symlink():
             raise ValueError("Choose a Takes folder with a local plan.json, without a link.")
         saved = evidence.read(owner)
-        if not isinstance(saved, dict) or saved.get("id") != plan["id"]:
+        if not isinstance(saved, dict) or saved != plan:
             raise ValueError("This Takes folder belongs to a different plan. Check the shot order. "
                              "Use this plan's Takes folder or assemble with individual clips in the new order.")
 
@@ -256,6 +257,44 @@ def take_folder(folder, plan, *, allow_missing=False):
             raise ValueError(f"Take {number} is outside this plan's {count} numbered takes. "
                              "Check the shot order or assemble with individual clips in the new order.")
     return folder
+
+
+def order_advice(folder, count):
+    """After take_folder validates the owner, only that shoot can imply multi-take order."""
+    if count < 2 or (folder.name.casefold() == "takes" and (folder.parent / "plan.json").is_file()):
+        return ""
+    return ("Check the order of these recordings. This folder has no matching shoot plan. "
+            "Match the files in the Prepare report and use its --order with --takes, "
+            "or supply verified files in edit order (one --clip per take, or the clips list in Creative Assemble).")
+
+
+def recording_set(plan_id, files):
+    """Bind a detached order to the shoot and the exact files, without exposing paths."""
+    group = hashlib.sha256(plan_id.encode("utf-8"))
+    for file in files:
+        if (file.is_symlink() or not file.is_file()
+                or file.resolve().is_relative_to((library.folder() / "films").resolve())):
+            raise ValueError("Match local camera recordings outside the reference library.")
+        item = hashlib.sha256()
+        with file.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                item.update(block)
+        group.update(hashlib.sha256(file.name.encode("utf-8")).digest())
+        group.update(item.digest())
+    return group.hexdigest()[:24]
+
+
+def confirmed_order(plan_id, files, token):
+    """Only accept a full permutation of the files shown by Prepare."""
+    if not isinstance(token, str) or len(token) > 300:
+        raise ValueError("Use the order printed by Prepare.")
+    revision, _, text = token.partition(":")
+    indices = text.split(",")
+    if len(indices) != len(files) or set(indices) != {str(i+1) for i in range(len(files))}:
+        raise ValueError("Choose each recording exactly once in the Prepare report.")
+    if revision != recording_set(plan_id, files):
+        raise ValueError("The plan or recordings changed. Run Prepare again and confirm their order.")
+    return [files[int(i)-1] for i in indices]
 
 
 def candidates(folder, number):

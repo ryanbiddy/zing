@@ -264,6 +264,57 @@ def test_numbered_takes_cannot_shift_to_a_revised_plan(zing_workspace, tmp_path,
     assert [Path(c["src"]).name for c in evidence.read(out)["clips"]] == [Path(f).name for f in files]
 
 
+def test_equal_count_without_the_plan_requires_verified_order(zing_workspace, tmp_path, monkeypatch, capsys):
+    original = mcp.h_creative_example("park", str(tmp_path / "original"))
+    board = evidence.read(Path(original["board"]))
+    board["shots"][0], board["shots"][1] = board["shots"][1], board["shots"][0]
+    in_place = mcp.h_creative_plan("New order", str(tmp_path / "original"), board=board)
+    assert not in_place["ok"] and "different cut" in in_place["error"]
+    revised = mcp.h_creative_plan("New order", str(tmp_path / "revision"), board=board)
+    assert original["takes"] == revised["takes"] == 7
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(w=1920, h=1080))
+    loose = tmp_path / "camera"
+    loose.mkdir()
+    current = Path(revised["takes_folder"])
+    for i in range(1, 8):
+        (loose / f"{i:02}.mp4").write_bytes(bytes([i]))
+        (current / f"{i:02}.mp4").write_bytes(bytes([{1: 2, 2: 1}.get(i, i)]))
+    assert mcp.h_creative_prepare(revised["plan"])["ready_to_assemble"]
+    assert mcp.h_creative_assemble(revised["plan"], str(tmp_path / "current.json"))["ok"]
+    plan = revised["plan"]
+    report = mcp.h_creative_prepare(plan, takes=str(loose), out=str(tmp_path / "review.html"))
+    assert not report["ready_to_assemble"] and report["pickups"] == []
+    assert "Check the order" in report["order_advice"]
+    review = (tmp_path / "review.html").read_text(encoding="utf-8")
+    assert "Check the order" in review and "Match recordings to shots" in review
+    out = tmp_path / "verified.json"
+    failure = mcp.h_creative_assemble(plan, str(out), takes=str(loose))
+    assert not failure["ok"] and "--clip" in failure["error"] and not out.exists()
+    cli = _json(capsys, "assemble", plan, "--takes", loose, "--out", out, code=1)
+    assert "Check the order" in cli["error"] and not out.exists()
+    token = report["recording_set"] + ":2,1,3,4,5,6,7"
+    checked = tmp_path / "checked.json"
+    for wrong in ("", token[:-2], token[:-1]+"6", token.replace(":2",":8"), "wrong:2,1,3,4,5,6,7"):
+        rejected = mcp.h_creative_assemble(plan, str(checked), takes=str(loose), order=wrong)
+        assert not rejected["ok"] and not checked.exists()
+    assert mcp.h_creative_assemble(plan, str(checked), takes=str(loose), order=token)["ok"]
+    assert [Path(c["src"]).read_bytes()[0] for c in evidence.read(checked)["clips"]] == [2, 1, 3, 4, 5, 6, 7]
+    (loose / "01.mp4").write_bytes(b"x")
+    changed = mcp.h_creative_assemble(plan, str(out), takes=str(loose), order=token)
+    assert not changed["ok"] and "changed" in changed["error"] and not out.exists()
+    (loose / "01.mp4").write_bytes(bytes([1]))
+    wrong_plan = mcp.h_creative_assemble(original["plan"], str(out), takes=str(loose), order=token)
+    assert not wrong_plan["ok"] and "changed" in wrong_plan["error"] and not out.exists()
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(seconds=0.9 if p.name=="01.mp4" else 12,
+                                                              w=1920, h=1080))
+    short = mcp.h_creative_prepare(plan, takes=str(loose))
+    assert short["order_advice"] and not short["pickups"] and short["takes"][0]["state"] == "unmatched"
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(w=1920, h=1080))
+    ordered = [str(loose / f"{i:02}.mp4") for i in (2, 1, 3, 4, 5, 6, 7)]
+    assert mcp.h_creative_assemble(plan, str(out), clips=ordered)["ok"]
+    assert [Path(c["src"]).read_bytes()[0] for c in evidence.read(out)["clips"]] == [2, 1, 3, 4, 5, 6, 7]
+
+
 def test_prepare_distinguishes_an_empty_shoot_from_an_explicit_typo(zing_workspace, tmp_path, capsys):
     info = examples.write("mugs", tmp_path / "original")
     file = tmp_path / "crew-plan.json"
