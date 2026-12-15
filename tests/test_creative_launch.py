@@ -7,7 +7,7 @@ import threading
 import pytest
 
 from myzing import mcp_server as mcp
-from myzing.creative import examples, evidence, library, plan, prepare, storyboard, taste
+from myzing.creative import actions, examples, evidence, library, plan, prepare, storyboard, taste
 from myzing.studio import flow, jobs, models
 from myzing.project import probe
 from test_creative import _json
@@ -78,6 +78,33 @@ def test_demo_does_not_overwrite_existing_work(zing_workspace, tmp_path):
         examples.write("mugs", library.folder())
     with pytest.raises(ValueError):
         examples.write("invalid", root)
+
+
+@pytest.mark.parametrize("suffix", [".html", ".json"])
+def test_export_lease_covers_check_and_publish(zing_workspace, tmp_path, monkeypatch, suffix):
+    folder = tmp_path / "outputs"
+    dest = folder / ("latest" + suffix)
+    write = prepare.write if suffix == ".html" else actions._output
+    module = prepare if suffix == ".html" else evidence
+    function = "_write_atomic" if suffix == ".html" else "save"
+    original = getattr(module, function)
+
+    def assert_claimed(*args, **kwargs):
+        with pytest.raises(ValueError, match="saving here"):
+            with plan.claim(folder):
+                pytest.fail("Lost the lease before publication")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, function, assert_claimed)
+    with plan.claim(folder):
+        with pytest.raises(ValueError, match="saving here"):
+            write({"owner": "late"}, dest)
+    assert not dest.exists()
+    write({"owner": "first"}, dest)
+    before = dest.read_bytes()
+    with pytest.raises(ValueError):
+        write({"owner": "late"}, dest)
+    assert dest.read_bytes() == before
 
 
 def test_two_examples_cannot_mix_a_shoot(zing_workspace, monkeypatch, tmp_path):

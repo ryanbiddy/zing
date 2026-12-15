@@ -373,7 +373,7 @@ only `01.mp4`.
 ```sh
 zing creative plan "Screen share" --board zing-storyboard.json --out shoot
 zing creative assemble shoot/plan.json --takes my-recordings --out shoot/edit.json
-zing render shoot/edit.json --caption-mode none --picture-crop off -o shoot/rough.mp4
+zing render shoot/edit.json -o shoot/rough.mp4
 ```
 
 Keep `storyboard.html`, `shot-list.md` and `plan.json` together. The board
@@ -381,6 +381,11 @@ can embed source stills. The rough cut uses the takes you supplied. Add
 any recommended graphics and effects in your edit.
 
 ## Prepare for launch
+
+You can give the crew just `plan.json` and the numbered recordings. Checking
+or assembling them works on a second computer with an empty library. Read
+the plan first. It includes directions, lines and reference credits. Keep the
+original library for recording results against the techniques you used.
 
 Before leaving a location, check you have every beat. In the mug example,
 record one continuous take and put `01.mp4` in `my-sketch/Takes`. For the
@@ -401,10 +406,12 @@ when you assemble.
 
 ```sh
 zing creative assemble my-sketch/plan.json --takes my-sketch/Takes --out my-sketch/edit.json
-zing render my-sketch/edit.json --caption-mode none --picture-crop off -o my-sketch/cut.mp4
+zing render my-sketch/edit.json -o my-sketch/cut.mp4
 zing creative prepare my-sketch/plan.json --cut my-sketch/cut.mp4 --out my-sketch/final.html
 ```
 
+If you request several aspect ratios or set `--picture-crop`, use the
+actual delivery filename, such as `cut.9x16.mp4`, for `--cut`.
 Each report is a snapshot. Use a new filename after a retake. The export
 check compares aspect ratio and length to the plan and looks for an audio
 track. Watch the cut yourself to check the performance, captions, mix and

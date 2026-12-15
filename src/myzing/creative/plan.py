@@ -88,7 +88,8 @@ def create(product, *, picks=(), seconds=None, metric="hold-3s", directions=(), 
     return {**plan, "id": _identity(plan)}
 
 
-def check_plan(plan):
+def check_plan(plan, *, require_library=True):
+    """Technical checks can travel with the crew. Learning needs the actual notes."""
     if (not isinstance(plan, dict) or plan.get("version") != 1 or plan.get("fps") != FPS
             or not isinstance(plan.get("product"), str) or not plan["product"].strip()
             or plan.get("aspect", "16:9") not in ("9:16", "16:9")
@@ -107,7 +108,11 @@ def check_plan(plan):
         if ref.get("film") == storyboard.ORIGINAL:
             if not uncredited or ref.get("url") or ref.get("start") != 0 or ref.get("end") != 0:
                 raise ValueError("An original scene cannot claim a reference or technique.")
-        else:
+        elif (not isinstance(ref.get("film"), str) or not library.FILM_ID.fullmatch(ref["film"])
+              or not isinstance(ref.get("moment"), str)
+              or not uncredited and not library.MOMENT_ID.fullmatch(ref["moment"])):
+            raise ValueError("Invalid reference in this shoot plan.")
+        elif require_library:
             source = library.load(ref.get("film"))
             item = next((m for m in source["director"].get("moments", []) if m["id"] == ref.get("moment")), None)
             if not uncredited and (item is None or item["tags"] != shot.get("tags")):
@@ -214,7 +219,7 @@ def footage(file, label):
 
 
 def assemble(plan, files, starts=(), *, portrait=False, music=None):
-    check_plan(plan)
+    check_plan(plan, require_library=False)
     takes = storyboard.takes(plan)
     if len(files) != len(takes) or starts and len(starts) != len(files):
         raise ValueError("Provide one --clip per take and, if trimming, one --start per clip.")

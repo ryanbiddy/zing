@@ -93,7 +93,8 @@ __REHEARSAL_STYLE__
 <div class="row spread lede"><div><h1 id="boardTitle"></h1><p id="stats" class="meta"></p></div>
 <div class="row" id="shootControls"><button id="project">Edit project</button><button id="order">Shoot by location</button></div></div>
 <section id="timeline" aria-label="Edit order">
-<div id="rail"></div>
+<p class="meta" id="railHelp"></p>
+<div id="rail" aria-describedby="railHelp"></div>
 <div class="row" id="controls">
 <button id="play" class="dark">▶ Preview</button>
 <button id="prev" aria-label="Previous beat">←</button><button id="next" aria-label="Next beat">→</button>
@@ -453,6 +454,8 @@ function source(ref,pick){
 function drawScene(rows){
  const r=rows[active],ref=refs[r.pick];
  $('prev').disabled=active===0;$('next').disabled=active===rows.length-1;
+ $('railHelp').textContent='Beat '+(active+1)+' of '+rows.length+' · '+r.title;
+ if(rows.length>1&&$('rail').scrollWidth>$('rail').clientWidth+1)$('railHelp').textContent+=' · Swipe or use the arrows';
  $('number').textContent='Beat '+pad(active+1)+' / '+pad(rows.length)+'   ·   '+(r.continuous?'Keep rolling · ':'')+'Take '+pad(r.take);
  $('place').textContent=r.place;$('duration').textContent=sec(r.frames)+' s';
  $('beatTitle').textContent=r.title;$('action').textContent=r.action;

@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from myzing.creative import brainstorm, director, evidence, library, plan, sound, storyboard, taste
+from myzing import storage
+from myzing.creative import brainstorm, director, evidence, library, plan, prepare, sound, storyboard, taste
 from myzing.factory import tools
 from test_creative import _answer, _json, _save, indexed  # noqa: F401
 from test_factory_brand_kit import browser_tools  # noqa: F401
@@ -268,6 +269,58 @@ def test_shot_list_and_assembly_share_one_take_for_several_beats(indexed, tmp_pa
         storyboard.numbered(takes, 2)
     result = _json(capsys, "plan", "Changed", "--board", source, "--seconds", 9, "--out", dest, code=1)
     assert "Edit directions" in result["error"]
+
+
+def test_crew_can_prepare_and_assemble_without_the_private_library(indexed, tmp_path, capsys):
+    data = storyboard.make_plan(draft(indexed, checked=True))
+    # Keep the plan only. The crew has no saved films, library credentials or notes.
+    shoot = tmp_path / "crew"
+    takes = shoot / "Takes"
+    takes.mkdir(parents=True)
+    (takes / "01.mp4").write_bytes(b"crew footage")
+    evidence.save(shoot / "plan.json", data)
+    with storage.use_workspace(tmp_path / "fresh"):
+        result = _json(capsys, "prepare", shoot / "plan.json")
+        assert result["ready_to_assemble"]
+        _json(capsys, "assemble", shoot / "plan.json", "--takes", takes, "--out", shoot / "crew.json")
+        assert len(evidence.read(shoot / "crew.json")["clips"]) == 1
+        assert not library.folder().exists()
+        with pytest.raises(ValueError, match="film.json"):
+            taste.record(data, "completion", 74, 67)
+        broken = deepcopy(data)
+        broken["shots"][0]["reference"]["film"] = "../wrong"
+        broken["id"] = plan._identity(broken)
+        with pytest.raises(ValueError, match="Invalid reference"):
+            prepare.inspect(broken, takes)
+        with pytest.raises(ValueError, match="Invalid reference"):
+            plan.assemble(broken, [takes / "01.mp4"])
+
+
+def test_pitch_folder_cannot_mix_two_brainstorms(indexed, tmp_path, capsys, monkeypatch):
+    request = tmp_path / "request.json"
+    evidence.save(request, spec(indexed))
+    dest = tmp_path / "out"
+    with plan.claim(dest):
+        error = _json(capsys, "brainstorm", "--brief", request, "--packet-only", "--out", dest, code=1)
+        assert "saving here" in error["error"]
+    assert not (dest / "brief.json").exists()
+    reply = tmp_path / "answers.json"
+    evidence.save(reply, answers())
+    packet = _json(capsys, "brainstorm", "--brief", request, "--packet-only", "--out", dest)
+    ideas = tmp_path / "ideas"
+    original = storyboard.render
+
+    def competing_save(*args, **kwargs):
+        page = original(*args, **kwargs)
+        ideas.mkdir()
+        (ideas / "ideas.html").write_bytes(b"other completed pitches")
+        return page
+
+    monkeypatch.setattr(storyboard, "render", competing_save)
+    error = _json(capsys, "brainstorm", "--brief", packet["file"], "--answer", reply, "--out", ideas, code=1)
+    assert "empty folder" in error["error"]
+    assert (ideas / "ideas.html").read_bytes() == b"other completed pitches"
+    assert not list(ideas.glob("idea-*.json"))
 
 
 def test_staged_plan_rechecks_even_if_id_recomputed(indexed):

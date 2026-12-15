@@ -95,7 +95,7 @@ def _cut(path, data, aspect):
 
 def inspect(data, folder, *, starts=(), cut=None, portrait=False):
     """Read metadata only. A technical match does not clear a film for publication."""
-    plan.check_plan(data)
+    plan.check_plan(data, require_library=False)
     if folder is not None:  # A fresh example has no recordings to inspect.
         folder = Path(folder).expanduser().resolve()
         if folder.exists() and not folder.is_dir():
@@ -124,11 +124,18 @@ def inspect(data, folder, *, starts=(), cut=None, portrait=False):
 def write(report, path):
     """Write a portable snapshot. No footage, raw transcript or machine paths needed."""
     out = library.export_path(Path(path))
+    if out.suffix.lower() != ".html":
+        raise ValueError("Choose a new .html file for this shoot report.")
+    with plan.claim(out.parent):
+        return write_claimed(report, out)
+
+
+def write_claimed(report, out):
+    """The example writer already owns the shoot folder."""
     if out.suffix.lower() != ".html" or out.exists():
         raise ValueError("Choose a new .html file for this shoot report.")
     template = storyboard.template("prepare.html")
     text = json.dumps(report, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     raw = text.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
-    out.parent.mkdir(parents=True, exist_ok=True)
     _write_atomic(out, template.replace("__REPORT__", raw))
     return str(out)

@@ -58,12 +58,25 @@ def sounds(query=""):
 
 
 def _output(data, path, *, internal=False):
-    path = path.resolve() if internal else library.export_path(path)
-    if path.exists() and evidence.read(path) != data:
-        raise ValueError(f"{path.name} already exists. Choose a new file.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    evidence.save(path, data)
+    if internal:  # Draft writers already own the library lock.
+        return _save_json(data, path.resolve())
+    path = library.export_path(path)
+    with plan.claim(path.parent):
+        return _save_json(data, path)
+
+
+def _save_json(data, path):
+    if path.exists():
+        if evidence.read(path) != data:
+            raise ValueError(f"{path.name} already exists. Choose a new file.")
+    else:
+        evidence.save(path, data)
     return {"file": str(path)}
+
+
+def _empty_pitch_folder(dest):
+    if dest.exists() and (not dest.is_dir() or any(p.name != plan.EXPORT_LOCK for p in dest.iterdir())):
+        raise ValueError("Choose a new or empty folder for the pitches.")
 
 
 def _refresh():
@@ -122,19 +135,22 @@ def execute(a):
             return dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
                         schema=brainstorm._schema(len(anchors)), anchors=anchors)
         dest = library.export_path(a.out)
-        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
-            raise ValueError("Choose a new or empty folder for the pitches.")
+        _empty_pitch_folder(dest)
         if a.packet_only:
             if a.answer:
                 raise ValueError("Choose a packet or an answer.")
-            return _output(dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
-                                schema=brainstorm._schema(len(anchors)), anchors=anchors), dest / "brief.json")
+            with plan.claim(dest):
+                _empty_pitch_folder(dest)
+                return _save_json(dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
+                                       schema=brainstorm._schema(len(anchors)), anchors=anchors), dest / "brief.json")
         boards = (brainstorm._boards(spec, anchors, _document(a.answer, 300_000)) if a.answer is not None else
                   brainstorm.generate(spec, model=a.model, projector=a.projector, llama=a.llama))
         refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]})
         html = storyboard.render(refs, initial=boards[0], key=director.revision(boards), pitches=boards)
-        paths = [_output(b, dest / f"idea-{i}.json")["file"] for i, b in enumerate(boards, 1)]
-        storage._write_atomic(dest / "ideas.html", html)
+        with plan.claim(dest):
+            _empty_pitch_folder(dest)
+            paths = [_save_json(b, dest / f"idea-{i}.json")["file"] for i, b in enumerate(boards, 1)]
+            storage._write_atomic(dest / "ideas.html", html)
         return {"ideas": str(dest / "ideas.html"), "boards": paths}
     if cmd == "sync":
         from . import inbox
@@ -209,7 +225,7 @@ def execute(a):
     if cmd == "assemble":
         saved = evidence.read(a.plan)
         if a.takes:
-            plan.check_plan(saved)
+            plan.check_plan(saved, require_library=False)
             a.clip = storyboard.numbered(a.takes, len(storyboard.takes(saved)))
         data = plan.assemble(saved, a.clip, a.start, portrait=a.portrait, music=a.music)
         return {**_output(data, a.out), "render": f'zing render "{a.out}"'}

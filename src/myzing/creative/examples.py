@@ -55,7 +55,7 @@ def _write(name, dest):
         evidence.save(target, board)
     takes.mkdir(exist_ok=True)
     if not rehearsal.exists():
-        prepare.write(prepare.inspect(data, None), rehearsal)
+        prepare.write_claimed(prepare.inspect(data, None), rehearsal)
     return dict(example=name, title=data["product"], plan=str(file), board=str(target),
                 storyboard=str(dest / "storyboard.html"), shot_list=str(dest / "shot-list.md"),
                 rehearsal=str(rehearsal),
