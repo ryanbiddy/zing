@@ -99,7 +99,8 @@ class CaptionsResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def read_captions(media_path: Path, duration: float, *, local_models_only: bool = False) -> CaptionsResult:
+def read_captions(media_path: Path, duration: float, *, local_models_only: bool = False,
+                  observations_out: list[Observation] | None = None) -> CaptionsResult:
     result = CaptionsResult(warnings=[sampling_note(duration)])
     if not finite(duration) or duration <= 0:
         result.warnings.append("caption OCR skipped: unknown duration")
@@ -151,6 +152,8 @@ def read_captions(media_path: Path, duration: float, *, local_models_only: bool 
             prev_frame, prev_lines = frame, lines
     except Exception as e:
         result.warnings.append(f"caption OCR failed while reading frames: {e}")
+        if observations_out is not None:
+            observations_out.extend(observations)
         return result
 
     if no_scores:
@@ -160,6 +163,10 @@ def read_captions(media_path: Path, duration: float, *, local_models_only: bool 
             f"caption OCR: {errors} frame(s) failed to OCR and were treated "
             "as empty"
         )
+    # A post, title card or caller ID can be the point of a shot. Keep the
+    # time-aligned screen separate from the caption track for opt-in callers.
+    if observations_out is not None:
+        observations_out.extend(observations)
     corrections: list[dict[str, Any]] = []
     result.captions, overlay_notes = cluster_regions(observations, duration, corrections=corrections)
     result.warnings.extend(overlay_notes)

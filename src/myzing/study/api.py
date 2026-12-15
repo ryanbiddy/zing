@@ -56,6 +56,7 @@ def study(
     reference_metadata: dict | None = None,
     ref_start=None, ref_end=None, reference_range=None,
     analysis_seconds=None, analysis_max_side=None,
+    screen_observations: list[captions_mod.Observation] | None = None,
 ) -> Breakdown:
     """Measure one video (URL or local path) into a persisted Breakdown.
 
@@ -181,6 +182,7 @@ def study(
             caps_r = captions_mod.read_captions(
                 ing.media_path, ing.meta.duration,
                 **({"local_models_only": True} if local_models_only else {}),
+                **({"observations_out": screen_observations} if screen_observations is not None else {}),
             )
         warnings += caps_r.warnings
         provenance.update(caps_r.provenance)

@@ -52,6 +52,7 @@ Node 20+, the sidecar or a browser is missing or unusable.
 | `zing cover` | Create a cover from a local frame or video with `new`, fill in the source and text, then `check` and `render`. Use `styles` for the fields and sizes, and `prompt` for writing guidance. |
 | `zing lesson` | Plan, voice and render a sourced concept lesson. Use `check --plan-only` before drawing and `tight --sheet` to inspect each spoken line. |
 | `zing story` | Start and build a narrated video with `cutout`, `headline`, `scrapbook` or `comic`: `new`, `prompt`, `check`, `voice`, `heads`, `images`, `find`, `fetch`, `render`, `build`. `new`, `check`, `heads`, `render` and `build` accept `--look NAME`. No source footage or publishing. |
+| `zing creative` | Study a launch video, a Lowkey film or a Uoink save. Find timestamped creative choices, review the evidence and plan an original edit. `study --suggest` uses a local vision model. |
 | `zing playbook` | Scout niches and view growth from public metadata. List/import contrasting Shorts, measure local media, request blind Gemini notes, and distill patterns. Video fetching requires `measure --download`; `notes` sends public URLs using `GEMINI_API_KEY`. CLI only; no automatic publication. |
 | `zing fonts` | List/fetch the pinned font library or rank candidates from saved caption geometry; matching stays offline. |
 | `zing project` | Init, scan, status, find-reference, resolve-reference and study-reference; verified local reuse without web fallback. |
@@ -201,6 +202,23 @@ Use `zing studio --resume <project>` to reopen it with its settings and edits.
 
 `zing factory serve <project> --port N` accepts ports from 0 to 65535.
 The default is 8765. Use `--port 0` for any free port.
+
+## Creative study
+
+```text
+zing creative study launch.mp4
+zing creative study "path to saved Uoink folder"
+zing creative packet FILM_ID --out evidence.json
+zing creative review FILM_ID answer.json
+zing creative find "tweet screenshots" --status director
+zing creative plan "New product" --board zing-picks.json --out my-cut
+```
+
+The study prints an offline player path and a film ID. The packet includes the
+review format, timed dialogue, screen text and paths to available footage. Inspect
+the source before writing the answer. A still can show a post. Only moving
+footage can show the transition into it. See the
+[creative library guide](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md).
 
 ## Hand-off with Uoink
 

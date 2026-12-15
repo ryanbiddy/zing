@@ -76,6 +76,31 @@ The remote service sees an ordinary download request, including your IP address.
 Local source clips are not uploaded to match a reference.
 Factory page captures block known ad and analytics hosts before DNS lookup and omit those requests from the network ledger.
 
+## Creative library
+
+[Creative study](CREATIVE.md) keeps a private library under `ZING_HOME/creative`.
+A video import stores a playable copy, sampled pictures and measurements. The
+offline player embeds screen text, timed speech, source links and notes. Keep
+the whole directory private. A rescan reads local pictures. It can update the
+searchable text without downloading the video. A local Uoink folder import reads that item’s
+sidecar and referenced files. An item ID requests kept media and metadata
+from the configured Uoink peer. A missing movie does not trigger a web fetch.
+
+`zing creative catalog` requests Lowkey’s public gallery. Studying a `lowkey:`
+reference requests the gallery and selected video. A direct public video URL
+uses the ordinary study downloader. Following an original-source link in the
+player opens that site in your browser.
+
+`suggest` runs your specified local vision executable in offline mode with
+sampled pictures and transcript fragments. The executable and model files
+must come from a source you trust. A director packet contains local paths and
+source evidence. If you give it to a cloud agent, that agent can receive the
+contents you share. Browser choices, checked notes and shot selections use
+browser storage until you export and import them. Imported results and their
+baselines are in the local index. An exported result includes its shot plan.
+Zing does not fetch
+audience analytics or publish the edit.
+
 ## Uoink peer
 
 Doctor and suite-aware commands can probe Uoink over loopback HTTP, including
