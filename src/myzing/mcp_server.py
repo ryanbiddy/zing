@@ -2530,7 +2530,7 @@ def h_creative_plan(product: str, out: str, board: dict[str, Any] | str | None =
                     picks: list[str] | None = None, directions: list[str] | None = None,
                     durations: list[float] | None = None, seconds: float | None = None,
                     metric: str = "hold-3s") -> dict[str, Any]:
-    """Create an original shoot with plan.json, shot-list.md, storyboard.html, rehearse.html and a Takes folder. Pass your edited storyboard object or exported JSON path from the player, creative_example or creative_brainstorm. Or use checked note IDs with your own directions and durations or total seconds."""
+    """Create a shoot with plan.json, shot-list.md, storyboard.html, rehearse.html and a Takes folder. Pass a storyboard object or JSON path. After browser edits use the latest Export board download (zing-board-export.json). The board from creative_example and boards from creative_brainstorm hold the originals. Or use checked note IDs with your own directions and durations or total seconds."""
     from myzing.creative import agent
     return agent.call("plan", product=product, out=agent.path(out), board=agent.document(board), pick=picks or [],
                       direction=directions or [], duration=durations or [], seconds=seconds, metric=metric)
@@ -2540,7 +2540,7 @@ def h_creative_plan(product: str, out: str, board: dict[str, Any] | str | None =
 def h_creative_prepare(plan: str, takes: str | None = None, starts: list[float] | None = None,
                        cut: str | None = None, portrait: bool = False,
                        out: str | None = None) -> dict[str, Any]:
-    """Group by location, check numbered recordings and identify the first beat lost after each start offset. Defaults to Takes beside plan.json. Optional cut checks the export. Set out to a new HTML path for rehearsal, teleprompter and pickups. No upload."""
+    """Group by location, check numbered recordings and identify the first beat lost after each start offset. Defaults to Takes beside plan.json. A supplied folder must exist and match the plan's take numbers. Optional cut checks the export. Set out to a new HTML path for rehearsal, teleprompter and pickups. No upload."""
     from myzing.creative import agent
     return agent.call("prepare", plan=agent.path(plan), takes=agent.path(takes) if takes else None,
                       start=starts or [], cut=agent.path(cut) if cut else None, portrait=portrait,
@@ -2551,7 +2551,7 @@ def h_creative_prepare(plan: str, takes: str | None = None, starts: list[float] 
 def h_creative_assemble(plan: str, out: str, takes: str | None = None, clips: list[str] | None = None,
                         starts: list[float] | None = None, portrait: bool = False,
                         music: str | None = None) -> dict[str, Any]:
-    """Bind your own recordings to plan.json. Choose a numbered Takes folder or a list of paths, one per take. Optional starts are seconds. Supply only cleared local music. Pass the output JSON file to render_edl."""
+    """Bind your own recordings to plan.json. Choose the plan's numbered Takes folder. To reuse footage from another plan, supply clips explicitly in the new order, one per take. Optional starts are seconds. Supply only cleared local music. Pass the output JSON file to render_edl."""
     from myzing.creative import agent
     if takes and clips:
         raise ValueError("Choose numbered takes or individual clips.")

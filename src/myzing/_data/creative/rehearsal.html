@@ -8,7 +8,10 @@
 #cue-rehearsal button:hover{text-decoration:underline}
 #cue-rehearsal .cue-primary,#cue-rehearsal button[aria-pressed=true]{background:#ffd23f;color:#111a26;border-color:#ffd23f}
 .cue-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
-#cue-card{padding:clamp(16px,4vh,40px) 0;flex:1 1 auto;overflow:auto}
+#cue-card{padding:clamp(12px,2.4vh,24px) 0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
+#cue-timing{font-size:15px;font-weight:650;color:#ffd23f;margin:0 0 6px;font-variant-numeric:tabular-nums}
+#cue-camera,#cue-sound{font-size:clamp(14px,2.25vw,18px);line-height:1.35;color:#cbd2da;margin:9px 0 0}
+#cue-card p:empty{display:none}
 #cue-now{font-size:clamp(20px,4vw,32px);color:#fff6ed;font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:0}
 #cue-words{font-size:clamp(30px,6vw,62px);line-height:1.12;font-weight:780;letter-spacing:-.03em;margin:14px 0}
 #cue-doing{font-size:clamp(17px,3vw,25px);line-height:1.35;margin:0}
@@ -20,7 +23,8 @@
 <dialog id="cue-rehearsal" aria-labelledby="cue-take">
   <div class="cue-controls"><strong id="cue-take"></strong><button id="cue-close">Close</button></div>
   <div id="cue-card" aria-live="polite" aria-atomic="true">
-    <h2 id="cue-now"></h2><p id="cue-words"></p><p id="cue-doing"></p><p id="cue-upcoming"></p>
+    <p id="cue-timing"></p><h2 id="cue-now"></h2><p id="cue-words"></p><p id="cue-doing"></p>
+    <p id="cue-sound"></p><p id="cue-camera"></p><p id="cue-upcoming"></p>
   </div>
   <progress id="cue-clock" aria-label="Rehearsal time"></progress>
   <div class="cue-controls">
@@ -37,9 +41,13 @@ function stage(sec){
  const i=current.beats.findIndex(b=>sec*fps<b.end_frame);
  const k=sec<0?'count'+Math.ceil(-sec):String(i);if(mark===k)return;mark=k;
  const b=current.beats[i];
+ const duration=b?(b.end_frame-(current.beats[i-1]?.end_frame||0))/fps:0;
+ $('timing').textContent=b?'Beat '+b.number+' · '+duration.toFixed(2)+' s':'';
  $('now').textContent=sec<0?'Get in position':b?b.title:'Cut';
  $('words').textContent=sec<0?Math.ceil(-sec):b?.line||'';
  $('doing').textContent=sec<0?current.beats[0].camera:b?.action||'Check the ending before moving on.';
+ $('sound').textContent=b?.sound?'Sound · '+b.sound:'';
+ $('camera').textContent=sec>=0&&b?.camera?'Camera · '+b.camera:'';
  $('upcoming').textContent=sec<0?current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
  $('card').scrollTop=0;
 }

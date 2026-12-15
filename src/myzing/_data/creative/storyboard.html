@@ -38,12 +38,15 @@ main{padding-block:clamp(20px,2.4vw,38px) 70px}
 #controls{margin:5px 0 22px;flex-wrap:nowrap}#clock{font-variant-numeric:tabular-nums;font-weight:650;font-size:14px}#controls button{min-width:42px}
 .layout{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(310px,1fr);gap:clamp(24px,3.2vw,54px);align-items:start}
 .layout>*,.lineup>*{min-width:0}#frame{position:relative;border-radius:12px;overflow:hidden;background:#112237;aspect-ratio:16/9;max-height:65vh;margin:auto}
-#frame.portrait{aspect-ratio:9/16;max-width:100%;height:min(58vh,600px);max-height:none}
+#frame.portrait{aspect-ratio:9/16;width:min(100%,33vh,338px);max-height:none}
 #frame svg,#frame img{width:100%;height:100%;display:block;object-fit:contain}#frame .photo{width:200%;height:200%;max-width:none;position:absolute;object-fit:fill}
 #super{position:absolute;left:9%;right:9%;bottom:10%;text-align:center;line-height:1.35;font-weight:750;letter-spacing:-.018em;font-size:clamp(15px,1.55vw,26px);color:white}
 #super span{background:#111;box-decoration-break:clone;-webkit-box-decoration-break:clone;padding:1px 6px;border-radius:3px;white-space:pre-wrap}
 #frame.portrait #super{bottom:21%;font-size:clamp(14px,1.35vw,19px)}
 .screenrow{margin:0 0 12px}.switch{gap:4px}.switch button{font-size:14px;border:0;min-height:40px;padding:7px 11px}
+#setNotes{display:none}
+#rail.vertical .mini{aspect-ratio:auto;height:99px}
+#rail.vertical .thumb{flex-basis:135px}
 #caption{margin:10px 1px 16px}.directions{border-top:1px solid var(--line)}
 .directions div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:11px;padding-block:12px;border-bottom:1px solid var(--line)}
 dt{font-size:14px;color:var(--dim);font-weight:650}dd{margin:0;font-size:16px;line-height:1.47}
@@ -70,7 +73,16 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 #pitchTitle{margin-right:auto}#sourceChoices{max-height:190px;overflow:auto;padding:8px 2px}#sourceChoices label{font-weight:500;margin:7px 0}
 @media(max-width:920px){.layout{grid-template-columns:1fr 1fr;gap:22px}.directions div{display:block}dt{margin-bottom:3px}#credit{display:block}#credit img{max-width:230px;margin-bottom:10px}}
 @media(max-width:760px){.layout{display:block}.lede{margin-bottom:12px}.brand{gap:11px}.brand b{font-size:24px}header .row{gap:5px}button,.btn{padding:8px 10px;font-size:14px}#rail{gap:9px}.thumb{flex-basis:119px}.thumb .short{font-size:13px}.thumb .mini{aspect-ratio:1.88}.thumb small{font-size:11px}#controls{gap:6px;margin-bottom:13px}#clock{font-size:12px}
-#frame.portrait{height:min(47svh,465px)}.switch button{padding-inline:9px;min-height:42px}.screenrow{margin-bottom:9px}
+#frame.portrait{width:min(100%,28svh,260px)}.switch button{padding-inline:9px;min-height:42px}.screenrow{margin-bottom:9px}
+#rail.vertical .mini{height:78px}#rail.vertical .thumb{flex-basis:118px}
+#stageArea.vertical figure{display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#stageArea.vertical #frame{margin:0 auto}
+#stageArea.vertical #setNotes{display:block}
+#stageArea.vertical #setNotes p{font-size:15px;line-height:1.35;color:var(--dim)}
+#stageArea.vertical #setNotes .lineCue{font-weight:700;font-size:17px;color:var(--ink)}
+#stageArea.vertical #setNotes p+p{margin-top:12px}
+#stageArea.vertical #caption{grid-column:1/-1;margin-top:0}
+#scene:has(#stageArea.vertical) #directions .inFrame{display:none}
 #credit{display:grid;grid-template-columns:minmax(95px,28%) 1fr;gap:12px;margin-top:22px}.directions div{display:grid;grid-template-columns:68px 1fr;gap:10px}
 #cameraSide{display:contents}#stageArea{margin-bottom:16px}.layout{display:flex;flex-direction:column;gap:0}.layout>*{width:100%}#credit{order:3}
 #action{margin-top:10px}#beatTitle{margin-top:4px}#caption{font-size:13px;margin-bottom:7px}.call{grid-template-columns:1fr}.call .pic{max-width:230px}.call svg{max-height:220px}
@@ -103,8 +115,8 @@ __REHEARSAL_STYLE__
 <div id="scene" class="layout">
 <section id="cameraSide" aria-label="Composition">
 <div id="stageArea">
-<div class="row spread screenrow"><div class="switch"><button id="sketch">Blocking</button><button id="photo">Target photo</button><button id="original">Reference</button></div><small id="duration"></small></div>
-<figure><div id="frame"></div><figcaption id="caption" class="meta"></figcaption></figure>
+<div class="row spread screenrow"><div class="switch"><button id="sketch">Blocking</button><button id="photo">Target photo</button><button id="original">Reference</button></div><small id="duration"></small><button id="rehearse">Rehearse take</button></div>
+<figure><div id="frame"></div><div id="setNotes"></div><figcaption id="caption" class="meta"></figcaption></figure>
 </div>
 <div id="credit"></div>
 </section>
@@ -112,7 +124,7 @@ __REHEARSAL_STYLE__
 <div class="row spread directorHead"><p id="number" class="eyebrow"></p><p id="place" class="meta"></p></div>
 <h2 id="beatTitle" tabindex="-1"></h2><p id="action"></p>
 <dl id="directions" class="directions"></dl>
-<div class="row btools"><button class="main" id="edit">Edit beat</button><button id="rehearse">Rehearse take</button><button id="mark">Mark filmed</button><button id="addBeat">Add beat</button></div>
+<div class="row btools"><button class="main" id="edit">Edit beat</button><button id="mark">Mark filmed</button><button id="addBeat">Add beat</button></div>
 </section>
 </div>
 <section id="callList" aria-label="Takes by location" hidden></section>
@@ -240,7 +252,7 @@ function sketch(pose,vertical=false,flip=false){
   }
   art=group(x,y,s,hands(body))+box(-2,table,W+4,H-table+4,0,'#d9b887',ink,2)+group(x,y,s,front);
  }else if(['meeting','thumb','wave','mug'].includes(pose)){
-  const table=vertical?484:291,s=vertical?3.3:2.25,x=X,y=table-80*s;
+  const table=vertical?447:291,s=vertical?2.78:2.25,x=X,y=table-80*s;
   bg=box(0,0,W,H,0,'#f4e9d8','none')+box(7,15,W*.21,118,4,'#c19b78',line,2)+
    box(23,41,W*.12,62,1,'#fff9e7',line,1)+path('M'+(W-37)+' 0l-88 '+H,line,1);
   const cup=(a,b)=>group(a,b,1,path('M8 -7Q27 -9 18 6L8 8',ink,3)+box(-11,-10,22,24,4,'#3367b8',ink,1.8)+path('M-8 -7H8','#83a4da',1.8));
@@ -253,7 +265,7 @@ function sketch(pose,vertical=false,flip=false){
   const right=raised?arm('M19 29L44 58L44 13',45,13)+cup(34,12):
     arm('M18 32L36 64L5 76',5,76);
   art=group(x,y,s,green(jacket()+head(0,0,pose==='wave'?0:-.45)+right+left));
-  art+=box(-2,table,W+4,H-table+5,0,'#d9b887',ink,2)+laptop(W*.09,table+38,vertical?1.45:1.86);
+  art+=box(-2,table,W+4,H-table+5,0,'#d9b887',ink,2)+laptop(W*(vertical ? .19 : .13),table+38,vertical?1.45:1.86);
   if(!raised)art+=group(W*.79,table+27,s,cup(0,-12));
   if(raised)marks+=arrow(x+36*s,table-7,x+35*s-(x+36*s),-45*s);
   if(pose==='wave')marks=path('M'+(x-42*s)+' '+(y-25)+'q-26 1 -29 23m23 -41q-30 3 -34 33',bright,4);
@@ -396,9 +408,12 @@ function drawHeader(rows){
 }
 function drawRail(rows){
  const rail=$('rail');rail.replaceChildren();
+ const vertical=project.aspect==='9:16';
+ rail.classList.toggle('vertical',vertical);
+ $('stageArea').classList.toggle('vertical',vertical);
  for(const r of rows){
   const b=button('',()=>jump(r.i)),box=el('div',undefined,'mini');b.className='thumb';
-  box.innerHTML=sketch(r.pose,false,r.flip);
+  box.innerHTML=sketch(r.pose,vertical,r.flip);
   const t=el('span',pad(r.i+1)+(filmed.has(r.take)?' ✓':''),'idx'+(filmed.has(r.take)?' logged':''));
   box.append(t);b.append(box,el('span',r.title,'short'),el('small',(r.continuous?'Keep rolling':'Take '+pad(r.take))+'  ·  '+sec(r.frames)+'s'));
   b.setAttribute('aria-label','Beat '+(r.i+1)+' · '+r.title);rail.append(b);
@@ -460,9 +475,14 @@ function drawScene(rows){
  $('place').textContent=r.place;$('duration').textContent=sec(r.frames)+' s';
  $('beatTitle').textContent=r.title;$('action').textContent=r.action;
  const directions=$('directions');directions.replaceChildren();
+ const notes=$('setNotes');notes.replaceChildren();
  for(const [name,value,kind] of [['Say',r.line,'said'],['Camera',r.camera],['On screen',r.text],['Sound',r.sound],
   [rows[active+1]?.continuous?'Next cue':'Cut',r.cut]]){
   if(!value)continue;const div=el('div');div.append(el('dt',name),el('dd',value,kind));directions.append(div);
+  if(name==='Say'||name==='Sound'||name==='Camera'){
+   div.className='inFrame';
+   notes.append(el('p',name==='Say'?value:name+' · '+value,name==='Say'?'lineCue':''));
+  }
  }
  $('mark').textContent=filmed.has(r.take)?'✓ Take '+pad(r.take)+' filmed':'Mark take '+pad(r.take)+' filmed';
  $('mark').setAttribute('aria-pressed',String(filmed.has(r.take)));
@@ -504,7 +524,7 @@ $('prev').onclick=()=>jump(active-1);$('next').onclick=()=>jump(active+1);
 $('rehearse').onclick=()=>{
  stop();
  const rows=timeline(),take=rows[active].take,group=rows.filter(r=>r.take===take);
- const beats=group.map(r=>({...r,end_frame:r.end-group[0].start}));
+ const beats=group.map(r=>({...r,number:r.i+1,end_frame:r.end-group[0].start}));
  window.rehearseTake({take,beats,required:beats.at(-1).end_frame/30},30);
 };
 for(const which of ['sketch','photo','original'])$(which).onclick=()=>{view=which;drawScene(timeline())};
@@ -557,7 +577,7 @@ function use(board,index=null,stored=null){
 $('mark').onclick=()=>{const n=timeline()[active].take;if(filmed.has(n))filmed.delete(n);else filmed.add(n);draw()};
 $('order').onclick=()=>{byPlace=!byPlace;draw()};
 $('print').onclick=()=>{stop();calls(timeline());window.print()};
-$('download').onclick=()=>{exportJson(project,'zing-storyboard.json');status('Board exported. Open the JSON in Zing Creative to make the edit plan.')};
+$('download').onclick=()=>{exportJson(project,'zing-board-export.json');status('Board exported. Use the file you just downloaded with creative plan in a fresh folder.')};
 
 for(const b of document.querySelectorAll('dialog .close'))b.onclick=()=>b.closest('dialog').close();
 const edit=$('editForm').elements,settings=$('setupForm').elements,pitch=$('ideaForm').elements;

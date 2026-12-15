@@ -55,7 +55,7 @@ for(const text of report.reminders){const label=add($('reminders'),'label');add(
 function takeCard(t){
  const a=add($('list'),'article'),top=add(a,'div','','row'),heading=add(top,'div');
  add(heading,'h2',pad(t.take)+' · '+t.beats[0].title);
- add(heading,'p',[t.file,t.required.toFixed(2)+' s',t.places.join(' / ')].join(' · '),'meta');
+ add(heading,'p',[t.file,t.required.toFixed(2)+' s needed',t.places.join(' / ')].join(' · '),'meta');
  const rehearse=add(top,'button','Rehearse','primary');rehearse.setAttribute('aria-label','Rehearse take '+pad(t.take));rehearse.onclick=()=>window.rehearseTake(t,report.fps);
  if(!report.practice)add(a,'p',t.state==='ready'?'Ready to cut from '+t.start.toFixed(2)+' s.':t.action,t.state==='ready'?'':'warn');
  if(t.candidates)add(a,'p',t.candidates.join(', '));

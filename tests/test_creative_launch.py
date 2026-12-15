@@ -197,6 +197,7 @@ def test_prepare_uses_picture_clock_and_checks_start_offsets(zing_workspace, tmp
     assert report["pickups"] == [1] and report["setups"] == [{"place": "Desk", "takes": [1]}]
     assert row["state"] == "short" and row["first_missing_beat"] == 7
     assert row["short_by"] == .1 and "0.400s" in row["action"]
+    assert "0.400s or earlier" in row["action"]
     with pytest.raises(ValueError, match="through"):
         plan.assemble(data, [folder / "01.mov"], [.5])
     report = prepare.inspect(data, folder, starts=[.4])
@@ -212,6 +213,71 @@ def test_prepare_uses_picture_clock_and_checks_start_offsets(zing_workspace, tmp
     assert row["state"] == "ambiguous" and set(row["candidates"]) == {"01.mov", "01.mp4"}
     with pytest.raises(ValueError, match="folder"):
         prepare.inspect(data, file)
+
+
+def test_pickup_distinguishes_a_late_start_from_a_short_recording(zing_workspace, tmp_path, monkeypatch):
+    info = examples.write("mugs", tmp_path / "demo")
+    data = evidence.read(Path(info["plan"]))
+    folder = Path(info["takes_folder"])
+    (folder / "01.mp4").touch()
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(23.6))
+    report = prepare.inspect(data, folder, starts=[1])
+    row = report["takes"][0]
+    assert row["first_missing_beat"] == 7
+    assert "Starting at 1.000s leaves 22.600s" in row["action"]
+    assert "take 01 to 0.000s and run Prepare again" in row["action"]
+    assert "earlier" not in row["action"]
+    assert "joke" in report["reminders"][1] and "product" not in report["reminders"][1]
+    assert prepare.inspect(data, folder, starts=[0])["ready_to_assemble"]
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(23.6128))
+    assert "0.012s or earlier" in prepare.inspect(data, folder, starts=[1])["takes"][0]["action"]
+    assert prepare.inspect(data, folder, starts=[.012])["ready_to_assemble"]
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(22.6))
+    assert "Record through 23.600s" in prepare.inspect(data, folder)["takes"][0]["action"]
+
+
+def test_numbered_takes_cannot_shift_to_a_revised_plan(zing_workspace, tmp_path, monkeypatch, capsys):
+    info = mcp.h_creative_example("park", str(tmp_path / "old"))
+    old = Path(info["takes_folder"])
+    board = evidence.read(Path(info["board"]))
+    assert "zing-board-export.json" in info["next"]
+    board["shots"].pop(2)
+    board["shots"][-1]["line"] = "What about another planet?"
+    exported = tmp_path / "zing-board-export.json"
+    evidence.save(exported, board)
+    revised = mcp.h_creative_plan("New order", str(tmp_path / "revised"), board=str(exported))
+    assert revised["takes"] == 6 and info["takes"] == 7
+    assert board["shots"][-1]["line"] in Path(revised["rehearsal"]).read_text(encoding="utf-8")
+    assert board["shots"][-1]["line"] not in Path(info["board"]).read_text(encoding="utf-8")
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(w=1920, h=1080))
+    for n in range(1, 8):
+        (old / f"{n:02}.mp4").touch()
+    assert mcp.h_creative_prepare(info["plan"])["ready_to_assemble"]
+    out = tmp_path / "edit.json"
+    for folder, message in [(old, "different plan"), (tmp_path / "typo", "existing folder")]:
+        check = mcp.h_creative_prepare(revised["plan"], takes=str(folder))
+        assert not check["ok"] and message in check["error"]
+        error = _json(capsys, "assemble", revised["plan"], "--takes", folder, "--out", out, code=1)
+        assert message in error["error"] and not out.exists()
+    files = [str(old / f"{n:02}.mp4") for n in (1, 2, 4, 5, 6, 7)]
+    assert mcp.h_creative_assemble(revised["plan"], str(out), clips=files)["ok"]
+    assert [Path(c["src"]).name for c in evidence.read(out)["clips"]] == [Path(f).name for f in files]
+
+
+def test_prepare_distinguishes_an_empty_shoot_from_an_explicit_typo(zing_workspace, tmp_path, capsys):
+    info = examples.write("mugs", tmp_path / "original")
+    file = tmp_path / "crew-plan.json"
+    file.write_bytes(Path(info["plan"]).read_bytes())
+    assert _json(capsys, "prepare", file)["pickups"] == [1]
+    missing = tmp_path / "Takes"
+    assert "existing folder" in _json(capsys, "prepare", file, "--takes", missing, code=1)["error"]
+    missing.mkdir()
+    assert _json(capsys, "prepare", file, "--takes", missing)["pickups"] == [1]
+    (missing / "02.MOV").touch()
+    assert "Take 02" in _json(capsys, "prepare", file, code=1)["error"]
+    out = tmp_path / "extra.json"
+    assert "Take 02" in mcp.h_creative_assemble(str(file), str(out))["error"]
+    assert not out.exists()
 
 
 def test_study_validates_the_staged_copy_before_other_readers(zing_workspace, tmp_path, monkeypatch):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from myzing.storage import _write_atomic
@@ -67,8 +68,15 @@ def _take(folder, index, beats, start, aspect):
     if available + .0001 < need:
         first = next(b for b in beats if b["end_frame"] / plan.FPS > available + .0001)
         gap = need - available
-        fix = (f"Start at or before {media['seconds']-need:.3f}s." if media["seconds"] >= need
-               else f"Record through {start+need:.3f}s.")
+        if media["seconds"] >= need:
+            # Never round the last usable start up to a trim that fails the next check.
+            latest = math.floor((media["seconds"] - need + 1e-9) * 1000) / 1000
+            earlier = " or earlier" if latest else ""
+            fix = (f"Starting at {start:.3f}s leaves {max(0, available):.3f}s. "
+                   f"If the action starts sooner, set the start for take {index:02} to {latest:.3f}s{earlier} "
+                   f"and run Prepare again. Otherwise record through {start+need:.3f}s.")
+        else:
+            fix = f"Record through {start+need:.3f}s."
         return dict(row, state="short", short_by=round(gap, 5), first_missing_beat=first["number"],
                     action=f"Short by {gap:.3f}s at beat {first['number']} ({first['title']}). {fix}")
     return dict(row, state="ready", action="Check the performance and the cut.")
@@ -93,13 +101,11 @@ def _cut(path, data, aspect):
                 state="mismatch" if issues else "review" if warnings else "matched")
 
 
-def inspect(data, folder, *, starts=(), cut=None, portrait=False):
+def inspect(data, folder, *, starts=(), cut=None, portrait=False, allow_missing=False):
     """Read metadata only. A technical match does not clear a film for publication."""
     plan.check_plan(data, require_library=False)
     if folder is not None:  # A fresh example has no recordings to inspect.
-        folder = Path(folder).expanduser().resolve()
-        if folder.exists() and not folder.is_dir():
-            raise ValueError("Choose a folder of numbered takes.")
+        folder = storyboard.take_folder(folder, data, allow_missing=allow_missing)
     groups = _beats(data)
     if starts and len(starts) != len(groups):
         raise ValueError("Provide one start offset per take, including zeros.")
@@ -112,12 +118,17 @@ def inspect(data, folder, *, starts=(), cut=None, portrait=False):
         for place in row["places"]:
             setups.setdefault(place, []).append(row["take"])
     export = _cut(Path(cut).expanduser(), data, aspect) if cut is not None else None
+    muted = "Can you follow the story and read any captions?"
+    if data.get("format") == "sketch":
+        muted = "Can you read the captions and follow the joke?"
+    elif data.get("format") in ("launch", "presenter"):
+        muted = "Can you read the captions and the product result?"
     return dict(version=1, kind="zing-prepare", plan_id=data["id"], product=data["product"], practice=folder is None,
                 fps=plan.FPS, aspect=aspect, duration=data["duration"], beats=len(data["shots"]),
                 takes=rows, setups=[dict(place=k, takes=v) for k, v in setups.items()],
                 pickups=pickups, ready_to_assemble=not pickups, cut=export,
                 reminders=["Play the ending with sound. Check the last word and leave time for the reaction.",
-                           "Watch once on a phone with sound off. Can you read the captions and the product result?",
+                           f"Watch once on a phone with sound off. {muted}",
                            "Check names, screen recordings, music credits and permission to use every insert."])
 
 

@@ -40,11 +40,12 @@ doesn't use your camera or microphone.
 
 Try changing the host's last line. Choose **Rehearse take** in the
 storyboard to practice the new line with the rest of the take. The
-separate rehearsal page keeps the original script. Choose **Export board** and save the
-download in your working directory. Create a fresh plan for your version.
+separate rehearsal page and `zing-storyboard.json` keep the original script.
+Choose **Export board**. Move the latest download to your working directory.
+If your browser added a number to the filename, use that name in the command.
 
 ```sh
-zing creative plan "My meeting" --board zing-storyboard.json --out my-meeting
+zing creative plan "My meeting" --board zing-board-export.json --out my-meeting
 ```
 
 Open `my-meeting/rehearse.html` to practice your new lines and timing. Record
@@ -380,7 +381,7 @@ folder in take order. A seven-beat performance filmed without a cut needs
 only `01.mp4`.
 
 ```sh
-zing creative plan "Screen share" --board zing-storyboard.json --out shoot
+zing creative plan "Screen share" --board zing-board-export.json --out shoot
 zing creative assemble shoot/plan.json --takes my-recordings --out shoot/edit.json
 zing render shoot/edit.json -o shoot/rough.mp4
 ```
@@ -412,6 +413,12 @@ take with lines. A crop or audio warning leaves the decision to you.
 Use `--takes FOLDER` to choose another folder. Repeat `--start SECONDS`
 once per take, including zeros, to skip a count-in. Use the same offsets
 when you assemble.
+
+If you change the shot order, check the filenames against the new shot list.
+Zing stops if a `Takes` folder belongs to another plan or contains numbers
+outside the new plan. To reuse clips, pass one `--clip PATH` per take in the
+new order to `creative assemble`. A plain folder without a plan carries no
+record of what you filmed. Check the action in each clip yourself.
 
 ```sh
 zing creative assemble my-sketch/plan.json --takes my-sketch/Takes --out my-sketch/edit.json
@@ -449,7 +456,9 @@ building the shoot.
    the people, locations and props available. The host gets instructions
    and a schema. Repeat those inputs with the returned `revision`, your
    `answer` and a new `out` folder. Open `ideas.html` to compare the three
-   pitches. Pass the chosen board file to `creative_plan`.
+   pitches. The `idea-1.json` through `idea-3.json` files keep the original
+   pitches. If you edited a pitch, choose **Export board** and give
+   `creative_plan` the latest downloaded `zing-board-export.json` as `board`.
 5. Run `creative_prepare` before you leave the location, then
    `creative_assemble` and `render_edl`. Poll `get_render`. Check the
    finished file with `creative_prepare` using `cut`. Record real results

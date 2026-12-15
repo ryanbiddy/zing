@@ -57,4 +57,6 @@ def _write(name, dest):
                 rehearsal=str(rehearsal),
                 takes_folder=str(takes), beats=len(data["shots"]), takes=len(storyboard.takes(data)),
                 duration=data["duration"], aspect=data["aspect"],
-                next="Open storyboard.html to see the shots and rehearse.html to practice. Record into Takes, then run creative prepare.")
+                next="The board file and rehearse.html use the original script. After editing storyboard.html, "
+                     "choose Export board and pass the downloaded zing-board-export.json to creative plan. "
+                     "Record into the new Takes folder and run creative prepare.")

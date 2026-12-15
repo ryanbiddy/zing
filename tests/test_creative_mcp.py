@@ -61,6 +61,7 @@ def test_agent_reference_to_receipt(indexed, tmp_path):
     assert not Path(dest).exists()
     pitches = m.h_creative_brainstorm(**inputs, out=dest, revision=request["revision"], answer=answers())
     assert len(pitches["boards"]) == 3 and Path(pitches["ideas"]).is_file()
+    assert "zing-board-export.json" in pitches["next"]
     ready = m.h_creative_plan("The call", str(tmp_path / "my-plan"), board=pitches["boards"][0])
     assert ready["ok"] and ready["takes"] == 1 and ready["shots"] == 4
     assert Path(ready["rehearsal"]).is_file() and Path(ready["shot_list"]).is_file()

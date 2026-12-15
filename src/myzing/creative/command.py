@@ -154,7 +154,8 @@ def _print(a, result):
         print("Ready to assemble." if result["ready_to_assemble"] else
               "Check takes " + ", ".join(f"{i:02}" for i in result["pickups"]) + ".")
         for row in result["takes"]:
-            print(f"{row['take']:02}  {', '.join(row['places'])}  {row['state']}  {row['action']}")
+            print(f"{row['take']:02}  {row['beats'][0]['title']}  {', '.join(row['places'])}  "
+                  f"{row['state']}  {row['action']}")
             for warning in row["warnings"]:
                 print("    " + warning)
         if cut := result["cut"]:

@@ -6,7 +6,7 @@ import base64
 import json
 from pathlib import Path
 
-from . import library, sources
+from . import evidence, library, sources
 
 FPS = 30
 FORMATS = ("launch", "sketch", "presenter", "custom")
@@ -227,9 +227,39 @@ def takes(plan):
     return spans
 
 
+TAKE_TYPES = (".mp4", ".mov", ".m4v", ".mkv", ".webm")
+
+
+def take_folder(folder, plan, *, allow_missing=False):
+    """Only infer shot order from numbered files when it fits this shoot."""
+    folder = Path(folder).expanduser().resolve()
+    if not folder.is_dir():
+        if allow_missing and not folder.exists():
+            return folder
+        raise ValueError("Choose an existing folder of numbered takes. Check the path before recording again.")
+
+    # A crew can also supply a plain folder of recordings without a plan.
+    owner = folder.parent / "plan.json"
+    if folder.name.casefold() == "takes" and (owner.exists() or owner.is_symlink()):
+        if owner.is_symlink():
+            raise ValueError("Choose a Takes folder with a local plan.json, without a link.")
+        saved = evidence.read(owner)
+        if not isinstance(saved, dict) or saved.get("id") != plan["id"]:
+            raise ValueError("This Takes folder belongs to a different plan. Check the shot order. "
+                             "Use this plan's Takes folder or assemble with individual clips in the new order.")
+
+    count = len(takes(plan))
+    for file in folder.iterdir():
+        number = file.name.partition(".")[0]
+        if (len(number) == 2 and number.isascii() and number.isdigit() and not 1 <= int(number) <= count
+                and file.suffix.lower() in TAKE_TYPES and file.is_file()):
+            raise ValueError(f"Take {number} is outside this plan's {count} numbered takes. "
+                             "Check the shot order or assemble with individual clips in the new order.")
+    return folder
+
+
 def candidates(folder, number):
-    return [p for p in folder.glob(f"{number:02}.*") if p.suffix.lower() in
-            (".mp4", ".mov", ".m4v", ".mkv", ".webm") and p.is_file()]
+    return [p for p in folder.glob(f"{number:02}.*") if p.suffix.lower() in TAKE_TYPES and p.is_file()]
 
 
 def numbered(folder, count):

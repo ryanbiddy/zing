@@ -108,7 +108,9 @@ def _publish_pitches(dest, boards, html):
                         and now.st_mtime_ns == original.st_mtime_ns):
                     dst.rename(stage / dst.name)
             raise
-    return {"ideas": str(dest / "ideas.html"), "boards": [str(dest / name) for name in names]}
+    return {"ideas": str(dest / "ideas.html"), "boards": [str(dest / name) for name in names],
+            "next": "The idea files hold the original pitches. For edits, choose Export board in ideas.html "
+                    "and pass the downloaded zing-board-export.json to creative plan."}
 
 
 def _refresh():
@@ -143,7 +145,7 @@ def execute(a):
     if cmd == "prepare":
         from . import prepare
         report = prepare.inspect(evidence.read(a.plan), a.takes or a.plan.parent / "Takes",
-                                 starts=a.start, cut=a.cut, portrait=a.portrait)
+                                 starts=a.start, cut=a.cut, portrait=a.portrait, allow_missing=a.takes is None)
         if a.out:
             report["report"] = prepare.write(report, a.out)
         return report
@@ -256,7 +258,8 @@ def execute(a):
         saved = evidence.read(a.plan)
         if a.takes:
             plan.check_plan(saved, require_library=False)
-            a.clip = storyboard.numbered(a.takes, len(storyboard.takes(saved)))
+            folder = storyboard.take_folder(a.takes, saved)
+            a.clip = storyboard.numbered(folder, len(storyboard.takes(saved)))
         data = plan.assemble(saved, a.clip, a.start, portrait=a.portrait, music=a.music)
         return {**_output(data, a.out), "render": f'zing render "{a.out}"'}
     if cmd == "outcome":
