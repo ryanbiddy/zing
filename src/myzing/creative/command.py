@@ -9,7 +9,7 @@ import sys
 
 from myzing import storage, uoink_bridge
 
-from . import catalog, director, evidence, library, moments, plan, taste
+from . import catalog, director, evidence, library, moments, plan, storyboard, taste
 
 
 def _parser():
@@ -43,6 +43,34 @@ def _parser():
     v.add_argument("--end", type=float)
     v.add_argument("--out", type=Path, help="save a separate draft outside the library index")
     action("list", "list studies and review coverage")
+    sync = action("sync", "read new video saves from selected local Uoink shelves")
+    sync.add_argument("--shelf", type=Path, action="append", required=True)
+    sync.add_argument("--new-only", action="store_true", help="start with saves made after the first scan")
+    sync.add_argument("--limit", type=int, default=8)
+    sync.add_argument("--max-seconds", type=int, default=600)
+    live = action("live", "open the private library and check new Uoink saves while it is open")
+    live.add_argument("--shelf", type=Path, action="append", default=[], help="a Uoink shelf to read, repeatable")
+    live.add_argument("--backfill", action="store_true", help="include items already on the selected shelves")
+    live.add_argument("--suggest", action="store_true", help="draft notes locally for new saves with pictures")
+    live.add_argument("--max-seconds", type=int, default=600)
+    live.add_argument("--port", type=int, default=8787, help="loopback port, use 0 for an available port")
+    live.add_argument("--no-open", action="store_true", help="print a private local link instead of opening the browser")
+    audio = action("sound", "detect possible audio cues locally or save a checked sound credit")
+    audio.add_argument("film")
+    audio.add_argument("--model", type=Path, help="local YAMNet waveform ONNX file")
+    audio.add_argument("--title", help="sound credit from the original post")
+    audio.add_argument("--artist")
+    audio.add_argument("--url", help="official Instagram audio or TikTok music page")
+    ideas = action("brainstorm", "pitch three original shoots from one to three reference films")
+    ideas.add_argument("film", nargs="*", help="one to three film IDs")
+    ideas.add_argument("--topic")
+    ideas.add_argument("--resources", default="", help="people, props and locations you can use")
+    ideas.add_argument("--format", choices=storyboard.FORMATS[:3], default="sketch")
+    ideas.add_argument("--brief", type=Path, help="a request exported by the player")
+    ideas.add_argument("--out", type=Path, required=True, help="new folder for the editable pitches")
+    ideas.add_argument("--packet-only", action="store_true", help="write the brief and schema for your agent")
+    ideas.add_argument("--answer", type=Path, help="import your agent's JSON pitches instead of using a local model")
+    vision_options(ideas)
     action("rescan", "retry local screen OCR without changing reviewed notes").add_argument("film")
     d = action("packet", "read the evidence and director instructions as JSON")
     d.add_argument("film")
@@ -71,17 +99,19 @@ def _parser():
     make = action("plan", "make a shot list from director notes and your own brief")
     make.add_argument("product", help="name the new product or edit")
     make.add_argument("--pick", action="append", default=[], help="moment ID, repeat in edit order")
-    make.add_argument("--board", type=Path, help="ordered selections exported by the offline player")
+    make.add_argument("--board", type=Path, help="picks or a directed storyboard exported by the player")
     make.add_argument("--direction", action="append", default=[], help="specific direction for each pick")
     timing = make.add_mutually_exclusive_group()
     timing.add_argument("--seconds", type=float, help="fit the chosen proportions to this runtime")
     timing.add_argument("--duration", action="append", type=float, default=[],
                         help="seconds for each shot, in order")
-    make.add_argument("--out", type=Path, required=True, help="folder for plan.json and shot-list.md")
+    make.add_argument("--out", type=Path, required=True, help="folder for storyboard.html, plan.json and shot-list.md")
     metric(make)
     a = action("assemble", "bind your local takes to a plan for zing render")
     a.add_argument("plan", type=Path)
-    a.add_argument("--clip", action="append", type=Path, required=True, help="one per shot, in order")
+    clips = a.add_mutually_exclusive_group(required=True)
+    clips.add_argument("--clip", action="append", type=Path, help="one per take, in order")
+    clips.add_argument("--takes", type=Path, help="folder of takes named 01.mp4, 02.mov and so on")
     a.add_argument("--start", action="append", type=float, default=[], help="trim in seconds, one per clip")
     a.add_argument("--portrait", action="store_true")
     a.add_argument("--music", type=Path, help="optional local soundtrack you have rights to use")
@@ -126,6 +156,45 @@ def _suggest(f, a):
 
 def execute(a):
     cmd = a.command
+    if cmd == "live":
+        from . import live
+        session = live.Session(a.shelf, new_only=not a.backfill, max_seconds=a.max_seconds, suggest=a.suggest)
+        live.run(session, a.port, open_page=not a.no_open)
+        return {"closed": True}
+    if cmd == "brainstorm":
+        from . import brainstorm
+        if a.brief and (a.film or a.topic or a.resources):
+            raise ValueError("Supply either an exported brief or film IDs and a topic.")
+        spec = evidence.read(a.brief, 300_000) if a.brief else dict(
+            version=1, kind="zing-brainstorm", films=a.film, topic=a.topic, format=a.format, resources=a.resources)
+        packet = spec if isinstance(spec, dict) and "brief" in spec else None
+        spec, films, rows, anchors = brainstorm.brief(packet["brief"] if packet else spec)
+        if a.answer and (not packet or packet.get("anchors") != anchors
+                         or packet.get("instructions") != brainstorm.prompt(spec, rows)):
+            raise ValueError("Use --brief with the original brief.json packet. Recreate it if your references changed.")
+        dest = library.export_path(a.out)
+        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+            raise ValueError("Choose a new or empty folder for the pitches.")
+        if a.packet_only:
+            if a.answer:
+                raise ValueError("Choose a packet or an answer.")
+            return _output(dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
+                                schema=brainstorm._schema(len(anchors)), anchors=anchors), dest / "brief.json")
+        boards = (brainstorm._boards(spec, anchors, evidence.read(a.answer, 300_000)) if a.answer else
+                  brainstorm.generate(spec, model=a.model, projector=a.projector, llama=a.llama))
+        refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]})
+        html = storyboard.render(refs, initial=boards[0], key=director.revision(boards), pitches=boards)
+        paths = [_output(b, dest / f"idea-{i}.json")["file"] for i, b in enumerate(boards, 1)]
+        storage._write_atomic(dest / "ideas.html", html)
+        return {"ideas": str(dest / "ideas.html"), "boards": paths}
+    if cmd == "sync":
+        from . import inbox
+        result = inbox.sync(a.shelf, new_only=a.new_only, limit=a.limit, max_seconds=a.max_seconds)
+        return {**result, "library": _refresh()}
+    if cmd == "sound":
+        from . import sound
+        result = sound.scan(a.film, a.model, title=a.title, artist=a.artist, url=a.url)
+        return {**result, "library": _refresh()}
     if cmd == "catalog":
         return [{k: row[k] for k in ("ref", "title", "company", "url")} for row in catalog.gallery()
                 if a.query.casefold() in " ".join([row["title"], row["company"], row["ref"]]).casefold()]
@@ -168,19 +237,32 @@ def execute(a):
     if cmd == "learn":
         return {**taste.import_feedback(evidence.read(a.choices, 1_000_000)), "library": _refresh()}
     if cmd == "plan":
+        data = None
         if a.board:
-            board = evidence.read(a.board, 120_000)
-            if (a.pick or not isinstance(board, dict) or board.get("version") != 1 or
+            board = evidence.read(a.board, 300_000)
+            if isinstance(board, dict) and board.get("kind") == "zing-storyboard":
+                if a.pick or a.direction or a.duration or a.seconds is not None:
+                    raise ValueError("Edit directions and timing in the storyboard before exporting it.")
+                data = storyboard.make_plan(dict(board, product=a.product))
+            elif (a.pick or not isinstance(board, dict) or board.get("version") != 1 or
                     not isinstance(board.get("picks"), list) or not board["picks"] or
                     not all(isinstance(i, str) for i in board["picks"])):
                 raise ValueError("Use a board exported from the player, without --pick.")
-            a.pick = board["picks"]
-        data = plan.create(a.product, picks=a.pick, seconds=a.seconds, metric=a.metric, directions=a.direction,
-                           durations=a.duration)
-        return {"plan": str(plan.write(data, a.out)), "id": data["id"], "duration": data["duration"],
-                "shots": len(data["shots"])}
+            else:
+                a.pick = board["picks"]
+        if data is None:
+            data = plan.create(a.product, picks=a.pick, seconds=a.seconds, metric=a.metric, directions=a.direction,
+                               durations=a.duration)
+        file = plan.write(data, a.out)
+        return {"plan": str(file), "id": data["id"], "duration": data["duration"],
+                "shots": len(data["shots"]), "takes": len(storyboard.takes(data)),
+                "storyboard": str(file.with_name("storyboard.html"))}
     if cmd == "assemble":
-        data = plan.assemble(evidence.read(a.plan), a.clip, a.start, portrait=a.portrait, music=a.music)
+        saved = evidence.read(a.plan)
+        if a.takes:
+            plan.check_plan(saved)
+            a.clip = storyboard.numbered(a.takes, len(storyboard.takes(saved)))
+        data = plan.assemble(saved, a.clip, a.start, portrait=a.portrait, music=a.music)
         return {**_output(data, a.out), "render": f'zing render "{a.out}"'}
     if cmd == "outcome":
         return {**taste.record(evidence.read(a.plan), a.metric, a.actual, a.baseline), "library": _refresh()}

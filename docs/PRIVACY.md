@@ -86,20 +86,43 @@ searchable text without downloading the video. A local Uoink folder import reads
 sidecar and referenced files. An item ID requests kept media and metadata
 from the configured Uoink peer. A missing movie does not trigger a web fetch.
 
+`zing creative sync` and `zing creative live --shelf PATH` read the item
+folders directly under each selected shelf. Import history under `.inbox`
+records hashed paths, file sizes, modification times and film IDs. Zing
+doesn't edit Uoink files or change its media retention settings.
+
+`live` serves this player on `127.0.0.1`. The launch link opens a private
+session. Keep that link private. The player asks for updates while it is
+open. After requests stop, the server finishes active work and exits after
+an idle period. No scheduled task is installed.
+
+Choosing **Follow new films** stores the public source and a listing history
+in `.inbox`. Zing requests the listing and downloads newly listed videos
+while the live player is open. Social feeds use the public downloader with
+its configuration disabled, without browser cookies. **Also send new social
+links to my Uoink app** sends each accepted public link to the configured
+local helper. Its normal capture settings apply. Leave the box clear for
+Zing alone. Stopping a follow leaves the existing copies and history in
+your workspace. A download already in progress can finish.
+
 `zing creative catalog` requests Lowkey’s public gallery. Studying a `lowkey:`
 reference requests the gallery and selected video. A direct public video URL
 uses the ordinary study downloader. Following an original-source link in the
 player opens that site in your browser.
 
-`suggest` runs your specified local vision executable in offline mode with
-sampled pictures and transcript fragments. The executable and model files
-must come from a source you trust. A director packet contains local paths and
-source evidence. If you give it to a cloud agent, that agent can receive the
-contents you share. Browser choices, checked notes and shot selections use
-browser storage until you export and import them. Imported results and their
-baselines are in the local index. An exported result includes its shot plan.
-Zing does not fetch
-audience analytics or publish the edit.
+`suggest` and `brainstorm` run your chosen local model executable in offline
+mode. Inputs can include sampled pictures, transcript fragments, checked
+notes, editing preferences and your brief. Optional sound detection processes audio locally.
+Use executables and models from sources you trust. A director packet contains
+local paths and source evidence. A storyboard or pitch page can embed source
+stills. Sharing these files with another person or a cloud agent shares
+their contents.
+
+The player uses browser storage for drafts and shot selections. The live
+player can save checked notes, choices and results directly to your local
+library. Offline, export the changes and import them from the terminal.
+The index includes recorded results and baselines. A result export includes
+the plan. Zing doesn't fetch audience analytics or publish the edit.
 
 ## Uoink peer
 

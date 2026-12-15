@@ -78,16 +78,21 @@ def _passes(film, start, end):
 
 
 def _sheet(film, ids, path):
+    _panels([(film, idx, f"#{n+1}") for n, idx in enumerate(ids)], path)
+
+
+def _panels(samples, path):
+    """One bounded sheet, with a label for each film and its own timecode."""
     from PIL import Image, ImageDraw, ImageFont
-    sheet = Image.new("RGB", (1280, math.ceil(len(ids) / 4) * 214), "#121821")
+    sheet = Image.new("RGB", (1280, math.ceil(len(samples) / 4) * 214), "#121821")
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=20)
-    for n, idx in enumerate(ids):
+    for n, (film, idx, label) in enumerate(samples):
         x, y = n % 4 * 320, n // 4 * 214
         with Image.open(library.film_dir(film["id"]) / "frames" / f"{idx}.jpg") as image:
             image.thumbnail((316, 180))
             sheet.paste(image, (x + (320 - image.width) // 2, y + (180 - image.height) // 2))
-        draw.text((x+5, y+182), f"#{n+1}   {film['frames'][idx]:.2f}s", fill="#ffda45", font=font)
+        draw.text((x+5, y+182), f"{label}   {film['frames'][idx]:.2f}s", fill="#ffda45", font=font)
     sheet.save(path, quality=92)
 
 
@@ -174,6 +179,21 @@ def _local_file(value, name):
         if path.is_file() and path.suffix.casefold() == ".gguf":
             return str(path)
     raise ValueError(f"Supply a local GGUF file with --{name.lower()} or ZING_CREATIVE_{name}.")
+
+
+def draft_new(film_id):
+    """A live import may create a draft once. A concurrent review always wins."""
+    path = library.film_dir(film_id) / "draft.json"
+    film = library.load(film_id)
+    if path.exists() or film["director"] or not film["frames"]:
+        return False
+    answer, _ = suggest(film)
+    with library.lock():
+        current = library.load(film_id)
+        if path.exists() or current["director"] or current["sha256"] != film["sha256"]:
+            return False
+        evidence.save(path, answer)
+    return True
 
 
 def suggest(film, *, model=None, projector=None, llama=None, start=0, end=None):

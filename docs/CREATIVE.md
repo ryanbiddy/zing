@@ -3,16 +3,82 @@
 Which launch films put a customer’s post on screen? What does the viewer hear
 just before a joke lands? How long does the first readable product shot last?
 
-Use `zing creative` to keep the evidence for those questions, replay a moment,
-and turn a few choices into a shot list. The library runs from a local HTML file.
-It works without a server or a Zing account.
+Use `zing creative` to replay a moment, check why it worked and plan your
+own shoot. Open the live library for new saves and local brainstorming.
+You can also browse a saved copy of the library offline.
 
-## Start with one film
+## Get started
 
 Follow [Install](INSTALL.md) for Python, FFmpeg and the checkout. For this flow
 use `uv sync --frozen --extra factory --extra render` or the full install.
 The examples use `zing` from that environment. In a checkout, prefix it with
 `uv run --frozen`.
+
+### Keep up with new saves
+
+Choose the folder that contains your Uoink item folders. Keep private shelves
+out of the command unless you want their contents in this library.
+
+```sh
+zing creative live --shelf "path to a Uoink shelf"
+```
+
+On the first visit, Zing records which folders are already there and leaves
+them alone. Save a new sketch in Uoink. While the player is open, Zing checks
+the shelf about once a minute. New references appear at the top of **Films**.
+Use **New saves** in the Highlights menu to see only arrivals you haven't
+opened in this browser. If you're writing a note, choose **Show new saves**
+when you're ready. Close the player to stop the checks. Run the same
+command to catch up next time.
+There is no background service to install.
+
+- Repeat `--shelf` for another shelf. Add `--backfill` to include older saves.
+  Zing reads up to four completed saves per shelf per pass. It waits for
+  listed files to finish arriving and checks failures again on a later pass.
+- The default limit is ten minutes per film. Set `--max-seconds 1200` to
+  include a 20-minute reference. Pages, podcasts and Reddit threads are
+  skipped. A shelf import uses the files Uoink kept. It leaves the original
+  files and the app's retention settings alone.
+- Add `--suggest` with the [local vision setup](#draft-visual-notes-locally)
+  to draft notes when new saves have pictures. Zing also checks for unfinished
+  drafts on automatic imports when you reopen with this option. Local model
+  errors get another try after 30 minutes. A suggestion stays a draft until
+  you check it.
+- For one pass without the player, use
+  `zing creative sync --shelf "path to a Uoink shelf" --new-only`.
+  Leave off `--new-only` to include existing items. The default batch size
+  for this command is eight. Use `--limit` to change it.
+
+### Discover films from a public source
+
+Open `zing creative live` with or without a shelf. Choose **Sources**,
+then **Use Lowkey** and **Follow new films** for launch videos. Or paste a
+public YouTube channel or playlist, TikTok profile or Instagram profile.
+Use a channel's `/shorts` address to follow just the Shorts tab. Zing
+removes common share tags such as `si` on YouTube and `igsh` on Instagram
+before saving the address.
+
+Following records the current listing. It starts collecting films that
+appear on later visits. While open, the player checks each source about
+every 30 minutes. It studies up to two new videos per source per check,
+with a 512 MiB file limit and the same duration limit as shelf imports.
+The social listing covers up to 30 entries. A film can drop off that list
+between visits. A newly listed item can also be an older post.
+
+Zing keeps a playable copy in your private library. With a configured
+[Uoink connection](CONNECT.md), you can also check **Also send new social
+links to my Uoink app** before following. Only new social videos accepted
+by Zing go to Uoink. Lowkey films stay in Zing. A queued link means Uoink
+accepted the request. It can still fail to save the post. If the local
+helper is unavailable, Zing can retry a listed link without studying it
+again. **Stop following** keeps the films you already have.
+
+Sites can refuse public listing access. Zing doesn't sign in to your
+social accounts or read private likes. If a profile requires sign-in,
+save individual posts to the selected Uoink shelf. Open **Sources** to
+check for skipped work, incomplete saves and access problems.
+
+### Study one film
 
 ```sh
 zing creative study launch.mp4 --title "First release" --author "Our team"
@@ -39,8 +105,8 @@ zing creative study STUDY_SLUG --breakdown
 ```
 
 - **Lowkey.** `catalog` reads the public [Lowkey gallery](https://lowkey.so/).
-  Copy the `lowkey:company/film` reference for a film you want. Only studying
-  that reference requests its stream. The selection and the gallery format can
+  Copy the `lowkey:company/film` reference for a film you want. The catalog
+  command only reads the listing. The selection and the gallery format can
   change. If access fails, supply a local copy you have rights to use.
 - **Uoink folder.** Choose one item folder with its same-named JSON sidecar.
   Zing reads the timed transcript, local screenshots and the movie named in
@@ -95,7 +161,8 @@ The player separates four kinds of evidence.
   frame with a repeated action or invent a detail. It cannot listen to audio.
 - **Director note** records an interpretation you or your agent checked.
   Each note pairs an observation with a reason it might work and an idea for
-  using the technique in a different film. Only reviewed notes feed plans.
+  using the technique in a different film. These notes can earn credit in
+  a plan. An unreviewed film can still inspire a new idea.
 
 A cut count describes what the detector found. A camera move can look like a
 cut, and fast inserts can fall between samples. The player uses up to 240
@@ -115,7 +182,8 @@ also removes the earlier suggestion. The measurements stay in the packet.
 You can check one draft now and return to the rest later. Only the drafts
 you check or dismiss leave **Needs review** after import. If you remove a
 replacement from the export, an earlier dismissal still counts until you
-choose **Undo dismissal**.
+choose **Undo dismissal**. In the live player, choose **Apply to library**
+to save checked notes directly. The offline player exports a file.
 Browser storage is local to that browser and file location. Keep a copy of
 the export.
 
@@ -170,10 +238,97 @@ film is still saved. Use `suggest FILM_ID --start 8 --end 13 --out closer.json`
 with the same configuration to inspect a short passage separately. A separate
 file stays out of the index. Check the source and edit the answer before import.
 
+## Listen for the cue
+
+If the post identifies a song or includes a TikTok music or Instagram
+audio link, Zing can keep that credit. Listen for the beat that matters.
+Does the music stop just before the punchline? Does the chair squeak carry
+over the cut? Save the timing as a director note. You can also record the
+sound title and artist from the post.
+
+```sh
+zing creative sound FILM_ID --title "Sound title" --artist "Creator name"
+zing creative sound FILM_ID --model /path/to/yamnet.onnx
+zing creative find --kind sound
+```
+
+Use `--url` with the title to keep the official sound page. When posts
+share a platform audio ID and have publication dates, the player counts
+distinct creators using that sound in your library over the last seven
+days and the seven days before that. This comparison only covers your
+sample. It says nothing about chart position or permission to reuse a track.
+
+For optional local detection, use the waveform file `yamnet.onnx` from
+[the pinned YAMNet export](https://huggingface.co/audiomagic/yamnet-onnx/tree/f25b741c2f0bdc6d7e6db24b5fddda23347dbafd).
+Zing checks its SHA-256 before loading it with ONNX Runtime.
+
+```text
+d3835ffbbd4a1bb3e777f0ca217b5007907f5171dd5d17c4236b95b2af8f908e
+```
+
+Set `ZING_CREATIVE_YAMNET` to that file to check new films automatically.
+The detector marks possible music, laughter, clicks and other sounds. It
+needs an audio track and cannot identify a specific recording. Listen to
+the clip before you describe it. Use audio you have permission to include.
+
+## Turn a reference into an original shoot
+
+Open a film and choose **Brainstorm a sketch**. Pick a sketch, launch or
+presenter format. Choose up to three references. Describe a situation and
+what you have to film with. For example, try a founder who spends an entire
+product demo making sure everyone can see the screen. One actor, a phone
+and a blue mug are enough.
+
+The live player uses the local model to propose three takes on the idea.
+It leaves skipped notes out of the examples, gives kept notes priority and
+uses the library's three-second hold ranking as an editing preference.
+With local vision enabled, the model gets up to 12 frames divided among
+the selected films that have pictures.
+Choose one and change the performance, lines or timing. Switch pitches
+to compare them. Each keeps its own edits and filmed takes in this browser.
+Export any boards you want to keep before generating a new set or closing
+the live player. With the offline player, export the brief and give the
+file to `brainstorm --brief`.
+
+```sh
+zing creative brainstorm FILM_ID --format sketch --topic "The founder who never gets past screen share" --resources "One actor, a phone and a mug" --out ideas
+zing creative brainstorm --brief zing-brainstorm.json --out more-ideas
+```
+
+Open `ideas.html`. Local generation uses `ZING_CREATIVE_MODEL` and the
+vision setup above when a projector and pictures are available. For text
+only, set `ZING_CREATIVE_TEXT_LLAMA` to `llama-completion` and leave the
+projector unset. To work with another agent, add `--packet-only`. Give
+the agent the saved `brief.json` and ask for an answer matching its schema.
+Import it with `zing creative brainstorm --brief ideas/brief.json --answer answer.json --out pitches`.
+Recreate the packet if the reference notes change.
+
+**Storyboard this film** starts from checked moments. To mix examples,
+choose **Add to my cut** on each note and **Direct my cut** in **My cut**.
+The board shows where to put the camera and how to move. Compare **Blocking**
+with the source **Reference** when a frame is available. Set the duration,
+line, sound and exit for each beat. Choose **Keep rolling from the previous
+beat** when a change in expression should happen in the same take.
+**Shoot by location** groups the work without changing edit order.
+
+Choose **Export board** to keep the edits. Put numbered recordings in a
+folder in take order. A seven-beat performance filmed without a cut needs
+only `01.mp4`.
+
+```sh
+zing creative plan "Screen share" --board zing-storyboard.json --out shoot
+zing creative assemble shoot/plan.json --takes my-recordings --out shoot/edit.json
+zing render shoot/edit.json --caption-mode none --picture-crop off -o shoot/rough.mp4
+```
+
+Keep `storyboard.html`, `shot-list.md` and `plan.json` together. The board
+can embed source stills. The rough cut uses the takes you supplied. Add
+any recommended graphics and effects in your edit.
+
 ## Make an original cut
 
 Choose **Add to my cut** on reviewed moments, arrange them in **My cut**, and
-export the picks. The order sets the order of your new shots. For a two-shot
+choose **Export shot list**. The order sets the order of your new shots. For a two-shot
 selection, a complete path from the board to an MP4 looks like this.
 
 ```sh
@@ -198,7 +353,8 @@ suggests available roles from reviewed notes, excluding skipped ideas.
 ## Teach Zing what earns a place
 
 **Keep idea** and **Skip idea** change the order in your browser. A second
-click clears the selection. In **Patterns**, export the changes and run
+click clears the selection. In the live player, open **Patterns** and
+choose **Save choices**. Offline, export the changes and run
 `zing creative learn zing-choices.json` to use them in future plans.
 From the terminal, `zing creative rate MOMENT_ID keep`, `skip` and `clear`
 make the same choices directly.
@@ -206,7 +362,8 @@ make the same choices directly.
 Record results only when you have a comparable baseline from the same
 platform, audience and measurement window. Open **Patterns**, choose
 **Record a result** and select the `plan.json` for the finished cut. Pick a
-metric, enter both percentages, export and run `zing creative learn zing-result.json`.
+metric, enter both percentages and choose **Save result**. Offline, export
+and run `zing creative learn zing-result.json`.
 Load the same plan to correct a result. A duplicate export counts once.
 The mean in Patterns is the average difference in percentage points across
 the submitted edits that used the technique.

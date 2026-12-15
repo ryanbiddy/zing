@@ -8,7 +8,7 @@ from pathlib import Path
 
 from myzing import storage
 
-from . import director, library, moments, sources, taste
+from . import director, library, moments, sound, sources, storyboard, taste
 
 
 def _card(film, learning):
@@ -18,7 +18,8 @@ def _card(film, learning):
     return {
         "reviewVersion": director.revision(film["director"]) if film["director"] else "",
         **{k: film[k] for k in ("id", "sha256", "title", "author", "duration", "mode", "ref", "frames", "cuts")},
-        "hasAudio": film.get("has_audio", False),
+        "hasAudio": film.get("has_audio", False), "arrival": film.get("arrival", 0),
+        "credit": film.get("credit", {}) | {"url": sound.sound_link(film.get("credit", {}).get("url"))},
         "url": sources.link(film["url"]), "summary": film["director"].get("summary", ""),
         "moments": entries, "cadence": moments.cadence(film),
         "warning": film["warnings"],
@@ -29,7 +30,8 @@ def build() -> Path:
     with library.lock():
         films = library.films()
         learning = taste.Learning(films)
-        records = [_card(film, learning) for film in films]
+        use = sound.recent(films)
+        records = [dict(_card(film, learning), soundUse=use.get(film["id"])) for film in films]
         key = hashlib.sha256(str(library.folder()).encode()).hexdigest()[:16]
         data = {"films": records, "aliases": moments.ALIASES, "patterns": learning.report(), "libraryKey": key,
                 "kinds": moments.KINDS, "recorded": learning.recorded,
@@ -40,5 +42,6 @@ def build() -> Path:
         text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
         template = (Path(__file__).parents[1] / "_data/creative/library.html").read_text("utf-8")
         path = library.folder() / "index.html"
+        storage._write_atomic(path.with_name("storyboard.html"), storyboard.render(storyboard.records(films), key=key))
         storage._write_atomic(path, template.replace("__LIBRARY_DATA__", text))
         return path

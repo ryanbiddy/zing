@@ -1,0 +1,222 @@
+"""Portable directions for filming a new scene. Reference frames never enter the edit."""
+
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+
+from . import library, sources
+
+FPS = 30
+FORMATS = ("launch", "sketch", "presenter", "custom")
+# Blocking defaults are editable shooting suggestions, never claims about the source.
+SETUPS = {
+    "present": ("Talk to camera", "Desk", "Set the lens at eye level. Sit on the right third and leave the left third clear.",
+                "Look down at the proof, then back to the lens.", "Cut on the first glance down."),
+    "desk": ("Work at a desk", "Desk", "Lock a side angle at seated chest height. Keep the chair and the screen in frame.",
+             "Sit down, then reach for the keyboard.", "Match the hand position in the next frame."),
+    "call": ("Answer a call", "Desk", "Show the open laptop on the left and your face on the right. Lock the camera.",
+             "Pick up the phone. Freeze when you hear the question.", "Leave the chair before the cut."),
+    "walk": ("Walk across frame", "Path", "Set a wide, fixed side view at waist height. Leave space in front of your feet.",
+             "Enter from the left. Cross the frame at a brisk walk and leave on the right.", "Cut as the near foot lands."),
+    "slide": ("Slide into place", "Park", "Film the low end of the slide in profile. Leave room for the feet on the right.",
+              "Start seated. Glide into frame, feet first. Keep a straight face.", "Match the downward motion to a chair."),
+    "screen": ("Show the screen", "Screen recording", "Record a clean window. Enlarge the one result the viewer needs to read.",
+               "Start before the click and show the result.", "Hold the result for a full read."),
+    "insert": ("Prop close-up", "Table", "Frame the hands and one object from above. Check for glare.",
+               "Bring the object into the center of frame.", "Cut on contact with the table."),
+    "reach": ("Break the frame", "One room", "Keep the camera still. Mark one eyeline just beyond the right edge.",
+              "Look at the mark, lean out of frame and return with a prop.", "Hold a beat after you return."),
+    "react": ("Hold a reaction", "One room", "Place the lens at eye level. Frame shoulders and face. Lock exposure.",
+              "Stay silent. Let your eyes move first. Resist the smile.", "Leave a half beat before the reply."),
+    "meeting": ("Wait for a reply", "Desk", "Place the camera just above the laptop. Leave the keyboard and both hands in view.",
+                "Hold your finger above the trackpad. Check two faces on the screen.", "Let the silence last a beat."),
+    "thumb": ("Ask for a sign", "Desk", "Keep the same laptop angle. Leave space beside your face for a hand.",
+              "Raise one thumb and give a small, encouraging nod.", "Hold until someone answers."),
+    "mug": ("Raise the mug", "Desk", "Keep your face, the mug and the laptop edge in the same frame.",
+            "Lift the mug to cheek height. Count the replies with your eyes.", "Lower it on the last reply."),
+    "wave": ("Start again", "Desk", "Lock the same camera angle. Look at the lens instead of the screen.",
+             "Lift one hand and start a much brighter greeting.", "Hold the smile a little too long."),
+    "focus": ("Set the phone down", "Desk", "Lock a medium shot with space on the desk beside your dominant hand.",
+              "Put the phone face down. Keep your eyes on the lens.", "Hold until the next sound."),
+    "reply": ("Answer the message", "Desk", "Keep both eyes and the phone in the same frame.",
+              "Drop your eyes, then let both thumbs take over.", "Look up the instant you hit send."),
+    "record": ("Switch cameras", "Desk", "Leave room for a second lens beside your face.",
+               "Raise the phone to eye level. Deliver the line to its lens.", "Cut on the change of eyeline."),
+    "peek": ("Steal a look", "Desk", "Include the surface of the desk and the phone in a locked shot.",
+             "Lower your cheek to the table. Look under the near edge of the phone.", "Cut as you read it."),
+    "pair": ("Two people", "One room", "Frame both faces at the same height. Keep a clear gap between them.",
+             "Have one person wait while the other does the work.", "Cut to the listener before the last word."),
+    "point": ("Point to proof", "Desk", "Put the speaker on the right. Leave the left half empty for one insert.",
+              "Point into the empty space. Wait while the audience reads.", "Clear the insert before the next point."),
+    "write": ("Draw a diagram", "Desk", "Angle the tablet away from glare. Leave the left half open for the drawing.",
+              "Draw one line. Look back up before adding the next.", "Clear the drawing when the thought ends."),
+    "wide": ("Establish the room", "On location", "Plant the camera far enough back to see the floor and the whole action.",
+             "Enter the empty frame. Stop beside the key object.", "Cut closer on the first movement."),
+    "card": ("End frame", "Title card", "Leave clear space around the one thing the viewer needs to remember.",
+             "Show the final result or a short destination.", "Hold long enough to read it once."),
+}
+FIELDS = {"title": 150, "place": 120, "camera": 500, "action": 600,
+          "line": 400, "sound": 350, "text": 180, "cut": 350}
+TAGS = (
+    ("meeting", {"video-call", "screen-share"}),
+    ("walk", {"walk", "walk-and-talk", "walk-on", "tracking-shot"}),
+    ("call", {"incoming-call", "phone-call"}),
+    ("write", {"whiteboard", "live-drawing", "handwriting"}),
+    ("point", {"proof-inset", "negative-space", "picture-in-picture"}),
+    ("pair", {"two-shot", "two-hander"}), ("reach", {"off-screen", "prop-comedy"}),
+    ("screen", {"screen-recording", "screenshot", "tweet-screenshot", "message", "product-ui"}),
+    ("desk", {"desk", "match-cut", "same-frame"}), ("present", {"direct-address", "talking-head"}),
+    ("insert", {"insert", "close-up"}), ("card", {"title-card", "type-only", "end-card"}),
+)
+ROLES = {"opening": "wide", "camera": "present", "joke": "react", "story": "present",
+         "design": "insert", "demo": "screen", "proof": "screen", "transition": "desk",
+         "sound": "insert", "ending": "card"}
+
+
+def default_shot(note):
+    tags = set(note["tags"])
+    pose = next((pose for pose, match in TAGS if match & tags), ROLES.get(note["kind"], "wide"))
+    _, place, camera, _, cut = SETUPS[pose]
+    return dict(pick=note["id"], title=note["title"], place=place, pose=pose, camera=camera,
+                action=note["adapt"], line="", sound=note["adapt"] if note["kind"] == "sound" else "",
+                text="", cut=cut, frames=max(3, min(18000, round((note["end"] - note["start"]) * FPS))),
+                continuous=False, flip=False)
+
+
+def _text(value, field, limit, required=False):
+    if not isinstance(value, str) or len(value) > limit or required and not value.strip():
+        raise ValueError(f"Check {field}. Use up to {limit} characters.")
+    return " ".join(value.split())
+
+
+def validate(data, valid):
+    if (not isinstance(data, dict) or data.get("kind") != "zing-storyboard" or data.get("version") != 1
+            or data.get("aspect") not in ("16:9", "9:16") or data.get("format") not in FORMATS
+            or not isinstance(data.get("shots"), list) or not 1 <= len(data["shots"]) <= 24):
+        raise ValueError("Use an exported storyboard with 1 to 24 beats.")
+    product = _text(data.get("product"), "title", 200, True)
+    shots = []
+    for i, raw in enumerate(data["shots"]):
+        if (not isinstance(raw, dict) or not isinstance(raw.get("pick"), str) or raw["pick"] not in valid
+                or not isinstance(raw.get("pose"), str) or raw["pose"] not in SETUPS
+                or type(raw.get("frames")) is not int or not 3 <= raw["frames"] <= 18000
+                or type(raw.get("continuous", False)) is not bool or type(raw.get("flip", False)) is not bool
+                or i == 0 and raw.get("continuous")):
+            raise ValueError(f"Check the reference, pose, take and duration for beat {i+1}.")
+        row = {k: _text(raw.get(k, ""), k, n, k in ("title", "camera", "action", "place")) for k, n in FIELDS.items()}
+        row.update(pick=raw["pick"], pose=raw["pose"], frames=raw["frames"],
+                   continuous=raw.get("continuous", False), flip=raw.get("flip", False))
+        shots.append(row)
+    if sum(s["frames"] for s in shots) > 600 * FPS:
+        raise ValueError("Keep the shoot under ten minutes or split it into separate boards.")
+    return dict(kind="zing-storyboard", version=1, product=product, aspect=data["aspect"],
+                format=data["format"], shots=shots)
+
+
+def _picture(film, index, embed):
+    if index is None:
+        return ""
+    path = library.film_dir(film["id"]) / "frames" / f"{index}.jpg"
+    if not embed:
+        return f"films/{film['id']}/frames/{index}.jpg"
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 750_000:
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def records(films, selected=None):
+    """Only checked notes carry learned tags. Whole-film picks are prompt context."""
+    refs = {}
+    for film in films:
+        fid = film["id"]
+        if selected is not None and fid not in selected and not any(
+                m["id"] in selected for m in film["director"].get("moments", [])):
+            continue
+        base = dict(film=fid, author=film["author"], name=film["title"], url=sources.link(film["url"]))
+        for note in [None, *film["director"].get("moments", [])]:
+            pick = note["id"] if note else fid
+            if selected is not None and pick not in selected:
+                continue
+            index = note["frame"] if note else (0 if film["frames"] else None)
+            at = film["frames"][index] if index is not None else None
+            refs[pick] = {**base, "at": at, "image": _picture(film, index, selected is not None),
+                          "start": note["start"] if note else 0,
+                          "end": note["end"] if note else film["duration"],
+                          "title": note["title"] if note else "Whole film",
+                          "what": note["what"] if note else "A source for brainstorming. No technique credited.",
+                          "why": note["why"] if note else "", "kind": note["kind"] if note else "story",
+                          "tags": note["tags"] if note else [], "shot": default_shot(note) if note else None}
+    return refs
+
+
+def make_plan(board):
+    from .plan import _identity
+    refs = records(library.films())
+    board = validate(board, refs)
+    frames, shots = 0, []
+    for beat in board["shots"]:
+        ref = refs[beat["pick"]]
+        source = dict(film=ref["film"], moment=beat["pick"] if ref["shot"] else "",
+                      title=ref["name"], author=ref["author"], start=float(ref["start"]),
+                      end=float(ref["end"]), url=ref["url"])
+        shots.append(dict(start_frame=frames, end_frame=frames + beat["frames"], reference=source,
+                          direction=beat["action"], why=ref["why"], kind=ref["kind"], tags=ref["tags"],
+                          staging=beat))
+        frames += beat["frames"]
+    data = dict(version=1, product=board["product"], aspect=board["aspect"], format=board["format"],
+                fps=FPS, duration=frames / FPS, shots=shots)
+    return {**data, "id": _identity(data)}
+
+
+def from_plan(plan, refs):
+    shots = []
+    for s in plan["shots"]:
+        if "staging" in s:
+            shots.append(s["staging"])
+        else:
+            shot = refs[s["reference"]["moment"]]["shot"]
+            shots.append(dict(shot, action=s["direction"], frames=s["end_frame"] - s["start_frame"]))
+    return validate(dict(kind="zing-storyboard", version=1, product=plan["product"],
+                         aspect=plan.get("aspect", "16:9"), format=plan.get("format", "custom"), shots=shots), refs)
+
+
+def render(refs, *, initial=None, key="library", photos=None, pitches=None):
+    """The library uses relative frames. Portable boards embed just the selected stills."""
+    data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
+                pitches=pitches or [])
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
+    template = (Path(__file__).parents[1] / "_data/creative/storyboard.html").read_text("utf-8")
+    return template.replace("__STORYBOARD_DATA__", text)
+
+
+def portable(plan, photos=None):
+    ids = {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]}
+    refs = records(library.films(), ids)
+    return render(refs, initial=from_plan(plan, refs), key=plan["id"], photos=photos)
+
+
+def takes(plan):
+    """Performance beats marked continuous stay in the same source file."""
+    spans = []
+    for s in plan["shots"]:
+        if s.get("staging", {}).get("continuous"):
+            spans[-1]["end_frame"] = s["end_frame"]
+        else:
+            spans.append({"start_frame": s["start_frame"], "end_frame": s["end_frame"]})
+    return spans
+
+
+def numbered(folder, count):
+    if not folder.is_dir():
+        raise ValueError("Choose a folder of numbered takes.")
+    files = []
+    for number in range(1, count + 1):
+        candidates = [p for p in folder.glob(f"{number:02}.*") if p.suffix.lower() in
+                      (".mp4", ".mov", ".m4v", ".mkv", ".webm") and p.is_file()]
+        if len(candidates) != 1:
+            raise ValueError(f"Supply exactly one take numbered {number:02} in this folder, such as {number:02}.mp4.")
+        files.append(candidates[0])
+    return files

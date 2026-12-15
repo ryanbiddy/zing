@@ -8,12 +8,13 @@ import os
 import re
 import shutil
 import tempfile
+import time
 
 from myzing import storage
 from myzing.match.process import run_lock
 from myzing.project.api import hash_file
 
-from . import evidence, frames, moments, sources
+from . import evidence, frames, moments, sound, sources
 
 FILM_ID = re.compile(r"[0-9a-f]{16}")
 MOMENT_ID = re.compile(r"[0-9a-f]{12}")
@@ -31,8 +32,8 @@ def export_path(path):
     """A user export must never be mistaken for an internal review or feedback."""
     path = path.expanduser().resolve()
     root = folder().resolve()
-    if (path in (root / "feedback.json", root / "index.html")
-            or any(path.is_relative_to((root / sub).resolve()) for sub in ("films", ".write"))):
+    if (path in (root / "feedback.json", root / "index.html", root / "storyboard.html")
+            or any(path.is_relative_to((root / sub).resolve()) for sub in ("films", ".write", ".inbox"))):
         raise ValueError("Choose an export path outside the library's internal files.")
     return path
 
@@ -52,6 +53,21 @@ def load(film_id):
     if (not isinstance(record, dict) or record.get("version") != 1 or record.get("id") != film_id
             or not isinstance(record.get("sha256"), str) or record["sha256"][:16] != film_id):
         raise ValueError(f"Invalid film record for {film_id}.")
+    saved = d / "uoink.json"
+    if saved.is_file():
+        extra = evidence.read(saved)
+        if (not isinstance(extra, dict) or extra.get("sha256") != record["sha256"]
+                or not isinstance(extra.get("ref"), str) or not extra["ref"].startswith("uoink://item/")
+                or not isinstance(extra.get("speech"), list) or not isinstance(extra.get("credit"), dict)):
+            raise ValueError(f"Uoink evidence no longer matches {film_id}.")
+        record["uoink"] = extra["ref"]
+        record["ref"] = record["ref"] or extra["ref"]
+        if not record.get("credit") and extra["credit"]:
+            record["credit"] = extra["credit"]
+        if not record["speech"] and extra["speech"]:
+            record.update(speech_source="uoink", speech=extra["speech"])
+            record["warnings"] = [w for w in record["warnings"] if not w.startswith("No timed speech available.")]
+            record["observed"] = moments.detect(record)
     scan = d / "ocr.json"
     if scan.exists():
         overlay = evidence.read(scan)
@@ -63,6 +79,20 @@ def load(film_id):
             ("caption ocr", "saved screenshot ocr", "screenshot ocr", "no raw screen", "this study has caption"))]
         record["warnings"].extend(overlay["warnings"])
         record["observed"] = moments.detect(record)
+    audio = d / "sound.json"
+    if audio.is_file():
+        track = evidence.read(audio)
+        if (not isinstance(track, dict) or track.get("sha256") != record["sha256"]
+                or not isinstance(track.get("cues"), list) or not isinstance(track.get("credit"), dict)):
+            raise ValueError(f"Sound cues no longer match {film_id}.")
+        record.update(cues=track["cues"], credit=track["credit"])
+    for cue in record.get("cues", []):
+        label = cue["label"].lower()
+        record["observed"].append(moments.moment(
+            record, "sound", cue["start"], cue["end"], f"Possible {label}",
+            f"The local audio model flagged {label}. Listen before using this cue.",
+            adapt="Check where the sound starts and what action it punctuates.",
+            tags=["audio-cue", label.replace(" ", "-")], status="candidate", at=cue["at"]))
     notes = d / "director.json"
     record["director"] = evidence.read(notes) if notes.exists() else {}
     review = record["director"]
@@ -208,6 +238,15 @@ def _make(dest, source, b, media, screen, digest):
                 sound=asdict(b.audio) if b else {},
                 warnings=list(dict.fromkeys(source.notes + [w for w in warnings if not w.startswith(
                     ("persistent on-screen text excluded", "OCR observation"))])))
+    if source.automatic:
+        film["arrival"] = int(time.time() * 1000)
+    if source.credit:
+        film["credit"] = source.credit
+    if has_audio and (model := os.getenv("ZING_CREATIVE_YAMNET")):
+        try:
+            film["cues"] = sound.detect(dest / movie, duration, model)
+        except (ValueError, OSError, RuntimeError, ImportError) as exc:
+            film["warnings"].append(f"Sound cues unavailable ({type(exc).__name__}). Retry with creative sound.")
     film["observed"] = moments.detect(film)
     evidence.save(dest / "film.json", film)
     return film
@@ -218,7 +257,7 @@ def capture(value: str, *, breakdown=False, title=None, author=None, url=None):
     if breakdown:
         source, b, media, screen = sources.cached(value)
     else:
-        source = sources.resolve(value)
+        source = value if isinstance(value, sources.Source) else sources.resolve(value)
         b, media, screen = None, None, []
     if title:
         source.title = title.strip()
@@ -240,6 +279,9 @@ def capture(value: str, *, breakdown=False, title=None, author=None, url=None):
         if source.video and not breakdown:
             b, media, screen = evidence.measure(source.video, Path(temp), storage.workspace_root(),
                                                 skip_speech=bool(source.cues))
+            if not source.digest:
+                from myzing.study.ingest import _read_info_json
+                source.credit = sound.credit(_read_info_json(media.parent))
             if source.digest and b.provenance.get("source_sha256") != source.digest:
                 raise ValueError("The video changed during study. Try again after the copy finishes.")
         digest = hash_file(media) if media else source.digest
@@ -274,6 +316,7 @@ def packet(film):
                    for n in range(0, len(film["frames"]), frames.PER_SHEET)],
         "frames": film["frames"], "screen": film["screen"], "speech": film["speech"],
         "cuts": film["cuts"], "transitions": film["transitions"], "sound": film["sound"],
+        "sound_credit": film.get("credit", {}), "possible_sounds": film.get("cues", []),
         "observed": [*film["observed"], *moments.rhythm_changes(film)],
         "existing_notes": film["director"], "draft": film.get("draft", {}),
         "answer": {"sha256": film["sha256"], "summary": "", "moments": [], "dismiss": []},

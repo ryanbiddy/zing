@@ -29,6 +29,8 @@ class Source:
     duration: float = 0
     digest: str = ""
     notes: list[str] = field(default_factory=list)
+    credit: dict = field(default_factory=dict)
+    automatic: bool = False
 
 
 def link(value) -> str:
@@ -40,6 +42,34 @@ def link(value) -> str:
     if parts.hostname in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
         query = next((p for p in parts.query.split("&") if re.fullmatch(r"v=[A-Za-z0-9_-]{11}", p)), "")
     return parts._replace(query=query, fragment="").geturl()
+
+
+def post_id(value):
+    """Recognize only single-post links. Profile names and CDN URLs are not IDs."""
+    parts = urlsplit(link(value))
+    host = (parts.hostname or "").removeprefix("www.")
+    path = parts.path.rstrip("/")
+    if host in {"youtube.com", "m.youtube.com"}:
+        if path == "/watch" and parts.query.startswith("v="):
+            return "youtube", parts.query[2:]
+        match = re.fullmatch(r"/(?:shorts|embed)/([A-Za-z0-9_-]{11})", path)
+        if match:
+            return "youtube", match[1]
+    if host == "youtu.be" and re.fullmatch(r"/[A-Za-z0-9_-]{11}", path):
+        return "youtube", path[1:]
+    if host == "instagram.com":
+        match = re.fullmatch(r"/(?:reel|p|tv)/([A-Za-z0-9_-]{5,20})", path)
+        if match:
+            return "instagram", match[1]
+    if host == "tiktok.com":
+        match = re.fullmatch(r"/@[\w.]{1,32}/video/([0-9]{10,24})", path)
+        if match:
+            return "tiktok", match[1]
+    if host in {"x.com", "twitter.com"}:
+        match = re.fullmatch(r"/(?:[A-Za-z0-9_]+|i/web)/status/([0-9]{1,24})", path)
+        if match:
+            return "x", match[1]
+    return None
 
 
 def _time(s):
@@ -85,8 +115,9 @@ def saved_folder(directory: Path) -> Source:
         raise ValueError("A Uoink save needs a stable video_id.")
     ref = item_ref("uoink:" + obj["video_id"])
     duration = number(obj.get("duration_seconds"), "Saved duration", minimum=.001)
+    from .sound import credit
     result = Source(None, str(obj.get("title") or directory.name), ref=ref, url=link(obj.get("url")),
-                    author=str(obj.get("channel") or ""), duration=duration)
+                    author=str(obj.get("channel") or ""), duration=duration, credit=credit(obj))
     cues, stills = obj.get("transcript") or [], obj.get("screenshots") or []
     if not isinstance(cues, list) or not isinstance(stills, list):
         raise ValueError("Expected lists of timed Uoink cues and screenshots.")

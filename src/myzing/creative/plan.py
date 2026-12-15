@@ -8,7 +8,7 @@ from pathlib import Path
 
 from myzing.schemas import AudioTrack, Clip, EDL
 
-from . import evidence, library, taste
+from . import evidence, library, storyboard, taste
 
 FPS = 30
 
@@ -98,9 +98,20 @@ def check_plan(plan):
         ref = shot["reference"]
         source = library.load(ref.get("film"))
         item = next((m for m in source["director"].get("moments", []) if m["id"] == ref.get("moment")), None)
-        if item is None or item["tags"] != shot.get("tags"):
+        uncredited = ("staging" in shot and ref.get("moment") == "" and shot.get("tags") == [])
+        if not uncredited and (item is None or item["tags"] != shot.get("tags")):
             raise ValueError("A selected note changed or no longer exists in this library.")
+        if "staging" in shot:
+            staging = shot["staging"]
+            if (not isinstance(staging, dict) or staging.get("pick") != (ref["moment"] or ref["film"])
+                    or staging.get("frames") != shot["end_frame"] - end or staging.get("action") != shot["direction"]):
+                raise ValueError("The shooting directions do not match this plan.")
         end = shot["end_frame"]
+    if any("staging" in s for s in plan["shots"]):
+        storyboard.validate(dict(version=1, kind="zing-storyboard", product=plan.get("product"),
+                                 format=plan.get("format"), aspect=plan.get("aspect"),
+                                 shots=[s.get("staging") for s in plan["shots"]]),
+                            {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]})
     if end / FPS != plan.get("duration"):
         raise ValueError("Plan length does not match its shots.")
 
@@ -114,8 +125,20 @@ def write(plan, dest: Path):
     lines = [f"# {plan['product']}", "",
              f"{len(plan['shots'])} shots over {plan['duration']:.2f} seconds at {FPS} fps.",
              "Film your own takes. Each reference points to a technique in your library.", ""]
+    take = 0
     for i, s in enumerate(plan["shots"], 1):
         ref = s["reference"]
+        if stage := s.get("staging"):
+            take += int(not stage["continuous"])
+            lines.extend([f"## {i}. {stage['title']} · {s['start_frame']/FPS:.2f}–{s['end_frame']/FPS:.2f}s",
+                          "", f"Take {take:02} · {stage['place']} · " +
+                          ("Keep rolling" if stage["continuous"] else f"Record {take:02}.mp4"), ""])
+            for label, key in [("Camera", "camera"), ("Action", "action"), ("Say", "line"),
+                               ("On screen", "text"), ("Sound", "sound"), ("Exit", "cut")]:
+                if stage[key]:
+                    lines.extend([f"**{label}**  {stage[key]}", ""])
+            lines.extend([f"Reference · {ref['author']} {ref['title']} · {ref['start']:.2f}–{ref['end']:.2f}s", ""])
+            continue
         lines.extend([f"## {i}. {s['kind'].capitalize()} · {s['start_frame']/FPS:.2f}–{s['end_frame']/FPS:.2f}s",
                       "", s["direction"], "", s["why"], "",
                       f"Reference · {ref['author']} {ref['title']} · {ref['start']:.2f}–{ref['end']:.2f}s "
@@ -124,19 +147,26 @@ def write(plan, dest: Path):
     md = dest / "shot-list.md"
     if md.exists() and md.read_text(encoding="utf-8") != body:
         raise ValueError("A different shot list already exists. Choose a new output folder.")
+    page = dest / "storyboard.html"
+    if page.exists() and not target.exists():
+        raise ValueError("A storyboard already exists. Choose a new output folder.")
+    html = storyboard.portable(plan) if not page.exists() else None
     evidence.save(target, plan)
     from myzing.storage import _write_atomic
     _write_atomic(md, body)
+    if html:
+        _write_atomic(page, html)
     return target
 
 
 def assemble(plan, files, starts=(), *, portrait=False, music=None):
     from myzing.study.ingest import probe, _duration, _video_stream
     check_plan(plan)
-    if len(files) != len(plan["shots"]) or starts and len(starts) != len(files):
-        raise ValueError("Provide one --clip per shot and, if trimming, one --start per clip.")
+    takes = storyboard.takes(plan)
+    if len(files) != len(takes) or starts and len(starts) != len(files):
+        raise ValueError("Provide one --clip per take and, if trimming, one --start per clip.")
     clips = []
-    for i, (shot, src) in enumerate(zip(plan["shots"], files)):
+    for i, (shot, src) in enumerate(zip(takes, files)):
         file = Path(src).expanduser().resolve()
         if not file.is_file() or file.is_relative_to((library.folder() / "films").resolve()):
             raise ValueError(f"Shot {i+1} needs your own local footage outside the reference library.")
@@ -148,7 +178,7 @@ def assemble(plan, files, starts=(), *, portrait=False, music=None):
         if not end <= duration + .0001:
             raise ValueError(f"Shot {i+1} needs footage through {end:.3f}s. The clip ends at {duration:.3f}s.")
         clips.append(Clip(str(file), start, end, shot["start_frame"] / FPS))
-    width, height = (1080, 1920) if portrait else (1920, 1080)
+    width, height = (1080, 1920) if portrait or plan.get("aspect") == "9:16" else (1920, 1080)
     audio = []
     if music:
         path = Path(music).expanduser().resolve()

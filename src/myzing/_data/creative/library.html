@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Zing · Creative library</title>
 <style>
@@ -93,6 +93,13 @@ details p{margin:6px 0}.transcript{overflow:auto;max-height:280px}.cue{font-size
 .pattern strong{font-weight:700}.pattern span{color:var(--text)}.pattern:hover{background:var(--soft)}
 dialog{padding:27px;max-width:min(91vw,580px);background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:12px}
 dialog::backdrop{background:#090d18a8}dialog p{margin:14px 0}
+#inbox{flex-wrap:wrap;justify-content:flex-start;gap:4px 12px;margin-top:14px}
+#inbox .note{margin:0;flex:1 1 220px}
+#sources{width:580px;max-height:90svh;overflow-wrap:anywhere}
+#sources input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:6px}
+#following .line{border-top:1px solid var(--line);padding-block:7px;gap:12px}
+#following span{flex:1;min-width:0;font-size:14px}
+#syncDetail{white-space:pre-line}
 code{display:block;max-width:100%;font-size:.9em;white-space:pre-wrap;user-select:all}
 dialog code{background:var(--soft);padding:11px;border-radius:5px}
 code span{white-space:nowrap}
@@ -138,13 +145,16 @@ dialog input,dialog textarea,dialog select{box-sizing:border-box;font:inherit;fo
  <button class="icon" id="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M12 4V20"/></svg>Add a film</button>
 </div></header>
 <main class="wrap">
+<div id="inbox" class="line" hidden><span class="note" id="syncInfo" role="status"></span>
+<button class="icon" id="fresh" hidden>Show new saves</button>
+<button class="icon" id="manage">Sources</button></div>
 <section id="browse" aria-labelledby="pageTitle">
  <div class="toolbar"><h1 id="pageTitle" tabindex="-1">Creative library</h1>
  <label class="search" id="searchbox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg>
  <input id="q" type="search" aria-label="Search films and moments" placeholder="Try “tweet screenshots” or “cold open”" autocomplete="off"></label></div>
  <div class="filters" id="filters" aria-label="Filter by technique"></div>
  <div class="countline"><div id="counts" role="status"></div>
- <select id="sort" aria-label="Show evidence"><option value="focus">Highlights</option><option value="director">Director notes</option><option value="all">All evidence</option><option value="candidate">Needs review</option></select></div>
+ <select id="sort" aria-label="Show evidence"><option value="focus">Highlights</option><option value="new">New saves</option><option value="director">Director notes</option><option value="all">All evidence</option><option value="candidate">Needs review</option></select></div>
  <div id="results"></div>
 </section>
 <section id="detail" hidden aria-label="Moment player">
@@ -157,7 +167,23 @@ dialog input,dialog textarea,dialog select{box-sizing:border-box;font:inherit;fo
  <div id="tracks"></div>
 </section>
 </main>
+<dialog id="sources" aria-labelledby="sourcesTitle">
+ <div class="headrow"><h2 id="sourcesTitle">Sources</h2><button class="icon" id="closeSources">Close</button></div>
+ <p id="shelfList"></p>
+ <div id="following"></div>
+ <p class="note" id="syncDetail"></p>
+ <form id="followForm">
+  <label>Add a public source<input id="feed" required maxlength="320" placeholder="lowkey or a public channel URL" autocomplete="off"></label>
+  <div class="tools"><button class="icon" type="button" id="lowkey">Use Lowkey</button></div>
+  <p class="note">Paste a YouTube channel or playlist, a TikTok profile or an Instagram profile. If the site requires sign-in, save individual posts to your Uoink shelf.</p>
+  <p class="note" id="scope"></p>
+  <label id="also" hidden><input id="send" type="checkbox">Also send new social links to my Uoink app</label>
+  <button type="submit" class="cta" id="follow">Follow new films</button>
+  <p role="status" id="sourceMessage"></p>
+ </form>
+</dialog>
 <dialog id="dialog"><h2>Add a film</h2>
+<button class="cta" id="openSources" hidden>Follow a source</button>
 <p>Ask your agent to study a product video in Zing, or run one of these commands from your Zing checkout.</p>
 <code>zing creative catalog
 zing creative study lowkey:lowkey/launch</code>
@@ -179,8 +205,8 @@ zing creative study lowkey:lowkey/launch</code>
  <p id="comparison" role="status"></p>
  <p id="recordProblem" role="alert"></p>
  <button type="submit" class="cta" id="saveResult" disabled>Export result</button>
- <p class="note">To update Patterns, run this command from the download folder and reload the library.</p>
- <code>zing creative learn <span>zing-result.json</span></code>
+ <div id="resultCommand"><p class="note">To update Patterns, run this command from the download folder and reload the library.</p>
+ <code>zing creative learn <span>zing-result.json</span></code></div>
 </form>
 </dialog>
 <dialog id="editor" aria-labelledby="editTitle">
@@ -213,6 +239,21 @@ zing creative study lowkey:lowkey/launch</code>
 'use strict';
 const $ = id => document.getElementById(id);
 const {films, aliases, patterns, reports, libraryKey, kinds, recorded} = JSON.parse($('data').textContent);
+const live=location.protocol==='http:'&&location.hostname==='127.0.0.1';
+const inboxKey='zing.incoming.v1.'+libraryKey;
+let incoming=new Set(),lastStatus,seenChanged=false;
+try{incoming=new Set(JSON.parse(sessionStorage.getItem(inboxKey)||'[]'))}catch{}
+// Keep an arrival visible across visits, including films saved while the
+// creator was on the storyboard. Opening a film clears only its own badge.
+for(const f of films)if(f.arrival){
+ try{
+  if(localStorage.getItem(inboxKey+'.seen.'+f.id)===String(f.arrival))incoming.delete(f.id);
+  else incoming.add(f.id);
+ }catch{}
+}
+function rememberIncoming(){
+ try{sessionStorage.setItem(inboxKey,JSON.stringify([...incoming]))}catch{}
+}
 function el(tag, cls, text){
  const n=document.createElement(tag);
  if(cls) n.className=cls;
@@ -307,12 +348,13 @@ function cover(m,film,play=true){
 }
 function tile(m,film,whole){
  const tile=button('tile','',()=>{previous=tile;openMoment(m.id,true)});
+ tile.dataset.moment=m.id;
  const s=cover(m,film);
  if(whole)s.querySelector('.flag').textContent=(film.mode==='video'?'':caps(film.mode)+' · ')+clock(film.duration);
  const meta=el('div','byline meta');
  const n=film.moments.filter(authored).length;
  meta.append(el('span','',whole?film.author||'Local reference':by(film)),
-             el('span','',whole?(n?n+' note'+(n===1?'':'s'):'Awaiting review'):caps(m.kind)));
+             el('span','',whole?(incoming.has(film.id)?'New save':n?n+' note'+(n===1?'':'s'):'Awaiting review'):caps(m.kind)));
  tile.append(s,meta,el('h2','',whole?film.title:m.title));
  const note=whole?film.summary:m.what;
  if(note)tile.append(el('p','',note.length>156?note.slice(0,153).replace(/ [^ ]*$/,'')+'…':note));
@@ -345,14 +387,17 @@ function draw(){
  if(tab==='board')return renderBoard();
  if(tab==='patterns')return renderPatterns();
  const q=norm($('q').value),scope=$('sort').value;
- const whole=tab==='films'&&!filter&&!q&&scope==='focus';
+ const whole=tab==='films'&&!filter&&!q&&(scope==='focus'||scope==='new');
  let rows=[];
  if(whole){
-  rows=films.map(f=>{let m=featured(f);return m?momentById.get(m.id):null}).filter(Boolean);
-  rows.sort((a,b)=>Number(authored(b))-Number(authored(a))||b.film.moments.filter(authored).length-a.film.moments.filter(authored).length);
+  rows=films.filter(f=>scope!=='new'||incoming.has(f.id)).map(f=>{let m=featured(f);return m?momentById.get(m.id):null}).filter(Boolean);
+  rows.sort((a,b)=>Number(incoming.has(b.film.id))-Number(incoming.has(a.film.id))||
+    (incoming.has(a.film.id)?b.film.arrival-a.film.arrival:0)||
+    Number(authored(b))-Number(authored(a))||b.film.moments.filter(authored).length-a.film.moments.filter(authored).length);
  }else{
   rows=all.filter(m=>{
    if(filter&&!tags(m).includes(filter)||!match(m,q))return false;
+   if(scope==='new'&&!incoming.has(m.film.id))return false;
    if(scope==='candidate')return ['draft','candidate'].includes(m.status);
    const review=checked[m.film.id];
    if(review?.dismiss?.includes(m.id)&&!review.notes[m.id])return false;
@@ -367,11 +412,12 @@ function draw(){
        b.score-a.score||by(a.film).localeCompare(by(b.film))||a.start-b.start);
  }
  const totals=new Set(rows.map(m=>m.film.id)).size;
- const count=whole?all.filter(authored).length:rows.length;
+ const count=whole?rows.reduce((n,m)=>n+m.film.moments.filter(authored).length,0):rows.length;
  $('counts').textContent=totals+' film'+(totals===1?'':'s')+' · '+count+(whole?' director note':' moment')+(count===1?'':'s')+
   (filter&&!options.some(x=>x[0]===filter)?' · '+pretty(filter):'');
  if(!rows.length){
-  if(!films.length)state('Start with a launch film','Add a video file, a saved Uoink item or a Lowkey reference.','Add a film',()=> $('dialog').showModal());
+  if(!films.length)state('Start with a film or sketch','Add a video file, a saved Uoink item or a Lowkey reference.','Add a film',()=> $('dialog').showModal());
+  else if(scope==='new')state('No new saves here','New imports stay in this view until you open them.','See all films',()=>go('films'));
   else if(scope!=='all'&&all.some(m=>(!filter||tags(m).includes(filter))&&match(m,q)))
    state('No director notes match','You can still inspect unreviewed measurements.','Show all evidence',()=>{$('sort').value='all';draw()});
   else state('No matches','Try a different technique or clear the filters.','Reset',()=>go('films'));
@@ -394,8 +440,9 @@ function renderBoard(){
  $('counts').textContent=board.length+' of 24 moments · in edit order';
  if(!board.length)return state('Choose the moves for your next edit','Open any director note, then choose “Add to my cut”.','Browse moments',()=>go('moments'));
  const list=$('results');list.className='board';
- const tools=el('div','tools');tools.append(button('cta','Export shot list',download));
- list.append(tools,el('p','note',local?'Saved in this browser. Export the picks to make a Zing plan.':'These picks last for this session. Export them before closing.'));
+ const tools=el('div','tools');tools.append(button('cta','Direct my cut',()=>location.href='storyboard.html#picks='+board.join(',')),
+  button('icon','Export shot list',download));
+ list.append(tools,el('p','note',local?'Open the storyboard to plan camera positions, lines and takes. Your picks stay in this browser.':'These picks last for this session. Export them before closing.'));
  board.forEach((id,i)=>{
   const m=momentById.get(id),row=el('article','take'),details=el('div'),actions=el('div','tools');
   const link=button('','',()=>openMoment(id,true));link.append(cover(m,m.film));link.setAttribute('aria-label','Open '+m.title);
@@ -435,7 +482,7 @@ function compare(){
 function resetRates(){
  const previous=lastResult();
  resultFields.actual.value=previous?.[0]??'';resultFields.baseline.value=previous?.[1]??'';
- $('saveResult').textContent=previous?'Export updated result':'Export result';
+ $('saveResult').textContent=live?(previous?'Update result':'Save result'):(previous?'Export updated result':'Export result');
  compare();
 }
 function recordDialog(){
@@ -464,11 +511,13 @@ resultFields.plan.onchange=async()=>{
   resetRates();
  }catch{$('recordProblem').textContent='Choose a plan.json made from current director notes in this library.'}
 };
-$('recordForm').onsubmit=e=>{
+$('recordForm').onsubmit=async e=>{
  e.preventDefault();if(!resultPlan||$('saveResult').disabled)return;
- exportJson({kind:'zing-creative-outcome',version:1,plan:resultPlan,metric:resultFields.metric.value,
+ const result={kind:'zing-creative-outcome',version:1,plan:resultPlan,metric:resultFields.metric.value,
              actual:resultFields.actual.valueAsNumber,baseline:resultFields.baseline.valueAsNumber,
-             previous:lastResult()},'zing-result.json');
+             previous:lastResult()};
+ if(live)return applyLocal($('saveResult'),'/api/learn',result,$('recordProblem'));
+ exportJson(result,'zing-result.json');
  $('comparison').textContent='Exported. Import this result to count it once for this cut and metric.';
 };
 function renderPatterns(){
@@ -484,10 +533,13 @@ function renderPatterns(){
  choose.value=metric;choose.onchange=()=>{metric=choose.value;draw();$('outcome').focus()};
  controls.append(choose,button('icon','Record a result',recordDialog));root.append(controls);
  if(pending.size){
-  const save=button('cta','Export choices ('+pending.size+')',()=>exportJson({
-   kind:'zing-creative-choices',version:1,changes:[...pending.values()]},'zing-choices.json'));
+  const choices={kind:'zing-creative-choices',version:1,changes:[...pending.values()]};
+  const save=button('cta',(live?'Save':'Export')+' choices ('+pending.size+')',()=>live?
+    applyLocal(save,'/api/learn',choices,hint):exportJson(choices,'zing-choices.json'));
+  const hint=el('p','note');hint.setAttribute('role','status');
   controls.append(save);
-  root.append(el('p','note','To use your choices in new plans, export them and run this command from the download folder. Then reload this page.'),
+  if(live)root.append(hint);
+  else root.append(el('p','note','To use your choices in new plans, export them and run this command from the download folder. Then reload this page.'),
               el('code','','zing creative learn zing-choices.json'));
  }
  root.append(el('p','note','Film counts show where a technique appears. Results compare your own edits with the baselines you supplied.'));
@@ -593,11 +645,19 @@ function closePlayer(focus=true){
  video.pause();limit=false;selected=null;
  $('detail').hidden=true;$('browse').hidden=false;
  if(location.hash)history.replaceState(null,'',location.href.split('#')[0]);
+ if(seenChanged&&focus){
+  const id=previous?.dataset.moment;
+  draw();
+  previous=Array.from($('results').querySelectorAll('.tile')).find(b=>b.dataset.moment===id);
+ }
+ seenChanged=false;
  if(focus)(previous?.isConnected?previous:$('pageTitle')).focus();
 }
 function openMoment(id,play=false){
  const m=momentById.get(id);if(!m)return;
  const f=m.film,changed=selected?.film!==f;
+ if(incoming.delete(f.id)){rememberIncoming();seenChanged=true}
+ if(f.arrival)try{localStorage.setItem(inboxKey+'.seen.'+f.id,String(f.arrival))}catch{}
  selected=m;
  if(location.hash.slice(1)!==id)history.replaceState(null,'','#'+id);
  $('browse').hidden=true;$('detail').hidden=false;
@@ -619,6 +679,9 @@ function openMoment(id,play=false){
  }else $('textOnly').textContent=m.what;
  const info=$('filmInfo');
  info.replaceChildren(el('div','filmname',by(f)),el('p','sheetInfo',f.summary||'No director notes yet. Measurements below are leads to check.'));
+ const shoot=el('div','tools');
+ if(f.moments.some(authored))shoot.append(button('cta','Storyboard this film',()=>location.href='storyboard.html#film='+f.id));
+ shoot.append(button('icon','Brainstorm a sketch',()=>location.href='storyboard.html#pitch='+f.id));info.append(shoot);
  if(movie){
   const c=f.cadence;
   info.append(el('p','note',c.cuts+' detected cuts · '+c.opening_cuts+' in the first '+Math.min(3,f.duration).toFixed(1)+'s · Median shot '+c.median_shot.toFixed(2)+'s'));
@@ -663,17 +726,25 @@ function openMoment(id,play=false){
   const tag=m.tags.find(t=>all.some(x=>x.id!==m.id&&tags(x).includes(t)))||m.kind;
   go('moments');filter=tag;draw()
  }));
- if(exporting)actions.append(button('icon',ids.length?'Export checked notes ('+ids.length+')':'Export dismissals',()=>{
+ const notice=el('p','note');notice.setAttribute('role','status');
+ if(exporting){
   const moments=ids.map(id=>momentById.get(id)?.status==='draft'
    ?{...review.notes[id],from_draft:id}:review.notes[id]);
   const data={sha256:f.sha256,summary:review.summary,moments,dismiss};
   if(f.reviewVersion){
    data.base=f.reviewVersion;data.replaces=ids.map(id=>review.edits?.[id]?id:null);
   }
-  exportJson(data,filename);
- }));
+  actions.append(button('icon',ids.length?'Export checked notes ('+ids.length+')':'Export dismissals',()=>exportJson(data,filename)));
+  if(live){
+   const apply=button('cta','Apply to library',()=>applyLocal(apply,'/api/review',{film:f.id,answer:data},notice));
+   actions.append(apply);
+  }
+ }
  reading.append(actions);
- if(exporting){
+ if(exporting&&live){
+  notice.textContent='Apply '+ids.length+' checked notes and '+dismiss.length+' dismissals to this local library.';
+  reading.append(notice);
+ }else if(exporting){
   reading.append(el('p','note',(local?'Saved in this browser. ':'Saved for this session. ')+
    (dismiss.length?'Removing '+dismiss.length+' suggestion'+(dismiss.length===1?'':'s')+'. ':'')+
    'Export the changes. Run this command from the download folder and reload.'),
@@ -685,7 +756,7 @@ function openMoment(id,play=false){
   function refreshVotes(){
    for(const option of votes.children)option.setAttribute('aria-pressed',String(preference(m)===option.dataset.vote));
    hint.textContent=pending.has(m.id)?
-    (local?'Saved in this browser. ':'Saved for this session. ')+'Export choices in Patterns to update the planner.':
+    (local?'Saved in this browser. ':'Saved for this session. ')+(live?'Save choices in Patterns.':'Export choices in Patterns to update the planner.'):
     'Keep or skip this idea for future cuts.';
   }
   for(const [value,name] of [['keep','Keep idea'],['skip','Skip idea']]){
@@ -718,6 +789,31 @@ function openMoment(id,play=false){
  else evidence.append(el('code','','zing creative packet '+f.id));
  if(f.warning.length)evidence.append(el('p','note',f.warning.join(' ')));
  tracks.append(evidence);
+ const audio=el('details');audio.append(el('summary','','Music and sound cues'));
+ const c=f.credit||{},soundNotes=f.moments.filter(x=>x.kind==='sound');
+ if(c.title||c.url){
+  audio.append(el('p','',([c.title,c.artist].filter(Boolean).join(' · ')||'Original sound')+
+    (c.source==='checked'?' · checked credit':' · post metadata')));
+  if(c.url){
+   const link=el('a','','Open sound on the platform ↗');link.href=c.url;link.target='_blank';link.rel='noreferrer';audio.append(link);
+  }
+ }else audio.append(el('p','note',f.hasAudio?'No track credit was supplied. Listen to the cues below or check the original post.':'No audio kept with this save.'));
+ if(f.soundUse){
+  const use=f.soundUse;
+  audio.append(el('p','note','In this library, '+use.week+' creators used this sound in the seven days ending '+use.as_of+
+    ', compared with '+use.previous+' in the previous week. This count covers saved posts only.'));
+ }
+ if(soundNotes.length){
+  audio.append(el('p','note','Click to replay. A possible cue is a local model estimate. Check the recording before naming the sound.'));
+  const list=el('div','transcript');
+  for(const x of soundNotes){
+   const b=button('cue','',()=>openMoment(x.id,true));b.append(el('b','',precise(x.start)),el('span','',x.title));list.append(b);
+  }
+  audio.append(list);
+ }
+ if(f.hasAudio&&!soundNotes.length)audio.append(el('code','','zing creative sound '+f.id));
+ if(f.hasAudio||c.url||c.title)audio.append(el('p','note','Choose an available track in the publishing app or use your own recorded sound. The edit never copies the reference audio.'));
+ tracks.append(audio);
  for(const [name,kind] of [['Spoken words','dialogue'],['Text on screen · OCR','screen'],['Saved screenshots','frame'],['All moments','']]){
   const rows=f.moments.filter(x=>kind?x.kind===kind:!isTrack(x));
   if(!rows.length)continue;
@@ -759,11 +855,131 @@ $('sort').onchange=draw;
 nav.forEach(b=>b.onclick=()=>go(b.dataset.tab));
 document.querySelector('.brand').onclick=e=>{e.preventDefault();go('films')};
 addEventListener('keydown',e=>{
- if($('dialog').open||$('record').open||editor.open)return;
+ if(document.querySelector('dialog[open]'))return;
  if(e.key==='Escape'&&selected)closePlayer();
  if(e.key==='/'&&!selected&&document.activeElement!==$('q')&&!$('searchbox').hidden){e.preventDefault();$('q').focus()}
 });
 addEventListener('hashchange',()=>{if(location.hash)openMoment(location.hash.slice(1));else closePlayer()});
+async function post(path,body){
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'Reopen the library and try again.');
+ return data;
+}
+async function applyLocal(control,path,data,notice){
+ control.disabled=true;
+ try{
+  await post(path,data);
+  if(path==='/api/review')delete checked[data.film];
+  else try{sessionStorage.setItem('zing.patterns.'+libraryKey,metric)}catch{}
+  remember();location.reload();
+ }catch(error){notice.textContent=error.message;control.disabled=false}
+}
+function checkedAt(seconds){
+ return new Date(seconds*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+}
+function sourceList(data){
+ $('shelfList').textContent=data.shelves.length?'Reading new Uoink saves from '+data.shelves.join(', ')+'. Zing checks about once a minute while open.':'No local Uoink shelf selected.';
+ if(data.suggest)$('shelfList').textContent+=' Local vision drafts notes for new saves with pictures. You decide which ones to keep.';
+ $('scope').textContent='Following starts with the next new listing. While open, Zing checks about every 30 minutes and saves playable copies here, up to two per source at a time. The video limit for feeds and shelves is '+(data.max_seconds%60?data.max_seconds+' seconds':data.max_seconds/60+' minutes')+'.';
+ $('following').replaceChildren();
+ for(const [feed,send] of Object.entries(data.followed)){
+  const row=el('div','line');
+  row.append(el('span','',(feed==='lowkey'?'Lowkey launch gallery':feed)+(send?' · Also to Uoink':'')),
+   button('icon','Stop following',()=>selectSource('remove',feed,false)));
+  $('following').append(row);
+  const scan=data.report.feeds?.[feed];
+  if(scan?.checked){
+   const detail=['Checked at '+checkedAt(scan.checked)],sent=scan.last_handoff||scan.uoink||[];
+   if(scan.skipped)detail.push(scan.skipped+' outside limits');
+   if(sent.length)detail.push('Uoink · '+sent.join(', '));
+   $('following').append(el('p','note',detail.join(' · ')));
+  }
+ }
+ const r=data.report;
+ $('syncDetail').textContent=[r.checked&&data.shelves.length?'Last shelf check at '+checkedAt(r.checked)+'.':'',
+  r.baseline?'Left '+r.baseline+' existing saves in Uoink.':'',
+  r.skipped?'Skipped '+r.skipped+' long or unsupported saves.':'',
+  r.error,...(r.errors||[]).slice(0,6).map(e=>e.item+' — '+e.reason),
+  r.waiting?r.waiting+' incomplete saves. Zing will check again.':'',
+  r.drafts_waiting?r.drafts_waiting+' waiting for local notes.':'',
+  r.pending?r.pending+' more on the next scan.':''].filter(Boolean).join('\n');
+ toggleMirror();
+}
+function toggleMirror(){
+ $('also').hidden=!lastStatus?.mirror||/^(lowkey|https:\/\/(www\.)?lowkey\.so\/?)$/i.test($('feed').value.trim());
+ if($('also').hidden)$('send').checked=false;
+}
+async function selectSource(action,feed,mirror){
+ const label=$('sourceMessage');
+ if($('follow').disabled)return;
+ label.textContent=action==='follow'?'Reading the current public listing…':'Removing source…';
+ $('follow').disabled=true;
+ try{
+  const result=await post('/api/sources',{action,feed,mirror});
+  label.textContent=action==='follow'?'Following. Skipped '+result.baseline+' existing '+(result.baseline===1?'film.':'films.'):'Stopped following. Your saved films are still here.';
+  $('followForm').reset();
+  lastStatus={...lastStatus,followed:result.followed,report:{}};sourceList(lastStatus);
+  poll(250);
+ }catch(error){label.textContent=error.message}finally{$('follow').disabled=false}
+}
+let nextPoll;
+function poll(delay){clearTimeout(nextPoll);nextPoll=setTimeout(syncLibrary,delay)}
+async function syncLibrary(){
+ const line=$('syncInfo');
+ try{
+  const data=lastStatus?.busy?await (await fetch('/api/status')).json():await post('/api/sync',{});
+  if(!data.report)throw Error('Session expired');
+  const names=[...data.shelves,...Object.keys(data.followed).map(x=>x==='lowkey'?'Lowkey':new URL(x).hostname.replace('www.',''))];
+  const issues=data.report.error||data.report.errors?.length;
+  lastStatus=data;
+  if($('sources').open&&!$('follow').disabled&&!$('following').contains(document.activeElement))sourceList(data);
+  $('manage').disabled=$('openSources').disabled=false;
+  line.textContent=data.paused?'Imports paused until this computer is free.':data.busy?'Checking for new films…':
+   issues?'Some saves need attention. See Sources.':names.length?'Watching '+names.join(' · '):'Choose a source to keep the library up to date.';
+  if(!data.busy){
+   const ids=new Set(films.map(f=>f.id)),fresh=data.ids.filter(id=>!ids.has(id));
+   const updates=films.filter(f=>data.drafted?.includes(f.id)&&!f.reviewVersion&&!f.moments.some(m=>m.status==='draft'));
+   if(fresh.length||updates.length){
+    fresh.forEach(id=>incoming.add(id));rememberIncoming();
+    $('fresh').hidden=false;
+    $('fresh').textContent=updates.length?(fresh.length?'Show new saves and notes':'Show new notes'):
+      'Show '+fresh.length+' new '+(fresh.length===1?'save':'s');
+     if(tab==='films'&&!selected&&!filter&&!$('q').value&&$('sort').value==='focus'&&!document.querySelector('dialog[open]')&&
+       document.activeElement===document.body&&window.scrollY<80&&local){
+      try{
+       const attempt=fresh.join(',')+'|'+updates.map(f=>f.id).join(','),key=inboxKey+'.reload';
+       if(sessionStorage.getItem(key)!==attempt){
+        sessionStorage.setItem(key,attempt);return location.reload();
+       }
+      }catch{}
+     }
+   }
+  }
+  poll(data.busy?2200:18000);
+ }catch{
+  line.textContent='Session disconnected. Reopen Zing Creative to resume imports.';
+  $('manage').disabled=$('openSources').disabled=true;poll(20000);
+ }
+}
+if(live){
+ $('inbox').hidden=$('openSources').hidden=false;
+ $('resultCommand').hidden=true;$('saveResult').textContent='Save result';
+ $('manage').disabled=$('openSources').disabled=true;
+ $('openSources').onclick=$('manage').onclick=()=>{
+  $('dialog').close();$('sourceMessage').textContent='';sourceList(lastStatus);$('sources').showModal();
+ };
+ $('fresh').onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
+ $('feed').oninput=toggleMirror;
+ $('closeSources').onclick=()=>$('sources').close();
+ $('lowkey').onclick=()=>{$('feed').value='lowkey';toggleMirror();$('follow').focus()};
+ $('followForm').onsubmit=e=>{e.preventDefault();selectSource('follow',$('feed').value,$('send').checked)};
+ try{
+  const prior=sessionStorage.getItem('zing.patterns.'+libraryKey);
+  if(prior&&Object.hasOwn(reports,prior)){metric=prior;tab='patterns';sessionStorage.removeItem('zing.patterns.'+libraryKey)}
+ }catch{}
+ syncLibrary();
+}
 remember();filters();draw();if(location.hash)openMoment(location.hash.slice(1));
 </script>
 </body>
