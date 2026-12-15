@@ -124,6 +124,19 @@ library. Offline, export the changes and import them from the terminal.
 The index includes recorded results and baselines. A result export includes
 the plan. Zing doesn't fetch audience analytics or publish the edit.
 
+The three bundled examples and their rehearsal pages work offline. The
+rehearsal clock uses no camera or microphone. `creative prepare` reads local
+metadata. Its report includes the script, locations, take filenames and
+technical checks. It doesn't include recordings.
+
+The MCP tools share this workspace. Job status and results stay in
+`creative/.jobs`. A connected agent can receive local paths, transcripts,
+picture descriptions, sound credits, results and directions it requests.
+Check your client's data settings before sharing a private reference.
+The live player requires confirmation over MCP. `creative_sources` can
+check a followed feed once even when the player is closed. That check
+honors the Uoink mirroring choice saved for the feed.
+
 ## Uoink peer
 
 Doctor and suite-aware commands can probe Uoink over loopback HTTP, including

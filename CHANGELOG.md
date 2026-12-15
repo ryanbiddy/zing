@@ -5,9 +5,20 @@
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
-for the pictures and graphics it adds. The release candidate has 55 MCP tools
+for the pictures and graphics it adds. The release candidate has 78 MCP tools
 over stdio. Earlier tool counts below describe the project at the time of
 each change.
+
+### Zing Creative
+
+Choose **8** in Studio to direct a park launch, a one-take sketch or a
+desk presentation. Rehearse the lines, group takes by location and find
+missing beats before leaving the set.
+
+Study a saved film or follow new references while the player is open.
+Check time-coded notes, compare audio use across saved creators and
+turn up to three references into an original shoot. Agents can use the
+same workflow over MCP. See [Creative](docs/CREATIVE.md).
 
 These notes cover changes from PRs #401 through #611, newest first.
 

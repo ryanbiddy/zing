@@ -1,4 +1,4 @@
-# Build a creative library
+# Direct a shoot with Zing Creative
 
 Which launch films put a customer’s post on screen? What does the viewer hear
 just before a joke lands? How long does the first readable product shot last?
@@ -13,6 +13,42 @@ Follow [Install](INSTALL.md) for Python, FFmpeg and the checkout. For this flow
 use `uv sync --frozen --extra factory --extra render` or the full install.
 The examples use `zing` from that environment. In a checkout, prefix it with
 `uv run --frozen`.
+
+### Try a shoot before collecting references
+
+Run `zing studio` and choose **8**. Try the park, the mugs or the desk
+presentation. Studio shows the plan before it writes anything. The examples
+work without saved films, a model or an internet connection.
+
+| Shoot | What to practice | What to record |
+|---|---|---|
+| `park` | Land in a desk chair at the same speed you left the slide. Then show the search result. | Seven landscape takes, 19 seconds in the edit |
+| `mugs` | Play the host who uses the whole demo checking whether people can see the screen. Leave room for the people you hear in your head. | One portrait take, seven beats in 23.6 seconds |
+| `presenter` | Give the viewer a question, point at the evidence, then show the test. | Three landscape takes, 20.6 seconds in the edit |
+
+Or start the sketch directly.
+
+```sh
+zing creative example mugs --out my-sketch
+```
+
+Open `my-sketch/storyboard.html` for the drawings, dialogue, camera position
+and sound cues. The park and mug boards include AI-generated framing guides.
+Use `rehearse.html` for the three-second count-in and timed lines. Mirror
+the text if you use a teleprompter with a beam splitter. The rehearsal
+doesn't use your camera or microphone.
+
+Try changing the host's last line. Choose **Rehearse take** in the
+storyboard to practice the new line with the rest of the take. The
+separate rehearsal page keeps the original script. Choose **Export board** and save the
+download in your working directory. Create a fresh plan for your version.
+
+```sh
+zing creative plan "My meeting" --board zing-storyboard.json --out my-meeting
+```
+
+The examples have no source film. Practicing with them leaves your library
+and technique ratings alone.
 
 ### Keep up with new saves
 
@@ -77,6 +113,18 @@ Sites can refuse public listing access. Zing doesn't sign in to your
 social accounts or read private likes. If a profile requires sign-in,
 save individual posts to the selected Uoink shelf. Open **Sources** to
 check for skipped work, incomplete saves and access problems.
+
+You can manage the same list from the terminal. A follow reads the current
+listing. A check looks for new films once. To check while you work, open
+`zing creative live`. To also send new social links to Uoink, add `--mirror`
+when you follow a social profile.
+
+```sh
+zing creative sources follow lowkey
+zing creative sources list
+zing creative sources check lowkey
+zing creative sources stop lowkey
+```
 
 ### Study one film
 
@@ -240,6 +288,13 @@ file stays out of the index. Check the source and edit the answer before import.
 
 ## Listen for the cue
 
+Use `zing creative sounds` to list audio credits and possible effects.
+Try `zing creative sounds "chime"` to narrow the list. When a platform
+audio ID, publication date and creator are available, compare distinct
+creators in your library over two seven-day windows. A missing count means
+there isn't enough evidence. These numbers can't tell you how often the
+sound appears across a whole platform.
+
 If the post identifies a song or includes a TikTok music or Instagram
 audio link, Zing can keep that credit. Listen for the beat that matters.
 Does the music stop just before the punchline? Does the chair squeak carry
@@ -324,6 +379,65 @@ zing render shoot/edit.json --caption-mode none --picture-crop off -o shoot/roug
 Keep `storyboard.html`, `shot-list.md` and `plan.json` together. The board
 can embed source stills. The rough cut uses the takes you supplied. Add
 any recommended graphics and effects in your edit.
+
+## Prepare for launch
+
+Before leaving a location, check you have every beat. In the mug example,
+record one continuous take and put `01.mp4` in `my-sketch/Takes`. For the
+park, record `01.mp4` through `07.mp4`. Zing also accepts MOV, M4V, MKV
+and WebM. Keep just one recording per number in the folder.
+
+```sh
+zing creative prepare my-sketch/plan.json --out my-sketch/check.html
+```
+
+Open the report and choose **By location** or **Pickups**. A short recording
+shows the first beat that won't fit. Zing checks picture duration after
+trimming, accounts for phone rotation and flags a missing audio track on a
+take with lines. A crop or audio warning leaves the decision to you.
+Use `--takes FOLDER` to choose another folder. Repeat `--start SECONDS`
+once per take, including zeros, to skip a count-in. Use the same offsets
+when you assemble.
+
+```sh
+zing creative assemble my-sketch/plan.json --takes my-sketch/Takes --out my-sketch/edit.json
+zing render my-sketch/edit.json --caption-mode none --picture-crop off -o my-sketch/cut.mp4
+zing creative prepare my-sketch/plan.json --cut my-sketch/cut.mp4 --out my-sketch/final.html
+```
+
+Each report is a snapshot. Use a new filename after a retake. The export
+check compares aspect ratio and length to the plan and looks for an audio
+track. Watch the cut yourself to check the performance, captions, mix and
+credits before posting. Zing doesn't publish it.
+
+## Direct a shoot with an MCP client
+
+Follow [Connect](CONNECT.md) and run the server on the computer with the
+footage. Try asking your agent to give you the mug sketch, rewrite the
+scene for one person in a kitchen, and wait for your approval before
+building the shoot.
+
+1. Call `creative_example` with `name="mugs"` and a new `out` folder. Edit
+   the returned `script` and pass it as `board` to `creative_plan` with a
+   product title and a fresh output folder. This path needs no references.
+2. For a reference, start `creative_study` with one saved Uoink item folder
+   or a local movie. Whenever a call returns a job ID, poll `creative_status`.
+   Use `creative_find` and the section names from `creative_packet` to
+   compare the spoken setup, the picture and the pause before the payoff.
+   If you have only text, leave the visual and audio claims open.
+3. Save checked notes with `creative_review`. Start with the packet's
+   `answer`, including its source fingerprint and review revision. To
+   correct one note, use `mode="append"` and put its ID in `replaces`,
+   with `null` for each new note. An empty array adds only new notes.
+4. Give `creative_brainstorm` a topic, format, one to three film IDs and
+   the people, locations and props available. The host gets instructions
+   and a schema. Repeat those inputs with the returned `revision`, your
+   `answer` and a new `out` folder. Open `ideas.html` to compare the three
+   pitches. Pass the chosen board file to `creative_plan`.
+5. Run `creative_prepare` before you leave the location, then
+   `creative_assemble` and `render_edl`. Poll `get_render`. Check the
+   finished file with `creative_prepare` using `cut`. Record real results
+   with `creative_outcome` only after you have comparable figures.
 
 ## Make an original cut
 

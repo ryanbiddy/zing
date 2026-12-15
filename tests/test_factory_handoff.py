@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from myzing import local_http
 from myzing.factory import judge, pipeline, serve
 
 
@@ -22,7 +23,7 @@ def project(tmp_path, zing_workspace, monkeypatch):
 
 def test_ephemeral_dashboard_auth_and_http_activity_extend_idle(project, monkeypatch):
     now, pages, errors, closed = [0], queue.Queue(), [], []
-    monkeypatch.setattr(serve, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(local_http, "time", SimpleNamespace(monotonic=lambda: now[0]))
     close = serve.Studio.close
 
     def stopped(studio):

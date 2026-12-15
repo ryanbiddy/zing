@@ -32,8 +32,8 @@ def export_path(path):
     """A user export must never be mistaken for an internal review or feedback."""
     path = path.expanduser().resolve()
     root = folder().resolve()
-    if (path in (root / "feedback.json", root / "index.html", root / "storyboard.html")
-            or any(path.is_relative_to((root / sub).resolve()) for sub in ("films", ".write", ".inbox"))):
+    if (path in (root, root / "feedback.json", root / "index.html", root / "storyboard.html")
+            or any(path.is_relative_to((root / sub).resolve()) for sub in ("films", ".write", ".inbox", ".jobs"))):
         raise ValueError("Choose an export path outside the library's internal files.")
     return path
 
@@ -185,18 +185,20 @@ def summary(film):
 
 def _movie(dest, media):
     # Browser playback and agent review should see the same normalized clock.
-    from myzing.study import ingest, proc
+    from myzing.study import proc
+    from myzing.project.probe import MEDIA_DEMUXERS
     name = "media.mp4"
     if media.suffix.lower() == ".mp4":
         shutil.copyfile(media, dest / name)
     else:
-        args = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(media), "-map", "0:v:0",
+        args = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                "-format_whitelist", MEDIA_DEMUXERS, "-enable_drefs", "0", "-use_absolute_path", "0",
+                "-i", str(media), "-map", "0:v:0",
                 "-map", "0:a:0?", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
                 "-movflags", "+faststart", str(dest / name)]
         result = proc.run(args, timeout=1200)
         if result.returncode:
             raise ValueError("Could not make an MP4 for playback. " + proc.tail(result.stderr))
-        ingest.probe(dest / name)
     return name
 
 
@@ -208,6 +210,10 @@ def _make(dest, source, b, media, screen, digest):
     movie = _movie(dest, media) if media else ""
     if media and hash_file(media) != digest:
         raise ValueError("The video changed while copying. Study it again.")
+    has_audio = False
+    if movie:
+        from myzing.project.probe import probe_file
+        has_audio = probe_file(dest / movie).has_audio
     times, sampled_screen = frames.collect(dest, source, dest / movie if movie else None, b, duration)
     speech = source.cues or (evidence.dialogue(b.words) if b else [])
     if not b:
@@ -224,10 +230,6 @@ def _make(dest, source, b, media, screen, digest):
     title = source.title or (b.meta.title if b else "") or source.url or "Untitled film"
     if b and b.meta.source_url:
         title = title.replace(b.meta.source_url, source.url or "Untitled film")
-    has_audio = False
-    if movie:
-        from myzing.study.ingest import probe
-        has_audio = any(t.get("codec_type") == "audio" for t in probe(dest / movie).get("streams", []))
     film = dict(version=1, id=digest[:16], sha256=digest, source_sha256=source.digest, has_audio=has_audio,
                 title=title[:240], author=(source.author or (b.meta.author if b else ""))[:160],
                 ref=source.ref, url=source.url, movie=movie, duration=duration,

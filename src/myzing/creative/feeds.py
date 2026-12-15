@@ -115,7 +115,8 @@ def _study(entry, seconds):
             return None
         if len(files) != 1 or files[0].is_symlink():
             raise ValueError("Expected a single public film.")
-        duration = float(ingest.probe(files[0]).get("format", {}).get("duration", "0"))
+        from myzing.project.probe import probe_file
+        duration = probe_file(files[0]).duration or 0
         if not 0 < duration <= seconds or files[0].stat().st_size > 512 * 1024 * 1024:
             return None
         meta = ingest._read_info_json(path)
@@ -235,7 +236,7 @@ def selected():
 
 
 def select(value, *, remove=False, mirror=False):
-    """Only an explicit local player action changes the list. No Uoink settings change."""
+    """Change the local follow list. No Uoink settings change."""
     feed = source(value)
     with run_lock(library.folder() / ".inbox", folder="selection", busy_message="Sources are changing."):
         rows = selected()

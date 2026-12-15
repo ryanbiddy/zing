@@ -1,0 +1,259 @@
+"""A first run from a clean workspace to a timed, filmable take."""
+
+from copy import deepcopy
+from pathlib import Path
+import threading
+
+import pytest
+
+from myzing import mcp_server as mcp
+from myzing.creative import examples, evidence, library, plan, prepare, storyboard, taste
+from myzing.studio import flow, jobs, models
+from myzing.project import probe
+from test_creative import _json
+
+
+@pytest.mark.parametrize("name,count,takes,seconds,aspect", [
+    ("park", 7, 7, 19, "16:9"),
+    ("mugs", 7, 1, 23.6, "9:16"),
+    ("presenter", 6, 3, 20.6, "16:9"),
+])
+def test_standalone_shoot_never_reads_or_seeds_saves(zing_workspace, tmp_path, capsys, monkeypatch,
+                                                       name, count, takes, seconds, aspect):
+    monkeypatch.setattr(library, "films", lambda: pytest.fail("accessed saved references"))
+    root = tmp_path / "shoot"
+    result = _json(capsys, "example", name, "--out", root)
+    assert not library.folder().exists()
+    assert result["beats"] == count and result["takes"] == takes
+    assert result["aspect"] == aspect and result["duration"] == seconds
+    data = evidence.read(root / "plan.json")
+    plan.check_plan(data)
+    assert len(storyboard.takes(data)) == takes
+    assert Path(result["takes_folder"]).is_dir() and not list((root / "Takes").iterdir())
+    board = evidence.read(Path(result["board"]))
+    assert all(s["pick"] == "original" for s in board["shots"])
+    for file in ("plan", "shot_list", "storyboard", "rehearsal", "board"):
+        text = Path(result[file]).read_text("utf-8")
+        assert str(tmp_path) not in text
+        assert "uoink://item/" not in text
+    html = Path(result["storyboard"]).read_text("utf-8")
+    assert ("data:image/webp;base64" in html) == (name != "presenter")
+    rehearsal = Path(result["rehearsal"]).read_text("utf-8")
+    assert "__REPORT__" not in rehearsal and "Start count-in" in rehearsal
+    report = _json(capsys, "prepare", result["plan"])
+    assert report["pickups"] == list(range(1, takes+1)) and not report["ready_to_assemble"]
+    assert len(report["takes"]) == takes and report["beats"] == count
+    assert sum(len(t["beats"]) for t in report["takes"]) == count
+    board["shots"][0]["action"] = "Look up from the desk."
+    board["shots"][0]["line"] = "Wait </script><script>oops()</script>"
+    evidence.save(tmp_path / "rewrite.json", board)
+    updated = _json(capsys, "plan", "Original", "--board", tmp_path / "rewrite.json", "--out", tmp_path / "custom")
+    new = evidence.read(Path(updated["plan"]))
+    assert new["shots"][0]["direction"] == "Look up from the desk."
+    report = _json(capsys, "prepare", updated["plan"], "--out", tmp_path / "rehearsal.html")
+    assert "oops()" in Path(report["report"]).read_text("utf-8")
+    assert "</script><script>oops" not in Path(report["report"]).read_text("utf-8")
+    assert not library.folder().exists()
+
+
+def test_demo_does_not_overwrite_existing_work(zing_workspace, tmp_path):
+    root = tmp_path / "shoot"
+    root.mkdir()
+    (root / "notes").write_text("mine")
+    with pytest.raises(ValueError, match="empty"):
+        examples.write("park", root)
+    target = tmp_path / "other"
+    info = examples.write("mugs", target)
+    (target / "Takes" / "01.mp4").write_bytes(b"my recording")
+    assert examples.write("mugs", target) == info
+    with pytest.raises(ValueError):
+        examples.write("park", target)
+    assert (target / "Takes" / "01.mp4").read_bytes() == b"my recording"
+    report = prepare.inspect(evidence.read(Path(info["plan"])), None)
+    with pytest.raises(ValueError, match="new"):
+        prepare.write(report, Path(info["rehearsal"]))
+    with pytest.raises(ValueError, match="outside"):
+        examples.write("mugs", library.folder() / ".jobs" / "private")
+    with pytest.raises(ValueError, match="outside"):
+        examples.write("mugs", library.folder())
+    with pytest.raises(ValueError):
+        examples.write("invalid", root)
+
+
+def test_two_examples_cannot_mix_a_shoot(zing_workspace, monkeypatch, tmp_path):
+    root = tmp_path / "new"
+    entered, resume = threading.Event(), threading.Event()
+    results = []
+    original = plan.write_claimed
+    def pause(*a, **kw):
+        entered.set()
+        assert resume.wait(5)
+        return original(*a, **kw)
+    monkeypatch.setattr(plan, "write_claimed", pause)
+    other = threading.Thread(target=lambda: results.append(examples.write("park", root)))
+    other.start()
+    try:
+        assert entered.wait(5)
+        with pytest.raises(ValueError, match="saving here"):
+            examples.write("mugs", root)
+    finally:
+        resume.set()
+        other.join(5)
+    assert results[0]["example"] == "park"
+    assert evidence.read(root / "plan.json")["duration"] == 19
+    assert evidence.read(root / "zing-storyboard.json") == examples.boards()["park"]
+
+
+@pytest.mark.parametrize("name", ["studio-session", "studio-job", "studio-result", "Any item"])
+def test_studio_never_writes_in_a_selected_save(zing_workspace, tmp_path, name):
+    item = tmp_path / name
+    item.mkdir()
+    side = item / (name + ".json")
+    side.write_bytes(b"original save")
+    for root in (item, item / "new-project"):
+        args = {"path": "h", "project": str(root), "creative_start": "study", "creative_source": str(item)}
+        assert not mcp.h_zing_studio(answers=args)["ok"]
+        assert not mcp.h_zing_studio_run(args, confirmed=True)["ok"]
+        with pytest.raises(ValueError, match="separate"):
+            models.save_session(root, models.Session(answers=args))
+        assert list(item.iterdir()) == [side] and side.read_bytes() == b"original save"
+
+
+def test_original_shots_cannot_claim_review_credit(zing_workspace, tmp_path):
+    info = examples.write("mugs", tmp_path / "demo")
+    data = evidence.read(Path(info["plan"]))
+    assert taste.record(data, "hold-3s", 60, 54)["tags"] == []
+    assert taste.Learning([]).report()["techniques"] == []
+    for injection in (dict(tags=["tweet-screenshot"]), dict(reference=dict(
+            data["shots"][0]["reference"], moment="f"*12))):
+        bad = deepcopy(data)
+        bad["shots"][0].update(injection)
+        bad["id"] = plan._identity(bad)
+        with pytest.raises(ValueError, match="cannot claim"):
+            plan.check_plan(bad)
+
+
+def _probe(seconds=24, w=1080, h=1920, audio=True, rotation=0):
+    stream = {"codec_type": "video", "duration": str(seconds), "width": w, "height": h,
+              "side_data_list": [{"rotation": rotation}]}
+    return probe.parse_probe({"streams": [stream] + ([{"codec_type": "audio"}] if audio else []),
+                              "format": {"duration": "90"}})
+
+
+def test_prepare_uses_picture_clock_and_checks_start_offsets(zing_workspace, tmp_path, monkeypatch, capsys):
+    info = examples.write("mugs", tmp_path / "demo")
+    folder, file = Path(info["takes_folder"]), Path(info["plan"])
+    (folder / "01.mov").touch()
+    data = evidence.read(file)
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe())
+    report = _json(capsys, "prepare", file, "--start", .5)
+    row = report["takes"][0]
+    assert report["pickups"] == [1] and report["setups"] == [{"place": "Desk", "takes": [1]}]
+    assert row["state"] == "short" and row["first_missing_beat"] == 7
+    assert row["short_by"] == .1 and "0.400s" in row["action"]
+    with pytest.raises(ValueError, match="through"):
+        plan.assemble(data, [folder / "01.mov"], [.5])
+    report = prepare.inspect(data, folder, starts=[.4])
+    assert report["ready_to_assemble"] and not report["takes"][0]["warnings"]
+    edl = plan.assemble(data, [folder / "01.mov"], [.4])
+    assert len(edl["clips"]) == 1 and edl["clips"][0]["src_out"] == 24
+    assert (edl["width"], edl["height"]) == (1080, 1920)
+    for bad in ([-1], [float("nan")], [.4, .4], [True]):
+        with pytest.raises(ValueError):
+            prepare.inspect(data, folder, starts=bad)
+    (folder / "01.mp4").touch()
+    row = prepare.inspect(data, folder)["takes"][0]
+    assert row["state"] == "ambiguous" and set(row["candidates"]) == {"01.mov", "01.mp4"}
+    with pytest.raises(ValueError, match="folder"):
+        prepare.inspect(data, file)
+
+
+def test_study_validates_the_staged_copy_before_other_readers(zing_workspace, tmp_path, monkeypatch):
+    original = tmp_path / "reference.mp4"
+    owner = library.folder()
+    original.write_bytes(b"opaque test fixture")
+    def restricted(argv, **kw):
+        assert argv[0] == "ffprobe"
+        assert argv[argv.index("-protocol_whitelist") + 1] == "file"
+        assert argv[argv.index("-format_whitelist") + 1] == probe.MEDIA_DEMUXERS
+        assert argv[argv.index("-enable_drefs") + 1] == "0"
+        copy = Path(argv[-1])
+        assert copy != original and copy.is_relative_to(owner)
+        assert copy.read_bytes() == original.read_bytes()
+        raise probe.proc.MediaError("not a self-contained file")
+    monkeypatch.setattr(probe.proc, "run", restricted)
+    with pytest.raises(probe.proc.MediaError, match="self-contained"):
+        library.capture(str(original))
+    assert not library.films()
+
+
+def test_webm_audio_tail_cannot_fill_a_missing_picture(zing_workspace, tmp_path, monkeypatch):
+    info = examples.write("mugs", tmp_path / "demo")
+    folder = Path(info["takes_folder"])
+    movie = folder / "01.webm"
+    movie.touch()
+    data = evidence.read(Path(info["plan"]))
+    video = dict(codec_type="video", width=1080, height=1920, tags={"DURATION": "00:00:01.000000000"})
+    audio = dict(codec_type="audio", tags={"DURATION": "00:00:23.600000000"})
+    monkeypatch.setattr(probe, "probe_file", lambda p: probe.parse_probe(
+        dict(streams=[video, audio], format={"duration": "23.600000"})))
+    report = prepare.inspect(data, folder, cut=movie)
+    assert report["pickups"] == [1] and report["takes"][0]["short_by"] == 22.6
+    assert report["cut"]["state"] == "mismatch"
+    with pytest.raises(ValueError, match="ends at 1.000"):
+        plan.assemble(data, [movie])
+    video["tags"]["DURATION"] = "not a duration"
+    assert prepare.inspect(data, folder)["takes"][0]["state"] == "unreadable"
+
+
+def test_cut_shape_no_audio_missing_and_turned_phone(zing_workspace, tmp_path, monkeypatch):
+    info = examples.write("mugs", tmp_path / "demo")
+    folder, file = Path(info["takes_folder"]), Path(info["plan"])
+    movie = folder / "01.mp4"
+    movie.touch()
+    data = evidence.read(file)
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(23.6, 1920, 1080, rotation=-90))
+    result = prepare.inspect(data, folder, cut=movie)
+    assert result["cut"]["state"] == "matched" and not result["takes"][0]["warnings"]
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(25, 1920, 1080, audio=False))
+    result = prepare.inspect(data, folder, cut=movie)
+    assert len(result["takes"][0]["warnings"]) == 2 and result["ready_to_assemble"]
+    assert result["cut"]["state"] == "mismatch" and len(result["cut"]["issues"]) == 2
+    assert result["cut"]["warnings"]
+    monkeypatch.setattr(probe, "probe_file", lambda p: _probe(23.6, audio=False))
+    assert prepare.inspect(data, folder, cut=movie)["cut"]["state"] == "review"
+    monkeypatch.setattr(probe, "probe_file", lambda p: probe.parse_probe({"streams": [{"codec_type": "audio"}]}))
+    result = prepare.inspect(data, folder, cut=movie)
+    assert result["cut"]["state"] == result["takes"][0]["state"] == "unreadable"
+    monkeypatch.setattr(probe, "probe_file", lambda p: (_ for _ in ()).throw(RuntimeError("unsafe path")))
+    result = prepare.inspect(data, folder, cut=movie)
+    assert "unsafe path" not in str(result)
+    assert result["pickups"] == [1]
+
+
+def test_studio_eight_offers_shoot_and_asks_before_writing(zing_workspace, tmp_path):
+    root = tmp_path / "production"
+    step = mcp.h_zing_studio("8", {"project": str(root)})
+    assert step["question"]["id"] == "creative_start"
+    assert [o["value"] for o in step["question"]["options"]] == [
+        "park", "mugs", "presenter", "study", "library", "prepare"]
+    args = dict(step["answers"], creative_start="mugs")
+    plan_step = mcp.h_zing_studio(answers=args)
+    assert plan_step["plan"]["downloads"] == [] and plan_step["plan"]["confirmation_required"]
+    assert not mcp.h_zing_studio_run(args)["ok"] and not root.exists()
+    result = mcp.h_zing_studio_run(args, confirmed=True)
+    assert result["ok"] and Path(result["page"]) == root / "shoot" / "storyboard.html"
+    assert all(Path(p).is_file() for p in result["outputs"])
+    assert models.load_session(root).result == result
+    assert "creative prepare" in result["next_actions"][-1]
+    assert not mcp.h_zing_studio("h", {"creative_start": "bad"})["ok"]
+    assert not mcp.h_zing_studio("h", {"creative_start": "study", "creative_source": "https://invalid.test"})["ok"]
+    for choice, key in [("study", "creative_source"), ("prepare", "creative_plan")]:
+        assert flow.next_step({"path": "h", "creative_start": choice})["question"]["id"] == key
+    with jobs.busy_lock(root):
+        assert not mcp.h_zing_studio_run(args, confirmed=True)["ok"]
+    moved = root.rename(tmp_path / "on-location")
+    reopened = models.load_session(moved)
+    assert reopened.result["path"] == "h"
+    assert Path(reopened.result["page"]) == moved / "shoot" / "storyboard.html"
+    assert all(Path(p).is_file() for p in reopened.result["outputs"])

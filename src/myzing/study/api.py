@@ -57,6 +57,7 @@ def study(
     ref_start=None, ref_end=None, reference_range=None,
     analysis_seconds=None, analysis_max_side=None,
     screen_observations: list[captions_mod.Observation] | None = None,
+    local_file_only: bool = False,
 ) -> Breakdown:
     """Measure one video (URL or local path) into a persisted Breakdown.
 
@@ -91,6 +92,7 @@ def study(
             source_hash = hash_file(Path(source).expanduser())
         ing = ingest_mod.ingest(
             source, kept_media=kept_media, handoff=handoff,
+            **({"local_file_only": True} if local_file_only else {}),
             **{k: v for k, v in dict(ref_start=ref_start, ref_end=ref_end, reference_range=reference_range,
                                      analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side).items() if v is not None}
         )

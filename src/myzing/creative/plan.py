@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from myzing.match.process import run_lock
+from myzing.project import probe
 from myzing.schemas import AudioTrack, Clip, EDL
 
 from . import evidence, library, storyboard, taste
@@ -86,6 +88,8 @@ def create(product, *, picks=(), seconds=None, metric="hold-3s", directions=(), 
 
 def check_plan(plan):
     if (not isinstance(plan, dict) or plan.get("version") != 1 or plan.get("fps") != FPS
+            or not isinstance(plan.get("product"), str) or not plan["product"].strip()
+            or plan.get("aspect", "16:9") not in ("9:16", "16:9")
             or not isinstance(plan.get("shots"), list) or not 1 <= len(plan["shots"]) <= 24
             or plan.get("id") != _identity(plan)):
         raise ValueError("Use a saved creative plan. Regenerate it if the selections changed.")
@@ -93,14 +97,19 @@ def check_plan(plan):
     for shot in plan["shots"]:
         if (not isinstance(shot, dict) or type(shot.get("start_frame")) is not int or shot["start_frame"] != end
                 or type(shot.get("end_frame")) is not int or shot["end_frame"] < end + 3
+                or not isinstance(shot.get("kind"), str) or not isinstance(shot.get("direction"), str)
                 or not isinstance(shot.get("reference"), dict)):
             raise ValueError("Invalid shot timing or reference.")
         ref = shot["reference"]
-        source = library.load(ref.get("film"))
-        item = next((m for m in source["director"].get("moments", []) if m["id"] == ref.get("moment")), None)
         uncredited = ("staging" in shot and ref.get("moment") == "" and shot.get("tags") == [])
-        if not uncredited and (item is None or item["tags"] != shot.get("tags")):
-            raise ValueError("A selected note changed or no longer exists in this library.")
+        if ref.get("film") == storyboard.ORIGINAL:
+            if not uncredited or ref.get("url") or ref.get("start") != 0 or ref.get("end") != 0:
+                raise ValueError("An original scene cannot claim a reference or technique.")
+        else:
+            source = library.load(ref.get("film"))
+            item = next((m for m in source["director"].get("moments", []) if m["id"] == ref.get("moment")), None)
+            if not uncredited and (item is None or item["tags"] != shot.get("tags")):
+                raise ValueError("A selected note changed or no longer exists in this library.")
         if "staging" in shot:
             staging = shot["staging"]
             if (not isinstance(staging, dict) or staging.get("pick") != (ref["moment"] or ref["film"])
@@ -116,15 +125,32 @@ def check_plan(plan):
         raise ValueError("Plan length does not match its shots.")
 
 
+EXPORT_LOCK = ".zing-shoot"
+
+
+def claim(dest):
+    lock = dest / EXPORT_LOCK
+    if lock.is_symlink() or (lock / "run.lock").is_symlink():
+        raise ValueError("Choose a shoot folder without a redirected lock.")
+    return run_lock(dest, folder=EXPORT_LOCK, busy_message="Another shoot is saving here. Choose another folder.")
+
+
 def write(plan, dest: Path):
     dest = library.export_path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
+    with claim(dest):
+        return write_claimed(plan, dest)
+
+
+def write_claimed(plan, dest: Path, *, photos=None):
+    """Hold the destination lease across the entire shoot, including example extras."""
     target = dest / "plan.json"
     if target.exists() and evidence.read(target) != plan:
         raise ValueError("This folder holds a different cut. Choose a new output folder.")
     lines = [f"# {plan['product']}", "",
              f"{len(plan['shots'])} shots over {plan['duration']:.2f} seconds at {FPS} fps.",
-             "Film your own takes. Each reference points to a technique in your library.", ""]
+             "Film your own takes. Each reference points to a technique in your library." if
+             any(s["reference"]["film"] != storyboard.ORIGINAL for s in plan["shots"]) else
+             "Film your own takes. The timings and lines are yours to change.", ""]
     take = 0
     for i, s in enumerate(plan["shots"], 1):
         ref = s["reference"]
@@ -137,7 +163,8 @@ def write(plan, dest: Path):
                                ("On screen", "text"), ("Sound", "sound"), ("Exit", "cut")]:
                 if stage[key]:
                     lines.extend([f"**{label}**  {stage[key]}", ""])
-            lines.extend([f"Reference · {ref['author']} {ref['title']} · {ref['start']:.2f}–{ref['end']:.2f}s", ""])
+            if ref["film"] != storyboard.ORIGINAL:
+                lines.extend([f"Reference · {ref['author']} {ref['title']} · {ref['start']:.2f}–{ref['end']:.2f}s", ""])
             continue
         lines.extend([f"## {i}. {s['kind'].capitalize()} · {s['start_frame']/FPS:.2f}–{s['end_frame']/FPS:.2f}s",
                       "", s["direction"], "", s["why"], "",
@@ -150,7 +177,7 @@ def write(plan, dest: Path):
     page = dest / "storyboard.html"
     if page.exists() and not target.exists():
         raise ValueError("A storyboard already exists. Choose a new output folder.")
-    html = storyboard.portable(plan) if not page.exists() else None
+    html = storyboard.portable(plan, photos=photos) if not page.exists() else None
     evidence.save(target, plan)
     from myzing.storage import _write_atomic
     _write_atomic(md, body)
@@ -159,8 +186,21 @@ def write(plan, dest: Path):
     return target
 
 
+def footage(file, label):
+    """Prepare and assemble use the same picture duration, excluding audio padding."""
+    if not file.is_file() or file.is_relative_to((library.folder() / "films").resolve()):
+        raise ValueError(f"{label} needs your own local footage outside the reference library.")
+    info = probe.probe_file(file)
+    if "no_video" in info.flags or "unknown_duration" in info.flags:
+        raise ValueError(f"{label} needs a video with a measurable picture duration.")
+    video = next(s for s in info.streams if s.get("codec_type") == "video"
+                 and not s.get("disposition", {}).get("attached_pic"))
+    if info.has_audio and not probe.video_duration(video, {}):
+        raise ValueError(f"{label} has no separate picture duration. Export a video with a timed picture track.")
+    return info
+
+
 def assemble(plan, files, starts=(), *, portrait=False, music=None):
-    from myzing.study.ingest import probe, _duration, _video_stream
     check_plan(plan)
     takes = storyboard.takes(plan)
     if len(files) != len(takes) or starts and len(starts) != len(files):
@@ -168,12 +208,8 @@ def assemble(plan, files, starts=(), *, portrait=False, music=None):
     clips = []
     for i, (shot, src) in enumerate(zip(takes, files)):
         file = Path(src).expanduser().resolve()
-        if not file.is_file() or file.is_relative_to((library.folder() / "films").resolve()):
-            raise ValueError(f"Shot {i+1} needs your own local footage outside the reference library.")
         start = evidence.number(starts[i] if starts else 0., "Clip offset")
-        info = probe(file)
-        stream = _video_stream(info, file)
-        duration = float(stream.get("duration") or _duration(info, stream))
+        duration = footage(file, f"Shot {i+1}").duration
         end = start + (shot["end_frame"] - shot["start_frame"]) / FPS
         if not end <= duration + .0001:
             raise ValueError(f"Shot {i+1} needs footage through {end:.3f}s. The clip ends at {duration:.3f}s.")
@@ -183,7 +219,7 @@ def assemble(plan, files, starts=(), *, portrait=False, music=None):
     if music:
         path = Path(music).expanduser().resolve()
         if (not path.is_file() or path.is_relative_to((library.folder() / "films").resolve())
-                or not any(s.get("codec_type") == "audio" for s in probe(path).get("streams", []))):
+                or not probe.probe_file(path).has_audio):
             raise ValueError("Supply a local soundtrack outside the reference library.")
         audio.append(AudioTrack(str(path), "music"))
     return EDL(clips=clips, audio=audio, fps=FPS, width=width, height=height).to_dict()

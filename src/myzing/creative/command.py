@@ -9,11 +9,12 @@ import sys
 
 from myzing import storage, uoink_bridge
 
-from . import catalog, director, evidence, library, moments, plan, storyboard, taste
+from . import moments, storyboard, taste
+from .actions import execute
 
 
 def _parser():
-    p = argparse.ArgumentParser(prog="zing creative", description="Study a launch and find choices to try in your next cut.")
+    p = argparse.ArgumentParser(prog="zing creative", description="Study a video, plan an original shoot and check your takes.")
     actions = p.add_subparsers(dest="command", required=True)
     def action(name, description):
         parser = actions.add_parser(name, help=description, description=description)
@@ -26,6 +27,17 @@ def _parser():
         parser.add_argument("--model", type=Path, help="local vision model GGUF")
         parser.add_argument("--projector", type=Path, help="matching multimodal projector GGUF")
         parser.add_argument("--llama", type=Path, help="path to llama-mtmd-cli")
+    from .examples import NAMES
+    demo = action("example", "start a self-contained shoot without a library, models or downloads")
+    demo.add_argument("name", choices=NAMES)
+    demo.add_argument("--out", required=True, type=Path, help="new folder for the editable example")
+    prep = action("prepare", "prepare for launch with a pickup list, timed rehearsal and optional export check")
+    prep.add_argument("plan", type=Path, help="plan.json from example or plan")
+    prep.add_argument("--takes", type=Path, help="numbered recordings, defaults to Takes beside the plan")
+    prep.add_argument("--start", action="append", type=float, default=[], help="trim seconds per take, as for assemble")
+    prep.add_argument("--portrait", action="store_true", help="check against the portrait override in assemble")
+    prep.add_argument("--cut", type=Path, help="check the duration, shape and audio track of a local export")
+    prep.add_argument("--out", type=Path, help="write a new offline .html rehearsal and pickup list")
     c = action("catalog", "find public Lowkey films without downloading video")
     c.add_argument("query", nargs="?", default="")
     s = action("study", "measure a film, index a cached study or read a Uoink save")
@@ -43,19 +55,27 @@ def _parser():
     v.add_argument("--end", type=float)
     v.add_argument("--out", type=Path, help="save a separate draft outside the library index")
     action("list", "list studies and review coverage")
+    feeds = action("sources", "list, follow, stop or check a public collection for new films")
+    feeds.add_argument("action", choices=("list", "follow", "stop", "check"), default="list", nargs="?")
+    feeds.add_argument("feed", nargs="?", help="lowkey or a public channel, playlist or profile URL")
+    feeds.add_argument("--mirror", action="store_true", help="also send accepted social links to your Uoink app")
+    feeds.add_argument("--limit", type=int, default=2, help="check a batch of 1 to 8 new films")
+    feeds.add_argument("--max-seconds", type=int, default=600)
     sync = action("sync", "read new video saves from selected local Uoink shelves")
     sync.add_argument("--shelf", type=Path, action="append", required=True)
     sync.add_argument("--new-only", action="store_true", help="start with saves made after the first scan")
     sync.add_argument("--limit", type=int, default=8)
     sync.add_argument("--max-seconds", type=int, default=600)
+    from .live import DEFAULT_PORT
     live = action("live", "open the private library and check new Uoink saves while it is open")
     live.add_argument("--shelf", type=Path, action="append", default=[], help="a Uoink shelf to read, repeatable")
     live.add_argument("--backfill", action="store_true", help="include items already on the selected shelves")
     live.add_argument("--suggest", action="store_true", help="draft notes locally for new saves with pictures")
     live.add_argument("--max-seconds", type=int, default=600)
-    live.add_argument("--port", type=int, default=8787, help="loopback port, use 0 for an available port")
+    live.add_argument("--port", type=int, default=DEFAULT_PORT, help="loopback port, use 0 for an available port")
     live.add_argument("--no-open", action="store_true", help="print a private local link instead of opening the browser")
     audio = action("sound", "detect possible audio cues locally or save a checked sound credit")
+    action("sounds", "find audio credits and compare recent use in your library").add_argument("query", nargs="?", default="")
     audio.add_argument("film")
     audio.add_argument("--model", type=Path, help="local YAMNet waveform ONNX file")
     audio.add_argument("--title", help="sound credit from the original post")
@@ -125,153 +145,22 @@ def _parser():
     return p
 
 
-def _output(data, path, *, internal=False):
-    path = path.resolve() if internal else library.export_path(path)
-    if path.exists() and evidence.read(path) != data:
-        raise ValueError(f"{path.name} already exists. Choose a new file.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    evidence.save(path, data)
-    return {"file": str(path)}
-
-
-def _refresh():
-    from .viewer import build
-    return str(build())
-
-
-def _suggest(f, a):
-    from . import vision
-    out = getattr(a, "out", None)
-    path = library.export_path(out) if out else library.film_dir(f["id"]) / "draft.json"
-    if path.exists():
-        raise ValueError("A draft already exists. Preserve your edits by choosing a new --out file.")
-    data, warnings = vision.suggest(f, model=a.model, projector=a.projector, llama=a.llama,
-                                    start=getattr(a, "start", 0), end=getattr(a, "end", None))
-    with library.lock():
-        saved = _output(data, path, internal=out is None)
-    return {"draft": saved["file"], "suggestions": len(data["moments"]),
-            "warnings": f["warnings"] + warnings,
-            "next": f'Check the draft and footage, then run zing creative review {f["id"]} "{saved["file"]}"'}
-
-
-def execute(a):
-    cmd = a.command
-    if cmd == "live":
-        from . import live
-        session = live.Session(a.shelf, new_only=not a.backfill, max_seconds=a.max_seconds, suggest=a.suggest)
-        live.run(session, a.port, open_page=not a.no_open)
-        return {"closed": True}
-    if cmd == "brainstorm":
-        from . import brainstorm
-        if a.brief and (a.film or a.topic or a.resources):
-            raise ValueError("Supply either an exported brief or film IDs and a topic.")
-        spec = evidence.read(a.brief, 300_000) if a.brief else dict(
-            version=1, kind="zing-brainstorm", films=a.film, topic=a.topic, format=a.format, resources=a.resources)
-        packet = spec if isinstance(spec, dict) and "brief" in spec else None
-        spec, films, rows, anchors = brainstorm.brief(packet["brief"] if packet else spec)
-        if a.answer and (not packet or packet.get("anchors") != anchors
-                         or packet.get("instructions") != brainstorm.prompt(spec, rows)):
-            raise ValueError("Use --brief with the original brief.json packet. Recreate it if your references changed.")
-        dest = library.export_path(a.out)
-        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
-            raise ValueError("Choose a new or empty folder for the pitches.")
-        if a.packet_only:
-            if a.answer:
-                raise ValueError("Choose a packet or an answer.")
-            return _output(dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
-                                schema=brainstorm._schema(len(anchors)), anchors=anchors), dest / "brief.json")
-        boards = (brainstorm._boards(spec, anchors, evidence.read(a.answer, 300_000)) if a.answer else
-                  brainstorm.generate(spec, model=a.model, projector=a.projector, llama=a.llama))
-        refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]})
-        html = storyboard.render(refs, initial=boards[0], key=director.revision(boards), pitches=boards)
-        paths = [_output(b, dest / f"idea-{i}.json")["file"] for i, b in enumerate(boards, 1)]
-        storage._write_atomic(dest / "ideas.html", html)
-        return {"ideas": str(dest / "ideas.html"), "boards": paths}
-    if cmd == "sync":
-        from . import inbox
-        result = inbox.sync(a.shelf, new_only=a.new_only, limit=a.limit, max_seconds=a.max_seconds)
-        return {**result, "library": _refresh()}
-    if cmd == "sound":
-        from . import sound
-        result = sound.scan(a.film, a.model, title=a.title, artist=a.artist, url=a.url)
-        return {**result, "library": _refresh()}
-    if cmd == "catalog":
-        return [{k: row[k] for k in ("ref", "title", "company", "url")} for row in catalog.gallery()
-                if a.query.casefold() in " ".join([row["title"], row["company"], row["ref"]]).casefold()]
-    if cmd == "study":
-        f, made = library.capture(a.source, breakdown=a.breakdown, title=a.title, author=a.author, url=a.url)
-        info = {**library.summary(f), "created": made, "library": _refresh(),
-                "review": "zing creative packet " + f["id"]}
-        if a.suggest and not f["director"].get("moments") and not f.get("draft"):
-            try:
-                info.update(_suggest(f, a))
-            except (OSError, ValueError, RuntimeError, ImportError) as exc:
-                raise ValueError(f'Study saved as {f["id"]}. Vision draft failed. {exc}') from exc
-            info.update(library.summary(library.load(f["id"])) | {"warnings": info["warnings"], "library": _refresh()})
-        return info
-    if cmd == "suggest":
-        result = _suggest(library.load(a.film), a)
-        if not a.out:
-            result["library"] = _refresh()
-        return result
-    if cmd == "list":
-        return [library.summary(f) for f in library.films()]
-    if cmd == "rescan":
-        f = library.rescan(a.film)
-        return {**library.summary(f), "screen_samples": len(f["screen"]), "library": _refresh()}
-    if cmd == "packet":
-        packet = library.packet(library.load(a.film))
-        return _output(packet, a.out) if a.out else packet
-    if cmd == "review":
-        f = director.review(a.film, evidence.read(a.answer, 2_000_000), replace=a.replace, append=a.append)
-        return {**library.summary(f), "library": _refresh()}
-    if cmd in ("find", "patterns"):
-        films = library.films()
-        learning = taste.Learning(films, a.metric)
-        if cmd == "patterns":
-            return learning.report()
-        return taste.search(films, learning, a.query, kind=a.kind, tag=a.tag, status=a.status,
-                            film_id=a.film, kept=a.kept)
-    if cmd == "rate":
-        return {**taste.choose(a.moment, a.choice), "library": _refresh()}
-    if cmd == "learn":
-        return {**taste.import_feedback(evidence.read(a.choices, 1_000_000)), "library": _refresh()}
-    if cmd == "plan":
-        data = None
-        if a.board:
-            board = evidence.read(a.board, 300_000)
-            if isinstance(board, dict) and board.get("kind") == "zing-storyboard":
-                if a.pick or a.direction or a.duration or a.seconds is not None:
-                    raise ValueError("Edit directions and timing in the storyboard before exporting it.")
-                data = storyboard.make_plan(dict(board, product=a.product))
-            elif (a.pick or not isinstance(board, dict) or board.get("version") != 1 or
-                    not isinstance(board.get("picks"), list) or not board["picks"] or
-                    not all(isinstance(i, str) for i in board["picks"])):
-                raise ValueError("Use a board exported from the player, without --pick.")
-            else:
-                a.pick = board["picks"]
-        if data is None:
-            data = plan.create(a.product, picks=a.pick, seconds=a.seconds, metric=a.metric, directions=a.direction,
-                               durations=a.duration)
-        file = plan.write(data, a.out)
-        return {"plan": str(file), "id": data["id"], "duration": data["duration"],
-                "shots": len(data["shots"]), "takes": len(storyboard.takes(data)),
-                "storyboard": str(file.with_name("storyboard.html"))}
-    if cmd == "assemble":
-        saved = evidence.read(a.plan)
-        if a.takes:
-            plan.check_plan(saved)
-            a.clip = storyboard.numbered(a.takes, len(storyboard.takes(saved)))
-        data = plan.assemble(saved, a.clip, a.start, portrait=a.portrait, music=a.music)
-        return {**_output(data, a.out), "render": f'zing render "{a.out}"'}
-    if cmd == "outcome":
-        return {**taste.record(evidence.read(a.plan), a.metric, a.actual, a.baseline), "library": _refresh()}
-    return {"library": _refresh()}
-
 
 def _print(a, result):
     if a.json or a.command == "packet" and not a.out:
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    elif a.command == "prepare":
+        print(f"{result['product']} · {result['duration']:.2f}s · {result['aspect']}")
+        print("Ready to assemble." if result["ready_to_assemble"] else
+              "Check takes " + ", ".join(f"{i:02}" for i in result["pickups"]) + ".")
+        for row in result["takes"]:
+            print(f"{row['take']:02}  {', '.join(row['places'])}  {row['state']}  {row['action']}")
+            for warning in row["warnings"]:
+                print("    " + warning)
+        if cut := result["cut"]:
+            print("Export", cut["state"], *cut["issues"], *cut["warnings"])
+        if "report" in result:
+            print(result["report"])
     elif a.command == "patterns":
         print(result["metric"], result["rubric"])
         for t in result["techniques"]:
@@ -285,6 +174,12 @@ def _print(a, result):
             if a.command == "find":
                 print(f"{row['id']}  {row['author']} {row['film_title']}  {row['start']:.2f}-{row['end']:.2f}s"
                       f"  [{row['status']}] {row['title']}\n  {row['what']}\n  {row['jump']}")
+            elif a.command == "sounds":
+                credit, usage = row["credit"], row["use"]
+                print(row["film"], row["film_title"], credit.get("title") or "Unknown track",
+                      credit.get("artist", ""), credit.get("url", ""), f'{row["possible_cues"]} possible cues')
+                if usage:
+                    print(f'  Creators in this library in the past 7 days: {usage["week"]}, previous 7: {usage["previous"]}')
             elif a.command == "list":
                 print(f"{row['id']}  {row['author']} {row['title']}  {row['mode']}  {row['director_notes']} notes")
             else:

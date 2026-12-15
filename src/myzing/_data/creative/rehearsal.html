@@ -1,0 +1,68 @@
+<style>
+#cue-rehearsal{box-sizing:border-box;background:#111a26;color:#fff6ed;width:min(880px,96vw);max-width:96vw;max-height:96svh;padding:clamp(14px,4vw,34px);border:0;border-radius:14px;overflow-wrap:anywhere}
+#cue-rehearsal[open]{display:flex;flex-direction:column;min-height:min(72svh,615px)}
+#cue-rehearsal::backdrop{background:#080f19e0}
+#cue-rehearsal :focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
+#cue-rehearsal strong{color:#ffd23f;font-size:17px}
+#cue-rehearsal button{margin:0;padding:9px 13px;font:inherit;font-size:15px;font-weight:680;min-height:44px;color:#fff6ed;background:#111a26;border:1px solid #9aaec5;border-radius:8px;cursor:pointer}
+#cue-rehearsal button:hover{text-decoration:underline}
+#cue-rehearsal .cue-primary,#cue-rehearsal button[aria-pressed=true]{background:#ffd23f;color:#111a26;border-color:#ffd23f}
+.cue-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+#cue-card{padding:clamp(16px,4vh,40px) 0;flex:1 1 auto;overflow:auto}
+#cue-now{font-size:clamp(20px,4vw,32px);color:#fff6ed;font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:0}
+#cue-words{font-size:clamp(30px,6vw,62px);line-height:1.12;font-weight:780;letter-spacing:-.03em;margin:14px 0}
+#cue-doing{font-size:clamp(17px,3vw,25px);line-height:1.35;margin:0}
+#cue-upcoming{font-size:16px;color:#cbd2da;margin:16px 0 0}
+#cue-clock{width:100%;height:8px;accent-color:#ffd23f;display:block;margin-block:8px 16px}
+@media(max-width:550px){#cue-rehearsal button{font-size:14px;padding:7px 8px}.cue-controls{gap:6px}}
+@media print{#cue-rehearsal[open]{display:none}}
+</style>
+<dialog id="cue-rehearsal" aria-labelledby="cue-take">
+  <div class="cue-controls"><strong id="cue-take"></strong><button id="cue-close">Close</button></div>
+  <div id="cue-card" aria-live="polite" aria-atomic="true">
+    <h2 id="cue-now"></h2><p id="cue-words"></p><p id="cue-doing"></p><p id="cue-upcoming"></p>
+  </div>
+  <progress id="cue-clock" aria-label="Rehearsal time"></progress>
+  <div class="cue-controls">
+    <button class="cue-primary" id="cue-play">Start count-in</button>
+    <button id="cue-restart">Restart</button><button id="cue-mirror" aria-pressed="false">Mirror text</button>
+  </div>
+</dialog>
+<script>
+(()=>{
+const $=id=>document.getElementById('cue-'+id);
+let current,elapsed,origin,frame=0,mark='',fps;
+function stage(sec){
+ $('clock').value=Math.max(0,sec);
+ const i=current.beats.findIndex(b=>sec*fps<b.end_frame);
+ const k=sec<0?'count'+Math.ceil(-sec):String(i);if(mark===k)return;mark=k;
+ const b=current.beats[i];
+ $('now').textContent=sec<0?'Get in position':b?b.title:'Cut';
+ $('words').textContent=sec<0?Math.ceil(-sec):b?.line||'';
+ $('doing').textContent=sec<0?current.beats[0].camera:b?.action||'Check the ending before moving on.';
+ $('upcoming').textContent=sec<0?current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
+ $('card').scrollTop=0;
+}
+function tick(){
+ elapsed=(performance.now()-origin)/1000;
+ if(elapsed>=current.required){frame=0;stage(current.required+1);$('play').textContent='Again';return}
+ stage(elapsed);frame=requestAnimationFrame(tick);
+}
+function stop(){cancelAnimationFrame(frame);frame=0}
+function reset(){stop();elapsed=-3;mark='';$('clock').max=current.required;stage(elapsed);$('play').textContent='Start count-in'}
+window.rehearseTake=(take,rate)=>{
+ current=take;fps=rate;
+ $('take').textContent='Take '+String(take.take).padStart(2,'0')+' · '+take.required.toFixed(2)+' s';
+ reset();$('rehearsal').showModal();$('play').focus();
+};
+$('play').onclick=()=>{
+ if(frame){stop();$('play').textContent='Resume';return}
+ if(elapsed>=current.required)reset();
+ origin=performance.now()-elapsed*1000;$('play').textContent='Pause';tick();
+};
+$('restart').onclick=reset;
+$('close').onclick=()=>$('rehearsal').close();$('rehearsal').onclose=stop;
+$('mirror').onclick=()=>{const on=$('mirror').getAttribute('aria-pressed')!=='true';$('mirror').setAttribute('aria-pressed',on);$('card').style.transform=on?'scaleX(-1)':''};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&frame)$('play').click()});
+})();
+</script>

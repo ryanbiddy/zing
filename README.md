@@ -14,7 +14,7 @@ changed the meaning. Zing opens a review page on your machine. Nothing is posted
 
 It can also match your clips to a reference video's style and make memes from
 your photos. Measurement and rendering run on your machine; your AI supplies the
-judgment through the CLI or **55 MCP tools**. No Zing API key needed. Needs
+judgment through the CLI or **78 MCP tools**. No Zing API key needed. Needs
 Python, FFmpeg and, for the factory, Node.js 20+.
 
 ## Start here: zing studio
@@ -23,6 +23,11 @@ Run `zing studio` and pick "Turn a long episode into Shorts" for a podcast episo
 Pick a reference match for your own clips.
 The episode path opens a review page. Press Run to make captioned vertical clips.
 Nothing is posted.
+
+Choose **8** to direct a launch, sketch or talking head. Try the
+[park launch or one-take sketch](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md#try-a-shoot-before-collecting-references).
+Zing draws the shots, times the lines and checks your recordings for
+missing beats. You can start with an empty library.
 
 ## Get started
 
@@ -190,7 +195,7 @@ folder; no Zing plugin marketplace or skill-install command is shipped here.
 | Improve vertical drafts | [CLIPQ2](https://github.com/ryanbiddy/zing/blob/main/docs/CLIPQ2.md): close-shot gates, sampled caption bands, display-only stutter cleanup, and NASA re-plan instructions. |
 | Choose and place music | [Music advice and editing](https://github.com/ryanbiddy/zing/blob/main/docs/MUSIC.md): local track checks, beat-aware cuts, drop alignment and measured speech ducking. |
 | Make a concept lesson | [Lessons](https://github.com/ryanbiddy/zing/blob/main/docs/LESSON.md) walks through planning a sourced explanation, checking each line and building a narrated video. |
-| Connect an AI or Uoink | [Connect](https://github.com/ryanbiddy/zing/blob/main/docs/CONNECT.md): 55 MCP tools, prompt pack, local stdio and optional suite integration. |
+| Connect an AI or Uoink | [Connect](https://github.com/ryanbiddy/zing/blob/main/docs/CONNECT.md): 78 MCP tools, prompt pack, local stdio and optional suite integration. |
 | Check MCP compatibility | [MCP SDK 2](https://github.com/ryanbiddy/zing/blob/main/docs/MCP-SDK2.md): legacy and modern stdio, wire fixtures and regeneration. |
 | Check installed capabilities | [Doctor](https://github.com/ryanbiddy/zing/blob/main/docs/DOCTOR.md): optional runtimes, verified models and remedies. |
 | Install, develop and test | [Developer guide](https://github.com/ryanbiddy/zing/blob/main/docs/DEVELOPER-GUIDE.md): setup, rendering paths and tests. |

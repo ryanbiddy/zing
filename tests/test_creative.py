@@ -58,6 +58,7 @@ def indexed(zing_workspace, monkeypatch):
     monkeypatch.setattr(frames, "collect", lambda *args: ([0., .5, 1., 2., 3., 4., 4.5, 6., 7.9], []))
     monkeypatch.setattr(ingest, "probe", lambda path: {"streams": [
         {"codec_type": "video", "duration": "8", "width": 480, "height": 640}, {"codec_type": "audio"}]})
+    monkeypatch.setattr(plan.probe, "probe_file", lambda p: plan.probe.parse_probe(ingest.probe(p)))
     film, created = library.capture("demo", breakdown=True)
     assert created
     return film

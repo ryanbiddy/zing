@@ -16,11 +16,14 @@ from urllib.parse import urlsplit
 import webbrowser
 
 from myzing import storage
-from myzing.factory.serve import ThreadingHTTPServer
+from myzing.local_http import ThreadingHTTPServer
 
 from . import brainstorm, director, feeds, inbox, library, taste, viewer
 
 _MEDIA = re.compile(r"/films/([0-9a-f]{16})/(media\.mp4|frames/[0-9]{1,3}\.jpg)")
+
+
+DEFAULT_PORT = 8787
 
 
 class Session:
@@ -334,7 +337,6 @@ def opened(session, port=0):
     token = secrets.token_urlsafe(32)
     with ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler) as server:
         session.start()
-        server.last_request = time.monotonic()
         server.RequestHandlerClass = handler(session, server.server_port, token)
         try:
             yield server, f"http://127.0.0.1:{server.server_port}/?t={token}"
@@ -344,14 +346,20 @@ def opened(session, port=0):
                 session.worker.join()
 
 
-def run(session, port, open_page=True, idle=150):
+def run(session, port, open_page=True, idle=150, *, on_ready=None, stop=None):
     with opened(session, port) as (server, address):
         if not open_page or not webbrowser.open(address):
+            if on_ready is not None:
+                raise ValueError("No browser opened. Run zing creative live --no-open in a local terminal.")
             print(address, flush=True)
+        if on_ready is not None:
+            on_ready()
         server.timeout = 1
         try:
-            while (server.active or time.monotonic()-server.last_request < idle or
+            while (server.idle_remaining(idle) > 0 or
                    session.worker and session.worker.is_alive()):
+                if stop is not None and stop.is_set():
+                    break
                 server.handle_request()
         except KeyboardInterrupt:
             pass

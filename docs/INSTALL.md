@@ -87,6 +87,18 @@ does not install FFmpeg or download speech models. In this checkout, put
 Run `uv run --frozen zing studio` for [your first draft](STUDIO.md#your-first-draft-in-10-minutes)
 with generated media. For an episode, set up the renderer first.
 
+### Try a shoot
+
+Choose **8** in Studio, or run the following command from the checkout.
+
+```console
+uv run --frozen zing creative example park --out park
+```
+
+Open `park/storyboard.html` for the seven shots and `park/rehearse.html`
+to practice. No reference videos, model downloads or factory setup are
+needed for the [example shoots](CREATIVE.md#try-a-shoot-before-collecting-references).
+
 ### Episode clips
 
 Install [Node.js 20 or later](https://nodejs.org/) with npm and either Chrome

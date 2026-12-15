@@ -20,6 +20,7 @@ PATHS = {
     "e": "Check music for an edit",
     "f": "Re-deliver an existing edit or plan",
     "g": "Turn a long episode into Shorts (podcast, talk or stream)",
+    "h": "Direct a launch video, sketch or talking head with Zing Creative",
 }
 KEYS = {"path", "project", "reference_kind", "reference", "reference_query", "allow_download",
         "clips", "photos", "topic", "platform", "aspects", "length", "tone", "captions",
@@ -30,6 +31,7 @@ KEYS |= {"footage_kind", "cursor_log"}
 KEYS |= {"reference_download", "speech_setup"}
 KEYS.add("length_mode")
 KEYS |= {"episode", "transcript", "shapes", "judge", "no_open", "no_sync_check"}
+KEYS |= {"creative_start", "creative_source", "creative_plan"}
 ASPECTS = ["16:9", "1:1", "9:16"]
 
 
@@ -165,9 +167,18 @@ def normalize(key, value, *, path=None):
         return value
     if key == "path":
         value = str(value).lower().strip()
-        value = dict(zip("1234567", PATHS)).get(value, value)
+        value = dict(zip("12345678", PATHS)).get(value, value)
         if value not in PATHS:
-            raise ValueError("Choose 1-7 or a-g.")
+            raise ValueError("Choose 1-8 or a-h.")
+    elif key == "creative_start":
+        from .creative import CHOICES
+        if not isinstance(value, str) or value not in CHOICES:
+            raise ValueError("Choose an example, study, library or prepare.")
+    elif key in {"creative_source", "creative_plan"}:
+        folder = (key == "creative_source" and isinstance(value, str)
+                  and "://" not in value and not clean_path_text(value).startswith(("\\\\", "//"))
+                  and Path(clean_path_text(value)).expanduser().is_dir())
+        value = _path(value, key, folder=folder)
     elif key in {"project", "clips", "photos"}:
         value = _path(value, key, folder=True, exists=key != "project")
     elif key in {"source", "context"}:
@@ -290,6 +301,9 @@ def next_step(answers=None, *, cache=None):
                      "Choose a reference match if you have a video to aim for; your intent is still unknown.", empty, PATHS)
         return {"status": "question", "question": q.to_dict(), "answers": a}
     path = a["path"]
+    if path == "h":
+        from .creative import next_step as creative_step
+        return creative_step(a)
     if path == "g":
         from .episode import next_step as episode_step
         return episode_step(a, cache)

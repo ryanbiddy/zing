@@ -10,6 +10,12 @@ from . import library, sources
 
 FPS = 30
 FORMATS = ("launch", "sketch", "presenter", "custom")
+# A creator can start from a blank scene or one of the bundled scripts. This
+# sentinel cannot collide with a film digest or earn a technique a vote.
+ORIGINAL = "original"
+ORIGINAL_RECORD = dict(film=ORIGINAL, author="", name="Your shoot", url="", image="", at=None,
+                       start=0, end=0, title="Original scene", what="Film this beat with your own footage.",
+                       why="", kind="story", tags=[], shot=None)
 # Blocking defaults are editable shooting suggestions, never claims about the source.
 SETUPS = {
     "present": ("Talk to camera", "Desk", "Set the lens at eye level. Sit on the right third and leave the left third clear.",
@@ -128,7 +134,7 @@ def _picture(film, index, embed):
 
 def records(films, selected=None):
     """Only checked notes carry learned tags. Whole-film picks are prompt context."""
-    refs = {}
+    refs = {ORIGINAL: ORIGINAL_RECORD.copy()} if selected is None or ORIGINAL in selected else {}
     for film in films:
         fid = film["id"]
         if selected is not None and fid not in selected and not any(
@@ -153,7 +159,7 @@ def records(films, selected=None):
 
 def make_plan(board):
     from .plan import _identity
-    refs = records(library.films())
+    refs = records([] if _standalone(board) else library.films())
     board = validate(board, refs)
     frames, shots = 0, []
     for beat in board["shots"]:
@@ -170,6 +176,11 @@ def make_plan(board):
     return {**data, "id": _identity(data)}
 
 
+def _standalone(board):
+    return (isinstance(board, dict) and isinstance(board.get("shots"), list)
+            and all(isinstance(s, dict) and s.get("pick") == ORIGINAL for s in board["shots"]))
+
+
 def from_plan(plan, refs):
     shots = []
     for s in plan["shots"]:
@@ -182,19 +193,26 @@ def from_plan(plan, refs):
                          aspect=plan.get("aspect", "16:9"), format=plan.get("format", "custom"), shots=shots), refs)
 
 
+def template(name):
+    """The editable board and pickup report share the same offline rehearsal clock."""
+    folder = Path(__file__).parents[1] / "_data" / "creative"
+    style, section = (folder / "rehearsal.html").read_text("utf-8").split("</style>", 1)
+    return ((folder / name).read_text("utf-8").replace("__REHEARSAL_STYLE__", style + "</style>")
+            .replace("__REHEARSAL__", section.strip()))
+
+
 def render(refs, *, initial=None, key="library", photos=None, pitches=None):
     """The library uses relative frames. Portable boards embed just the selected stills."""
     data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
                 pitches=pitches or [])
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
-    template = (Path(__file__).parents[1] / "_data/creative/storyboard.html").read_text("utf-8")
-    return template.replace("__STORYBOARD_DATA__", text)
+    return template("storyboard.html").replace("__STORYBOARD_DATA__", text)
 
 
 def portable(plan, photos=None):
     ids = {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]}
-    refs = records(library.films(), ids)
+    refs = records([] if ids == {ORIGINAL} else library.films(), ids)
     return render(refs, initial=from_plan(plan, refs), key=plan["id"], photos=photos)
 
 
@@ -209,14 +227,18 @@ def takes(plan):
     return spans
 
 
+def candidates(folder, number):
+    return [p for p in folder.glob(f"{number:02}.*") if p.suffix.lower() in
+            (".mp4", ".mov", ".m4v", ".mkv", ".webm") and p.is_file()]
+
+
 def numbered(folder, count):
     if not folder.is_dir():
         raise ValueError("Choose a folder of numbered takes.")
     files = []
     for number in range(1, count + 1):
-        candidates = [p for p in folder.glob(f"{number:02}.*") if p.suffix.lower() in
-                      (".mp4", ".mov", ".m4v", ".mkv", ".webm") and p.is_file()]
-        if len(candidates) != 1:
+        found = candidates(folder, number)
+        if len(found) != 1:
             raise ValueError(f"Supply exactly one take numbered {number:02} in this folder, such as {number:02}.mp4.")
-        files.append(candidates[0])
+        files.append(found[0])
     return files

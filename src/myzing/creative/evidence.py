@@ -51,9 +51,10 @@ def screen_track(observations, duration: float) -> list[dict]:
 
 def measure(source: str, workspace: Path, models: Path, *, skip_speech=False) -> tuple[Breakdown, Path, list]:
     from myzing.study.api import study
+    from myzing.urls import is_http_url
     observations = []
     result = study(source, workspace=workspace, model_workspace=models,
-                   local_models_only=True, detect_transitions=True,
+                   local_models_only=True, local_file_only=not is_http_url(source), detect_transitions=True,
                    speech_model="skip" if skip_speech else None,
                    screen_observations=observations)
     directory = workspace / "breakdowns" / storage.slug_for(source)

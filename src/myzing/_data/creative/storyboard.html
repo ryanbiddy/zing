@@ -78,6 +78,7 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 @media(max-width:415px){header .wrap{padding-block:7px}.brand{justify-content:space-between;width:100%}.brand b i{height:18px}.brand span{display:none}.lede .row{gap:6px}.lede{gap:10px}#clock{max-width:64px}#controls button{min-width:34px}.switch{gap:1px}#credit{display:block}.eyebrow{font-size:11px}}
 @media print{body{background:white;color:black}.wrap{padding:0}header,#timeline,#shootControls,#scene,#status,#setup,#ideas,#landing,.call .row button,.hideprint{display:none!important}#callList{display:block!important}.call{grid-template-columns:29% 1fr;gap:13px;padding:9px 0}.call p,.call label,.hint{font-size:11pt}.call svg{max-height:150px}.location{margin-top:10px;break-inside:auto}h3{break-after:avoid}h1{font-size:23pt}.call label{display:block}#callList h2{font-size:16pt}}
 </style>
+__REHEARSAL_STYLE__
 </head>
 <body>
 <header><div class="wrap">
@@ -110,7 +111,7 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 <div class="row spread directorHead"><p id="number" class="eyebrow"></p><p id="place" class="meta"></p></div>
 <h2 id="beatTitle" tabindex="-1"></h2><p id="action"></p>
 <dl id="directions" class="directions"></dl>
-<div class="row btools"><button class="main" id="edit">Edit beat</button><button id="mark">Mark filmed</button><button id="addBeat">Add beat</button></div>
+<div class="row btools"><button class="main" id="edit">Edit beat</button><button id="rehearse">Rehearse take</button><button id="mark">Mark filmed</button><button id="addBeat">Add beat</button></div>
 </section>
 </div>
 <section id="callList" aria-label="Takes by location" hidden></section>
@@ -147,6 +148,7 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 <p id="brainInfo" class="hint" role="status"></p></form>
 <div id="ideaList"></div>
 </dialog>
+__REHEARSAL__
 <script type="application/json" id="data">__STORYBOARD_DATA__</script>
 <script>
 'use strict';
@@ -154,7 +156,7 @@ const $=id=>document.getElementById(id), {refs,initial,key,photos,setups,fields,
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const button=(name,run)=>{const n=el('button',name);n.type='button';n.onclick=run;return n};
 const option=(s,label,value)=>{const o=el('option',label);o.value=value;s.append(o)};
-const live=location.protocol==='http:'&&location.hostname==='127.0.0.1';
+const live=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/storyboard.html';
 if(live){
  const heartbeat=()=>fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
  setInterval(heartbeat,25000);
@@ -311,7 +313,7 @@ function sketch(pose,vertical=false,flip=false){
 const fragment=new URLSearchParams(location.hash.slice(1));
 const requested=(fragment.get('picks')||'').split(',').filter(Boolean);
 const sourceId=fragment.get('film')||fragment.get('pitch')||refs[requested[0]]?.film;
-const films=Object.entries(refs).filter(([id,r])=>r.film===id);
+const films=Object.entries(refs).filter(([id,r])=>r.film===id&&id!=='original');
 const validPick=id=>typeof id==='string'&&Object.hasOwn(refs,id);
 const filmPicks=id=>Object.keys(refs).filter(x=>refs[x].film===id&&refs[x].shot).sort((a,b)=>refs[a].start-refs[b].start);
 const blank=(picks,title='My cut')=>({version:1,kind:'zing-storyboard',product:title,format:'custom',aspect:'16:9',
@@ -436,6 +438,8 @@ function frame(s,ref){
 }
 function source(ref,pick){
  const box=$('credit'),copy=el('div');box.replaceChildren();box.className=ref.image?'':'noImage';
+ if(pick==='original'){box.hidden=true;return}
+ box.hidden=false;
  if(ref.image)box.append(image(ref.image,'Source still at '+time(ref.at)));
  copy.append(el('div',ref.shot?'From your references':'Inspiration','eyebrow'),el('h2',ref.title),
   el('p',credit(ref)+' · '+time(ref.start)+'–'+time(ref.end),'meta'),el('p',ref.what,'note'));
@@ -494,6 +498,12 @@ $('play').onclick=()=>{
 };
 $('scrub').oninput=()=>{stop();seek(+$('scrub').value,timeline())};
 $('prev').onclick=()=>jump(active-1);$('next').onclick=()=>jump(active+1);
+$('rehearse').onclick=()=>{
+ stop();
+ const rows=timeline(),take=rows[active].take,group=rows.filter(r=>r.take===take);
+ const beats=group.map(r=>({...r,end_frame:r.end-group[0].start}));
+ window.rehearseTake({take,beats,required:beats.at(-1).end_frame/30},30);
+};
 for(const which of ['sketch','photo','original'])$(which).onclick=()=>{view=which;drawScene(timeline())};
 function calls(rows){
  const places=new Map(),takes=new Map();
@@ -623,7 +633,11 @@ $('fromFilm').onclick=()=>{
  if(!filmPicks(id).length)return ideas([id]);
  use(fromFilm(id));
 };
-const ideaSources=films.length?films:[...new Map(Object.values(refs).map(r=>[r.film,r])).entries()];
+const ideaSources=films.length?films:[...new Map(Object.values(refs).filter(r=>r.film!=='original').map(r=>[r.film,r])).entries()];
+if(!ideaSources.length){
+ $('newPitch').hidden=$('pitch').hidden=$('startFilm').parentElement.hidden=$('fromFilm').hidden=true;
+ $('landing').querySelector('p').textContent='Open an exported board, or start with one of the example shoots.';
+}
 function ideas(ids){
  stop();$('sourceChoices').replaceChildren();
  for(const [id,f] of ideaSources){

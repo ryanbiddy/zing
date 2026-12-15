@@ -12,6 +12,8 @@ from mcp_wire import (
 )
 
 pytest.importorskip("mcp", reason='install "myzing[mcp]" for wire tests')
+from test_mcp_stdio import CREATIVE_TOOLS
+
 GOLDEN = json.loads((FIXTURES / "sdk1.json").read_text(encoding="utf-8"))["exchanges"]
 
 COPY1 = json.loads((FIXTURES / "copy1.json").read_text(encoding="utf-8"))
@@ -55,7 +57,7 @@ def assert_wire(actual, expected):
     actual = without_release_stamp(copy.deepcopy(actual))
     if isinstance(actual, dict) and isinstance(actual.get("result"), dict) and "tools" in actual["result"]:
         actual["result"]["tools"] = [without_protect(t) for t in actual["result"]["tools"]
-                                     if t["name"] not in {"music_check", "zing_explain", "zing_studio", "zing_studio_run", "zing_moments",
+                                     if t["name"] not in {*CREATIVE_TOOLS, "music_check", "zing_explain", "zing_studio", "zing_studio_run", "zing_moments",
                                                          "factory_new", "factory_run", "factory_status", "factory_prompt",
                                                          "factory_answer", "factory_clip", "factory_edit",
                                                          "story_new", "story_check", "story_build", "story_status",
@@ -126,7 +128,7 @@ def test_sdk1_fixture_provenance():
     from test_mcp_stdio import EXPECTED_TOOLS
     tools = GOLDEN[2]["response"]["result"]["tools"]
     assert len(tools) == 32
-    assert {tool["name"] for tool in tools} == EXPECTED_TOOLS - {"music_check", "zing_explain", "zing_studio", "zing_studio_run", "zing_moments",
+    assert {tool["name"] for tool in tools} == EXPECTED_TOOLS - {*CREATIVE_TOOLS, "music_check", "zing_explain", "zing_studio", "zing_studio_run", "zing_moments",
                                                                  "factory_new", "factory_run", "factory_status", "factory_prompt", "factory_answer",
                                                                  "factory_clip", "factory_edit",
                                                                  "story_new", "story_check", "story_build", "story_status",
