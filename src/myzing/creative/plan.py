@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
+import re
 
 from myzing.match.process import run_lock
 from myzing.project import probe
@@ -195,7 +197,18 @@ def footage(file, label):
         raise ValueError(f"{label} needs a video with a measurable picture duration.")
     video = next(s for s in info.streams if s.get("codec_type") == "video"
                  and not s.get("disposition", {}).get("attached_pic"))
-    if info.has_audio and not probe.video_duration(video, {}):
+    duration = probe.video_duration(video, {})
+    # A take must have picture for the whole beat. Matroska and WebM may
+    # expose only a track clock. Other editors use the full container clock.
+    if not duration:
+        tags = video.get("tags") or {}
+        stamp = tags.get("DURATION", tags.get("duration"))
+        if isinstance(stamp, str) and re.fullmatch(r"[0-9]{1,6}:[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,12})?", stamp):
+            h, m, s = stamp.split(":")
+            duration = int(h) * 3600 + int(m) * 60 + float(s)
+    if duration is not None and duration > 0:
+        return replace(info, duration=duration)
+    if info.has_audio or duration is not None:
         raise ValueError(f"{label} has no separate picture duration. Export a video with a timed picture track.")
     return info
 

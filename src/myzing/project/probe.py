@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from fractions import Fraction
 from pathlib import Path
 
@@ -127,16 +126,7 @@ def video_duration(video, fmt):
         return float(ticks * base)
     if frames is not None and frames > 0 and rate:
         return float(frames / rate)
-    if (duration := _number(video.get("duration"))) is not None and duration > 0:
-        return duration
-    # Matroska and WebM often expose only a per-track clock tag. The
-    # container clock can continue well after the last picture.
-    tags = video.get("tags", {})
-    stamp = tags.get("DURATION", tags.get("duration"))
-    if isinstance(stamp, str) and re.fullmatch(r"[0-9]{1,6}:[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,12})?", stamp):
-        h, m, s = stamp.split(":")
-        return int(h) * 3600 + int(m) * 60 + float(s)
-    return _number(fmt.get("duration"))
+    return _number(video.get("duration")) or _number(fmt.get("duration"))
 
 
 def probe_file(path: Path) -> Probe:
