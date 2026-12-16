@@ -155,19 +155,21 @@ def execute(a):
         live.run(session, a.port, open_page=not a.no_open)
         return {"closed": True}
     if cmd == "brainstorm":
-        from . import brainstorm
-        if a.brief is not None and (a.film or a.topic or a.resources):
+        from . import brainstorm, focus
+        target = focus.selection(getattr(a, "at", None), getattr(a, "until", None), getattr(a, "moment", None))
+        voice = getattr(a, "voice", "")
+        if a.brief is not None and (a.film or a.topic or a.resources or target or voice):
             raise ValueError("Supply either an exported brief or film IDs and a topic.")
         spec = _document(a.brief, 300_000) if a.brief is not None else dict(
-            version=1, kind="zing-brainstorm", films=a.film, topic=a.topic, format=a.format, resources=a.resources)
+            version=1, kind="zing-brainstorm", films=a.film, topic=a.topic, format=a.format, resources=a.resources,
+            **({"focus": target} if target else {}), **({"voice": voice} if voice else {}))
         packet = spec if isinstance(spec, dict) and "brief" in spec else None
         spec, films, rows, anchors = brainstorm.brief(packet["brief"] if packet else spec)
-        if a.answer is not None and (not packet or packet.get("anchors") != anchors
-                         or packet.get("instructions") != brainstorm.prompt(spec, rows)):
-            raise ValueError("Use --brief with the original brief.json packet. Recreate it if your references changed.")
+        prepared = brainstorm.packet(spec, rows, anchors)
+        if a.answer is not None:
+            brainstorm.check_packet(packet, prepared)
         if a.packet_only and not a.out and not a.answer:
-            return dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
-                        schema=brainstorm._schema(len(anchors)), anchors=anchors)
+            return prepared
         dest = library.export_path(a.out)
         _empty_pitch_folder(dest)
         if a.packet_only:
@@ -175,11 +177,11 @@ def execute(a):
                 raise ValueError("Choose a packet or an answer.")
             with plan.claim(dest):
                 _empty_pitch_folder(dest)
-                return _save_json(dict(brief=spec, instructions=brainstorm.prompt(spec, rows),
-                                       schema=brainstorm._schema(len(anchors)), anchors=anchors), dest / "brief.json")
-        boards = (brainstorm._boards(spec, anchors, _document(a.answer, 300_000)) if a.answer is not None else
+                return _save_json(prepared, dest / "brief.json")
+        boards = (brainstorm.assistant_boards(spec, anchors, _document(a.answer, 300_000), card=prepared.get("focus"))
+                  if a.answer is not None else
                   brainstorm.generate(spec, model=a.model, projector=a.projector, llama=a.llama))
-        refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]})
+        refs = storyboard.records(films, {s["pick"] for b in boards for s in b["shots"]}, focus=boards[0].get("focus"))
         html = storyboard.render(refs, initial=boards[0], key=director.revision(boards), pitches=boards)
         return _publish_pitches(dest, boards, html)
     if cmd == "sync":

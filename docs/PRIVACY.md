@@ -118,6 +118,22 @@ local paths and source evidence. A storyboard or pitch page can embed source
 stills. Sharing these files with another person or a cloud agent shares
 their contents.
 
+**Plan my version** reads the selected item's details from the local Uoink
+helper. Uoink passes the item ID and times to Zing. For a timed line it
+also passes a digest of the words so Zing can reject a changed transcript.
+The words and helper token stay out of the command line. Zing can store
+the item's timed transcript and study a kept video locally. It falls
+back to timed text when a saved movie cannot be read. Opening a moment
+doesn't download the original or start a feed sync.
+
+**Download assistant brief** creates a file on your computer. It can contain
+source IDs, words from the selection and nearby lines, notes, text seen
+on screen, and your directions. If you give it to another assistant, that
+assistant receives those details. **Save shoot** writes the edited cut,
+its source note and offline pages under `ZING_HOME/shoots`. The player
+uses a local record of the last shoot you saved for that moment to offer
+**Continue**. Your numbered recordings stay in the shoot you chose.
+
 The player uses browser storage for drafts and shot selections. The live
 player can save checked notes, choices and results directly to your local
 library. Offline, export the changes and import them from the terminal.

@@ -42,6 +42,11 @@ def build() -> Path:
         text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
         template = (Path(__file__).parents[1] / "_data/creative/library.html").read_text("utf-8")
         path = library.folder() / "index.html"
-        storage._write_atomic(path.with_name("storyboard.html"), storyboard.render(storyboard.records(films), key=key))
+        # The offline board needs a readable label for a deep link. Resolve the
+        # full evidence afresh in Zing before building a brief or a shoot.
+        marks = {m["id"]: [f["id"], m["start"], m["end"], m["title"], m["status"], m["what"][:300]]
+                 for f in records for m in f["moments"]}
+        storage._write_atomic(path.with_name("storyboard.html"),
+                              storyboard.render(storyboard.records(films), key=key, marks=marks))
         storage._write_atomic(path, template.replace("__LIBRARY_DATA__", text))
         return path

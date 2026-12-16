@@ -282,6 +282,13 @@ Uoink 3.16.0 and later has a "Make a Short with Zing" button in its reader.
 It shows only when Zing is installed and opens the saved item with
 `zing from-uoink`. See [Hand-off with Uoink](https://github.com/ryanbiddy/zing/blob/main/docs/UOINK-MEMORY.md#hand-off-with-uoink).
 
+To film your own take, open a pin or choose **Plan my version** in a
+compatible Uoink reader. Pick the line you meant, tell Zing who and what
+you can film, then compare three pitches. Edit one and rehearse it with
+camera and sound cues. A timed transcript is enough to start. See
+[Direct a shoot](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md#start-with-the-second-time-someone-says-a-line)
+for the local model, assistant, CLI and MCP paths.
+
 Suite-aware commands may make loopback HTTP calls to a local Uoink helper for
 peer health, retained media, corpus notes and engagement. Zing never puts the
 Uoink token in a URL. A verified kept-media handoff can avoid a new download;

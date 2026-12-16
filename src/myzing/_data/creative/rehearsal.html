@@ -6,6 +6,9 @@
 #cue-rehearsal strong{color:#ffd23f;font-size:17px}
 #cue-rehearsal button{margin:0;padding:9px 13px;font:inherit;font-size:15px;font-weight:680;min-height:44px;color:#fff6ed;background:#111a26;border:1px solid #9aaec5;border-radius:8px;cursor:pointer}
 #cue-rehearsal button:hover{text-decoration:underline}
+#cue-rehearsal button:disabled{cursor:default;opacity:.5;text-decoration:none}
+#cue-steps[hidden]{display:none}
+#cue-steps{margin-bottom:6px}
 #cue-rehearsal .cue-primary,#cue-rehearsal button[aria-pressed=true]{background:#ffd23f;color:#111a26;border-color:#ffd23f}
 .cue-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
 #cue-card{padding:clamp(12px,2.4vh,24px) 0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
@@ -18,16 +21,40 @@
 #cue-upcoming{font-size:16px;color:#cbd2da;margin:16px 0 0}
 #cue-clock{width:100%;height:8px;accent-color:#ffd23f;display:block;margin-block:8px 16px}
 @media(max-width:550px){#cue-rehearsal button{font-size:14px;padding:7px 8px}.cue-controls{gap:6px}}
+@media(max-width:380px){
+ #cue-transport{display:grid;grid-template-columns:1.45fr .86fr 1.13fr}
+ #cue-transport button{min-width:0;padding-inline:3px}
+}
+@media(max-height:660px) and (max-width:559px){
+ #cue-rehearsal{padding:10px 12px}#cue-card{padding:8px 0}
+ #cue-words{font-size:26px;margin:9px 0}#cue-upcoming{margin-top:9px}
+ #cue-clock{margin-block:4px 10px}
+}
+@media(max-height:540px) and (min-width:560px){
+ #cue-rehearsal[open]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(0,1fr) auto auto;column-gap:10px;align-items:center;height:96svh;min-height:0;padding:10px 14px}
+ #cue-rehearsal>.cue-controls:first-child{display:contents}
+ #cue-take{grid-area:1/1}#cue-close{grid-area:1/3}
+ #cue-steps{grid-area:1/2;margin:0}
+ #cue-rehearsal button{padding:7px 9px;font-size:14px}
+ #cue-card,#cue-transport,#cue-clock{grid-column:1/-1}
+ #cue-card{align-self:stretch;min-height:0;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:20px;padding:10px 0}
+ #cue-now{font-size:20px}#cue-words{font-size:clamp(23px,4.4vw,36px);margin:8px 0 0}
+ #cue-doing{font-size:17px}#cue-camera,#cue-sound,#cue-upcoming{font-size:14px;margin-top:6px}
+ #cue-clock{margin-block:4px 10px}
+}
 @media print{#cue-rehearsal[open]{display:none}}
 </style>
 <dialog id="cue-rehearsal" aria-labelledby="cue-take">
   <div class="cue-controls"><strong id="cue-take"></strong><button id="cue-close">Close</button></div>
   <div id="cue-card" aria-live="polite" aria-atomic="true">
-    <p id="cue-timing"></p><h2 id="cue-now"></h2><p id="cue-words"></p><p id="cue-doing"></p>
-    <p id="cue-sound"></p><p id="cue-camera"></p><p id="cue-upcoming"></p>
+    <div><p id="cue-timing"></p><h2 id="cue-now"></h2><p id="cue-words"></p></div>
+    <div><p id="cue-doing"></p><p id="cue-sound"></p><p id="cue-camera"></p><p id="cue-upcoming"></p></div>
+  </div>
+  <div id="cue-steps" class="cue-controls" hidden>
+    <button id="cue-prev">← Previous beat</button><button id="cue-next">Next beat →</button>
   </div>
   <progress id="cue-clock" aria-label="Rehearsal time"></progress>
-  <div class="cue-controls">
+  <div class="cue-controls" id="cue-transport">
     <button class="cue-primary" id="cue-play">Start count-in</button>
     <button id="cue-restart">Restart</button><button id="cue-mirror" aria-pressed="false">Mirror text</button>
   </div>
@@ -36,19 +63,24 @@
 (()=>{
 const $=id=>document.getElementById('cue-'+id);
 let current,elapsed,origin,frame=0,mark='',fps;
-function stage(sec){
+function beatAt(sec){
+ const i=current.beats.findIndex(b=>sec*fps+1e-7<b.end_frame);
+ return i<0?current.beats.length:i;
+}
+function stage(sec,idle=false){
  $('clock').value=Math.max(0,sec);
- const i=current.beats.findIndex(b=>sec*fps<b.end_frame);
- const k=sec<0?'count'+Math.ceil(-sec):String(i);if(mark===k)return;mark=k;
+ const i=beatAt(sec);
+ const k=idle?'idle':sec<0?'count'+Math.ceil(-sec):String(i);if(mark===k)return;mark=k;
+ $('prev').disabled=i===0;$('next').disabled=i>=current.beats.length-1;
  const b=current.beats[i];
  const duration=b?(b.end_frame-(current.beats[i-1]?.end_frame||0))/fps:0;
  $('timing').textContent=b?'Beat '+b.number+' · '+duration.toFixed(2)+' s':'';
- $('now').textContent=sec<0?'Get in position':b?b.title:'Cut';
- $('words').textContent=sec<0?Math.ceil(-sec):b?.line||'';
- $('doing').textContent=sec<0?current.beats[0].camera:b?.action||'Check the ending before moving on.';
+ $('now').textContent=idle?'Get in position':sec<0?'Get in position · '+Math.ceil(-sec):b?b.title:'Cut';
+ $('words').textContent=b?.line||'';
+ $('doing').textContent=b?.action||'Check the ending before moving on.';
  $('sound').textContent=b?.sound?'Sound · '+b.sound:'';
- $('camera').textContent=sec>=0&&b?.camera?'Camera · '+b.camera:'';
- $('upcoming').textContent=sec<0?current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
+ $('camera').textContent=b?.camera?'Camera · '+b.camera:'';
+ $('upcoming').textContent=sec<0?'First · '+current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
  $('card').scrollTop=0;
 }
 function tick(){
@@ -57,10 +89,18 @@ function tick(){
  stage(elapsed);frame=requestAnimationFrame(tick);
 }
 function stop(){cancelAnimationFrame(frame);frame=0}
-function reset(){stop();elapsed=-3;mark='';$('clock').max=current.required;stage(elapsed);$('play').textContent='Start count-in'}
+function reset(){stop();elapsed=-3;mark='';$('clock').max=current.required;stage(elapsed,true);$('play').textContent='Start count-in'}
+function step(delta){
+ const target=beatAt(elapsed)+delta;
+ if(!current.beats[target])return;
+ stop();elapsed=(current.beats[target-1]?.end_frame||0)/fps;stage(elapsed);
+ $('play').textContent='Play from here';
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 window.rehearseTake=(take,rate)=>{
  current=take;fps=rate;
- $('take').textContent='Take '+String(take.take).padStart(2,'0')+' · '+take.required.toFixed(2)+' s';
+ $('steps').hidden=take.beats.length<2;
+ $('take').textContent='Take '+String(take.take).padStart(2,'0')+' · '+take.required.toFixed(2)+' s'+($('steps').hidden?'':' · '+take.beats.length+' beats');
  reset();$('rehearsal').showModal();$('play').focus();
 };
 $('play').onclick=()=>{

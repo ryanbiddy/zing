@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Zing · Storyboard</title>
 <style>
@@ -71,6 +71,38 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 #landing{margin:18px 0 28px;max-width:750px}#landing p{margin:12px 0 20px}
 #startIdeas{margin-top:15px}#startIdeas progress{width:100%;height:5px;accent-color:var(--ink)}
 #pitchTitle{margin-right:auto}#sourceChoices{max-height:190px;overflow:auto;padding:8px 2px}#sourceChoices label{font-weight:500;margin:7px 0}
+#ideaFocus{margin:14px 0 16px;background:var(--ink);color:#fff;padding:clamp(14px,3vw,21px);border-radius:12px;line-height:1.4}
+#ideaFocus .stamp{display:inline-block;font:700 13px/1.45 ui-monospace,monospace;background:var(--gold);color:var(--ink);padding:4px 8px;border-radius:5px;font-variant-numeric:tabular-nums}
+#ideaFocus h3{color:white;font-size:clamp(18px,3.5vw,24px);margin:10px 0 0;letter-spacing:-.02em}
+#ideaFocus p{color:#eef3f9;font-size:15px;margin:7px 0 0}#ideaFocus .provenance{font-size:13px;color:#ccd8ea}
+#ideaFocus .quote{font-weight:620;white-space:pre-line}#ideaFocus details{margin:10px 0 0;color:white}
+#ideaFocus summary,#ideaFocus a{color:#ffe180}#ideaFocus summary{font-size:14px}
+#ideaFocus video,#ideaFocus img{max-height:35svh;max-width:100%;display:block;margin-top:12px;border-radius:6px}
+#ideaFocus .row{gap:7px 12px}#ideaFocus .kind{font-weight:650;font-size:13px}
+#otherFilms,#assistantBrief{margin:13px 0 0}#ideas summary{cursor:pointer;padding:6px 0;font-weight:650}
+#assistantBrief .row{margin-top:12px}#assistantBrief textarea{min-height:82px}#assistantBrief input[type=file]{padding:6px}
+#ideaList article{scroll-margin-top:8px}#ideaList article .approach{border-left:3px solid var(--gold);padding-left:10px}
+#ideaList:not(:empty){padding-bottom:18px}
+#ideas .pitchHead::after{content:"";position:absolute;left:0;right:0;height:1px;bottom:0;background:var(--line)}
+#board.focused .thumb .short{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#ideaForm[aria-busy=true] #brainInfo{font-weight:650;color:var(--blue)}
+#brainInfo.error{color:#853711;background:#fff1dc;border-left:4px solid #953701;padding:10px 12px;scroll-margin-block:16px;overflow-wrap:anywhere}
+#saveHelp{margin:-4px 0 12px}
+#ideas{padding-top:0;scroll-padding-top:82px;overscroll-behavior:contain}
+#ideas .pitchHead{position:sticky;top:0;z-index:3;padding:14px 0 9px;background:var(--paper);box-shadow:0 5px 0 var(--paper)}
+#ideas .pitchHead h2{font-size:clamp(19px,4.6vw,26px)}
+#ideaForm .briefInput{resize:vertical;display:block;min-height:46px;line-height:1.33;field-sizing:content}
+#ideaFocus .basis{border-top:1px solid #526075;padding-top:9px;font-size:13px;color:#d6e1ee}
+#resumeShoot{margin:0 0 12px}#ideaList:focus{outline:none}
+#earlierShoots{margin:0 0 14px}
+#earlierShoots button{width:100%;text-align:left;display:grid;gap:4px;margin-top:8px;overflow-wrap:anywhere;white-space:normal}
+#earlierShoots small{font-size:14px;color:var(--dim);font-weight:400}
+#board.focused #frame.portrait #super{bottom:7%;left:6%;right:6%}
+#board.focused .switch:has(#sketch[hidden]){display:none}
+#shootState{margin:12px 0 20px;padding:14px 16px;background:var(--soft);border-left:4px solid var(--green);border-radius:6px;overflow-wrap:anywhere}
+#shootState p{margin:6px 0}#shootState .path{user-select:all;font:14px/1.5 ui-monospace,monospace}
+#shootState .row{margin-top:12px}#shootState .error{color:#953701}
+#ideaForm[aria-busy=true] #brainInfo::before{content:"";display:inline-block;background:var(--gold);border:1px solid var(--ink);border-radius:50%;width:10px;height:10px;margin-right:7px}
 @media(max-width:920px){.layout{grid-template-columns:1fr 1fr;gap:22px}.directions div{display:block}dt{margin-bottom:3px}#credit{display:block}#credit img{max-width:230px;margin-bottom:10px}}
 @media(max-width:760px){.layout{display:block}.lede{margin-bottom:12px}.brand{gap:11px}.brand b{font-size:24px}header .row{gap:5px}button,.btn{padding:8px 10px;font-size:14px}#rail{gap:9px}.thumb{flex-basis:119px}.thumb .short{font-size:13px}.thumb .mini{aspect-ratio:1.88}.thumb small{font-size:11px}#controls{gap:6px;margin-bottom:13px}#clock{font-size:12px}
 #frame.portrait{width:min(100%,28svh,260px)}.switch button{padding-inline:9px;min-height:42px}.screenrow{margin-bottom:9px}
@@ -87,7 +119,16 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 #credit{display:grid;grid-template-columns:minmax(95px,28%) 1fr;gap:12px;margin-top:22px}.directions div{display:grid;grid-template-columns:68px 1fr;gap:10px}
 #cameraSide{display:contents}#stageArea{margin-bottom:16px}.layout{display:flex;flex-direction:column;gap:0}.layout>*{width:100%}#credit{order:3}
 #action{margin-top:10px}#beatTitle{margin-top:4px}#caption{font-size:13px;margin-bottom:7px}.call{grid-template-columns:1fr}.call .pic{max-width:230px}.call svg{max-height:220px}
-#shootControls{gap:6px}.fields{display:block}.sticky{position:static}}
+#shootControls{gap:6px}.fields{display:block}.sticky{position:static}
+#ideas{max-height:96svh;scroll-padding-top:67px}
+#ideas .pitchHead{padding-block:8px}
+#ideaFocus{margin-block:9px 12px;padding-block:12px;line-height:1.33}
+#ideaFocus p{margin-top:5px}#ideaFocus .basis{padding-top:6px}
+#ideaFocus details{margin-top:6px}
+#ideaForm label{margin-top:9px}#ideaForm .briefInput{min-height:44px}
+#startIdeas{margin-top:12px}
+#startIdeas .main{flex:1 1 auto}
+}
 @media(max-width:415px){header .wrap{padding-block:7px}.brand{justify-content:space-between;width:100%}.brand b i{height:18px}.brand span{display:none}.lede .row{gap:6px}.lede{gap:10px}#clock{max-width:64px}#controls button{min-width:34px}.switch{gap:1px}#credit{display:block}.eyebrow{font-size:11px}}
 @media print{body{background:white;color:black}.wrap{padding:0}header,#timeline,#shootControls,#scene,#status,#setup,#ideas,#landing,.call .row button,.hideprint{display:none!important}#callList{display:block!important}.call{grid-template-columns:29% 1fr;gap:13px;padding:9px 0}.call p,.call label,.hint{font-size:11pt}.call svg{max-height:150px}.location{margin-top:10px;break-inside:auto}h3{break-after:avoid}h1{font-size:23pt}.call label{display:block}#callList h2{font-size:16pt}}
 </style>
@@ -104,9 +145,11 @@ __REHEARSAL_STYLE__
 <div class="row btools"><button id="fromFilm" class="main">Use this film</button><button id="newPitch">Brainstorm</button><button id="openBoard">Open a board</button></div></section>
 <div id="board" hidden>
 <div class="row spread lede"><div><h1 id="boardTitle"></h1><p id="stats" class="meta"></p></div>
-<div class="row" id="shootControls"><button id="project">Edit project</button><button id="order">Shoot by location</button></div></div>
+<div class="row" id="shootControls"><button id="project">Edit project</button><button id="order">Shoot by location</button><button id="saveShoot" hidden>Save shoot</button></div></div>
+<p class="meta" id="saveHelp" hidden>Save shoot creates a filming folder. Export board downloads your script.</p>
+<section id="shootState" role="status" aria-label="Saved shoot" hidden></section>
 <section id="timeline" aria-label="Edit order">
-<p class="meta" id="railHelp"></p>
+<p class="meta" id="railHelp"><span id="railTitle"></span><span id="railHint" hidden> · Swipe or use the arrows</span></p>
 <div id="rail" aria-describedby="railHelp"></div>
 <div class="row" id="controls">
 <button id="play" class="dark">▶ Preview</button>
@@ -156,20 +199,31 @@ __REHEARSAL_STYLE__
 <div class="row btools"><button type="submit" class="main">Save project</button><button type="button" id="load">Open board</button><button type="button" id="resetBoard">Restore original</button></div>
 <p class="hint">Export saves the directions and timings as JSON. Only your own numbered takes go into the edit.</p></form></dialog>
 <dialog id="ideas" aria-labelledby="pitchTitle">
-<div class="row spread"><h2 id="pitchTitle">Brainstorm a sketch</h2><button class="close">Close</button></div>
-<form id="ideaForm"><label>What should it be about?<input name="topic" maxlength="200" placeholder="A founder who never starts the demo" required></label>
+<div class="row spread pitchHead"><h2 id="pitchTitle">Brainstorm a sketch</h2><button class="close">Close</button></div>
+<section id="ideaFocus" aria-label="Your source moment" hidden></section>
+<button type="button" id="resumeShoot" hidden>Continue saved shoot</button>
+<details id="earlierShoots" hidden><summary>Earlier shoots</summary><div id="earlierCuts"></div></details>
+<form id="ideaForm"><label>What should it be about?<textarea class="briefInput" name="topic" rows="1" maxlength="200" placeholder="A founder who never starts the demo" required></textarea></label>
 <div class="fields"><label>Format<select name="format"><option value="sketch">POV sketch</option><option value="launch">Product launch</option><option value="presenter">Talking head</option></select></label>
-<label>What can you film?<input name="resources" maxlength="240" placeholder="Just me, a phone and a desk"></label></div>
-<fieldset style="border:0;padding:0;margin:14px 0 0"><legend>Borrow the structure of up to three films</legend><div id="sourceChoices"></div></fieldset>
-<div class="row" id="startIdeas"><button type="submit" class="main" id="generate">Pitch three ideas</button><button type="button" id="request">Export brief</button></div>
-<p id="brainInfo" class="hint" role="status"></p></form>
+<label>What can you film?<textarea class="briefInput" name="resources" rows="1" maxlength="240" placeholder="Just me, a phone and a desk"></textarea></label></div>
+<label>How should you sound?<textarea class="briefInput" name="voice" rows="1" maxlength="240" placeholder="Deadpan, like I genuinely think this is helping"></textarea></label>
+<details id="otherFilms"><summary>Borrow the structure of up to three films</summary><div id="sourceChoices"></div></details>
+<div class="row" id="startIdeas"><button type="submit" class="main" id="generate">Pitch three ideas</button><button type="button" id="getPacket" hidden>Download assistant brief</button><button type="button" id="request">Export for CLI</button></div>
+<details id="assistantBrief" hidden><summary>Use my own assistant</summary>
+<p class="hint">Download the brief and give it to your assistant. It includes the selected source text and your directions. Ask for one JSON answer that follows the schema. Zing sends nothing for you.</p>
+<p class="hint" id="assistantHelp"></p>
+<label>Paste the JSON answer<textarea id="answer" maxlength="300000" spellcheck="false" placeholder="Paste the three ideas here"></textarea></label>
+<div class="row"><button type="button" id="openAnswer">Open three ideas</button></div>
+</details>
+<div id="ideaFeedback"><p id="brainInfo" class="hint" role="status"></p>
+<button type="button" id="copyFix" hidden>Copy fix for assistant</button></div></form>
 <div id="ideaList"></div>
 </dialog>
 __REHEARSAL__
 <script type="application/json" id="data">__STORYBOARD_DATA__</script>
 <script>
 'use strict';
-const $=id=>document.getElementById(id), {refs,initial,key,photos,setups,fields,pitches}=JSON.parse($('data').textContent);
+const $=id=>document.getElementById(id), {refs,initial,key,photos,setups,fields,pitches,marks}=JSON.parse($('data').textContent);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const button=(name,run)=>{const n=el('button',name);n.type='button';n.onclick=run;return n};
 const option=(s,label,value)=>{const o=el('option',label);o.value=value;s.append(o)};
@@ -184,30 +238,135 @@ const credit=r=>[r.author,r.name].filter(Boolean).join(' · ');
 const status=(msg='',bad=false)=>{$('status').textContent=msg;$('status').className=bad?'error':''};
 
 // These are fixed drawing primitives. The browser draws all user text as text nodes.
-function sketch(pose,vertical=false,flip=false){
+function sketch(pose,vertical=false,flip=false,beat=null){
  const W=vertical?360:640,H=vertical?640:360,X=W/2,Y=H/2;
- const onCall=['meeting','thumb','wave','mug'].includes(pose);
+ const directed=beat&&project?.focus;
+ const single=directed&&project.format==='sketch'&&beat.place==='Single setup';
+ const action=beat?.action?.toLowerCase()||'';
+ const outdoors=/\b(?:outdoors?|park|playground|trees?|garden|field|street|beach|grass|trail|outside|path)\b/i.test((beat?.place||'')+' '+action);
+ const hasCup=text=>/\b(?:mug|coffee|cup(?! (?:[a-z]+ ){0,3}(?:wrists?|hands?|ears?|face|elbow|chin|mouth|head|cheeks?)\b))\b/.test(text);
+ const atDesk=hasCup(action)||/\b(?:desk|table|laptop|computer|keys?|keyboard|trackpad|notebook|sticky notes?)\b/.test(action);
+ const raised=action.match(/\b(one|two|three|1|2|3) fingers? (?:raised|up|high|in the air)\b/)||
+  action.match(/\b(?:raise|hold up|show|flash|lift) (one|two|three|1|2|3) fingers?\b/);
+ const count=raised&&({one:1,two:2,three:3}[raised[1]]||Number(raised[1]));
+ const frameFace=directed&&['react','present'].includes(pose)&&/\b(?:window|rectangle|frame)\b/.test(action)&&
+  /\b(?:hands|thumbs|fingers)\b/.test(action)&&/\b(?:eye|eyes|face)\b/.test(action);
+ const clapping=/\b(?:applause|clap|claps|clapping)\b/.test(action);
+ const resting=/\b(?:folded arms|rest (?:your |the )?(?:head|cheek)|head (?:on|down))\b/.test(action);
+ const seated=directed&&!outdoors&&!frameFace&&(pose==='desk'||(pose==='react'&&resting)||
+  (['react','present'].includes(pose)&&(raised||clapping)&&project.shots.some(s=>s.pose==='desk'))||
+  (pose==='wide'&&(atDesk||/\b(?:desk|office|room|studio|kitchen|home)\b/i.test(beat.place)||project.shots.some(s=>s.pose==='desk'))));
+ const onCall=!single&&['meeting','thumb','wave','mug'].includes(pose);
  const ink='#182839',line='#78978b',coat=onCall?'#29826a':'#ffc53e',skin=onCall?'#cf835e':'#fff7e1',red='#d65333',bright='#a63a22';
  const path=(d,stroke=ink,width=3,fill='none',more='')=>'<path d="'+d+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+width+'" '+more+'/>';
  const box=(x,y,w,h,r=0,fill=skin,stroke=ink,k=3)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+k+'"/>';
  const dot=(x,y,r,fill=skin,stroke=ink,k=3)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+k+'"/>';
  const group=(x,y,s,d)=>'<g transform="translate('+x+' '+y+') scale('+s+')">'+d+'</g>';
+ const prop=(name,art)=>'<g data-prop="'+name+'">'+art+'</g>';
  const arrow=(x,y,dx,dy)=>{const n=Math.hypot(dx,dy);return '<g transform="translate('+x+' '+y+') rotate('+(Math.atan2(dy,dx)*180/Math.PI)+')">'+path('M0 0H'+n,bright,4,'none','stroke-dasharray="9 8"')+path('M'+(n-13)+' -10l14 10 -14 10',bright,4)+'</g>'};
- function head(x,y,dir=0,look=false){
+ function head(x,y,dir=0,look=false,eyesClosed=false){
   return group(x,y,1,dot(0,0,24)+path('M-22 2Q-32 -18 -13 -24L-17 -29Q4 -24 12 -26L9 -22Q27 -19 21 -4Q10 -9 5 -13Q-5 -5 -18 -5L-20 4Z',ink,2,ink)+
-    dot(-8+dir*8,0,2.3,ink,ink,1)+dot(7+dir*8,0,2.3,ink,ink,1)+
+    (eyesClosed?path('M-12 0q4 4 8 0 M3 0q4 4 8 0',ink,2):dot(-8+dir*8,0,2.3,ink,ink,1)+dot(7+dir*8,0,2.3,ink,ink,1))+
     path('M'+(-4+dir*7)+' 12q4 '+(look?'-3':'0')+' 8 0',ink,2.2)+
     (look?path('M-13 -7l8 -2 M3 -9l8 2',ink,2):''));
  }
  const jacket=()=>path('M-29 79L-26 22Q-23 10 0 9Q24 10 28 22L32 80Q0 86 -29 79Z',ink,3,coat)+path('M0 23V76 M-10 18L0 31L11 18',ink,2);
  function arm(d,x,y){return path(d,ink,16)+path(d,coat,10)+dot(x,y,6.8)}
+ function fingers(x,y){
+  if(!count)return '';
+  return '<g data-gesture="count">'+Array.from({length:count},(_,i)=>{
+   const offset=i-(count-1)/2;
+   const d='M'+(x+offset*4)+' '+(y-3)+'l'+(offset*3)+' -12';
+   return path(d,ink,5.7)+path(d,skin,2.6);
+  }).join('')+'</g>';
+ }
+ const note=(x,y,s)=>prop('note',group(x,y,s,box(-22,-22,44,44,2,'#ffdf6b',ink,1.8)+
+  path('M-13 -8H12 M-13 -1H6',ink,1.9)+path('M9 22L22 9H9Z',ink,1.5,'#fff5c9')));
  function leg(d,x,y){return path(d,ink,14)+path('M'+x+' '+y+'l13 1q6 0 6 6h-26z',ink,2.7,'#fffdf4')}
  const laptop=(x,y,s)=>group(x,y,s,path('M-38 -53H30L40 0H-28Z',ink,3,'#9fbac4')+dot(0,-28,5,'#fff7e1',ink,2)+box(-29,-1,104,5,2,'#c9d9d5',ink,2));
  const phone=(x,y)=>box(x-7,y-16,14,33,3,ink,ink,2)+dot(x,y+11,1,skin,skin,0);
  const tree=(x,y,r)=>group(x,y,r,path('M0 0V-104 M0 -58l-21 -28 M0 -80l21 -31',line,6)+dot(0,-155,49,'#9bc4a1',line,2)+dot(-26,-121,34,'#acd1a1',line,2)+dot(25,-128,34,'#9bc4a1',line,2));
  let bg=box(0,0,W,H,0,'#f7f1de','none'),art='',marks='';
  const floor=vertical?452:284;
- if(['walk','slide','wide'].includes(pose)){
+ if(frameFace){
+  // Keep the gap between the thumbs centred on the performer's eye.
+  const big=/\b(?:fill|tight|close.?up)\b/.test(action),s=big?(vertical?5.4:6.2):3.9;
+  const bracket=(d)=>path(d,ink,5.5)+path(d,skin,3);
+  const gap=big?16:10;
+  const hands=arm('M-21 36L-33 37L'+(7-gap)+' 9',7-gap,9)+
+   arm('M21 36L38 18L'+(7+gap)+' -9',7+gap,-9)+
+   bracket('M'+(7-gap)+' -7v16h'+(2*gap-2))+bracket('M'+(7+gap)+' 7v-16h-'+(2*gap-2));
+  bg=box(0,0,W,H,0,'#e4ecdf','none');
+  art=group(X-7*s,Y-(big?0:11)*s,s,jacket()+head(0,0)+prop('hands',hands));
+  if(!big)marks=arrow(X-57,Y-35*s,114,0);
+ }else if(single||seated){
+  // One set for a continuous take. Keep the same face, prop positions
+  // and camera scale when the performer changes gestures.
+  const scene=timeline().filter(s=>s.take===beat.take),props=scene.map(s=>s.action).join(' ').toLowerCase();
+  const cup=scene.some(s=>hasCup(s.action.toLowerCase()));
+  const computer=/\b(laptop|computer|keyboard|trackpad|macbook|typing|hit(?:ting)? return)\b/.test(props);
+  const sticky=/\b(?:sticky notes?|post-?its?|notes?)\b/.test(props)&&!/\bnotebook\b/.test(props);
+  const paper=!sticky&&/\b(page|pad|paper|notebook|pen|write|writing)\b/.test(props);
+  const presentPage=paper&&/\b(?:present|turn|show|hold up)\b[^.!?]{0,22}\b(?:page|notebook|paper)\b[^.!?]{0,22}\b(?:up|lens|camera|view|read)\b/.test(action);
+  const writing=paper&&/\b(?:write|writing|pen|underline|draw|check the box)\b/.test(action);
+  const handset=/\b(phone|smartphone|handset)\b/.test(props);
+  const turning=beat.title.startsWith('Turn · '),tap=/\b(tap|taps|flick|knock|hit|clink|press)\w*/.test(action);
+  const drinking=/\b(?:sip|drink|toast)\w*\b/.test(action);
+  const previous=scene.filter(b=>b.i<beat.i&&/\b(?:toast|mug|cup|sip|drink|put down|lower)\b/i.test(b.action)).at(-1);
+  const carryToast=previous&&/\b(?:toast|lift|raise|toward the lens)\b/i.test(previous.action)&&
+   !/\b(?:lower|put down|set down|release|let go|without lifting|on the (?:desk|table))\b/i.test(previous.action+' '+action);
+  const lift=cup&&!resting&&!/\b(?:without|never|don't|do not) (?:lifting|lift|moving|move)\b/.test(action)&&
+   (drinking||carryToast||/\b(?:raise|lift|bring|hold)\w*\b[^.!?]{0,30}\b(?:mug|cup|coffee)\b/.test(action));
+  const toast=lift&&/\b(?:prouder|higher|above|toward the lens)\b/.test(action);
+  const cupHeight=toast?2:lift?21:70;
+  const lean=!resting&&(/\b(bend|lean|peek|duck|stoop)\w*\b/.test(action)||pose==='peek');
+  const lower=lean?18:0,side=lean?9:0,look=/\b(down|cup|desk|hand|mug|handle|laptop)\b/.test(action);
+  const sideView=/side (view|angle)/.test(beat.camera),wide=pose==='wide'||/wide vertical/.test(beat.camera);
+  const offset=!single&&!vertical?/\bleft (?:edge|side|third)\b/.test(action)?-.23:
+   /\bright (?:edge|side|third)\b/.test(action) ? .23 : 0 : 0;
+  const s=(vertical?2.42:1.92)*(wide ? .83 : 1),table=vertical?422:270,x=X+W*offset-(sideView?16:0),y=table-80*s;
+  bg=box(0,0,W,H,0,'#e4ecdf','none')+box(14,18,W*.22,104,5,'#fff9e5',line,2)+
+   path('M'+(14+W*.11)+' 19V122M14 70h'+W*.22,line,2)+box(W*.79,29,W*.15,68,3,'#e9dcc4',line,2);
+  const support=computer&&/\bwrist\b/.test(action)&&/\b(?:support|steady|cup|other hand)\b/.test(action);
+  const palm=/\b(?:palm raised|raise (?:your |one )?(?:palm|hand)|taking an oath)\b/.test(action);
+  const right=raised?[42,13]:clapping?[8,42]:support?[12,69]:lift?[35,cupHeight]:cup&&/\bgrip\w*/.test(action)?[46,69]:palm?[41,-2]:tap?[31,57]:pose==='wave'||pose==='thumb'?[47,0]:
+   computer&&/\b(?:trackpad|keyboard)\b/.test(action)?[1,68]:
+   turning?[22,39]:/\b(point|points|reach|reaches|slide|slides)\b/.test(action)?[52,45]:[34,74];
+  const left=clapping?[-8,42]:support?[20,60]:presentPage?[-40,43]:writing?[-19,59]:
+   computer?[-27,71]:sticky?[-15,56]:paper?[-16,68]:[-40,75];
+  const hand=(origin,knee,end)=>arm('M'+origin.join(' ')+'L'+knee.join(' ')+'L'+end.join(' '),...end);
+  const chair=box(-33,18,66,88,9,'#97ada5');
+  const actor=resting?chair+group(0,25,.8,jacket())+arm('M-18 47L-39 71L16 72',16,72)+
+   arm('M18 47L31 59L-18 67',-18,67)+'<g transform="translate(-9 37) rotate(-28)">'+head(0,0,0,false,/\b(?:close|sleep|shut)\b/.test(action))+'</g>':
+   chair+jacket()+group(side,lower,1,head(0,0,(sideView||look) ? .62 : 0,turning||tap))+
+   hand([-21,29],[-43,54],left)+hand([21,29],[47,52],right)+fingers(42,13)+
+   (clapping&&!raised?path('M-5 31l-3 -5 M5 31l3 -5 M0 29v-5',bright,1.8):'');
+  art=group(x,y,s,actor)+box(-2,table,W+4,H-table+3,0,'#e2bb87',ink,2);
+  if(computer)art+=prop('laptop',laptop(x-32*s,table,s*.78));
+  if(sticky){
+   const more=/\b(?:second|two|three|row|notes)\b/.test(action);
+   if(more)art+=note(x-32*s,table-5*s,.6*s);
+   art+=note(x-(more?2:17)*s,computer?table-19*s:table-7*s,.62*s);
+  }
+  if(paper){
+   if(presentPage)art+=group(x-21*s,y+43*s,s,box(-18,-20,36,44,1,'#fffdf5',ink,1.5)+
+    path('M-12 -12H12M-12 -5H10M-12 2H3',line,2)+path('M3 11l3 3 7 -8','#218467',2));
+   else if(!/\b(?:past the edge|on one knee)\b/.test(action)){
+    art+=group(x-16*s,table,s,box(-20,-6,51,13,2,'#fffdf5',ink,1.5)+path('M-14 -2H16M-14 2H9',line,1.5));
+    if(writing)art+=prop('pen',group(x-19*s,y+60*s,s,path('M-6 -12L8 14',ink,3)+path('M-4 -9L5 8',red,1.4)));
+   }
+  }
+  if(handset&&!computer)art+=group(x-40*s,table-6*s,s*.9,phone(0,-11));
+  if(cup){
+   const cx=x+(toast?31:lift?23:34)*s,cy=y+cupHeight*s;
+   art+=prop('cup',group(cx,cy,s,path('M8 -6Q26 -9 16 5L8 6',ink,2.8)+box(-10,-9,20,21,3,'#397ab4',ink,1.8)+path('M-7 -6H7','#d7f2ff',2)));
+   if(lift)marks+=arrow(x+51*s,table-20,0,-35*s);
+   if(tap&&!computer)marks+=path('M'+(cx+14*s)+' '+(cy-18*s)+'l8 -16m-1 23l20 -12',bright,4);
+  }
+  if(tap&&computer)marks+=group(x-8*s,table-8*s,s,path('M0 -4v-9M4 -2l5 -7M8 1l8 -2',bright,1.8));
+  if(turning&&!tap&&!lift)marks+=arrow(x-45*s,y-20*s,17*s,11*s);
+  if(lean)marks+=arrow(x+42*s,y-20*s,0,26*s);
+ }else if(['walk','slide','wide'].includes(pose)&&(!directed||pose!=='wide'||outdoors)){
   bg=box(0,0,W,H,0,'#deeef1','none')+box(0,floor-75,W,H-floor+75,0,'#b7d6a9','none')+
      tree(33,floor-52,vertical?1.4:1.06)+tree(W-48,floor-41,1.33)+tree(W*.75,floor-68,.69)+
      path('M0 '+(floor-11)+'L'+W+' '+(floor-44)+'V'+H+'H0Z',line,2,'#e0d6b9');
@@ -226,6 +385,7 @@ function sketch(pose,vertical=false,flip=false){
     arm('M-20 30L-41 52L-60 42',-61,42));
    marks=arrow(x+68,y+1,vertical?74:132,0);
   }
+  art='<g data-setting="outdoors">'+art+'</g>';
  }else if(['focus','reply','record','peek'].includes(pose)){
   const table=vertical?468:274,s=vertical?2.85:2.15,x=X,y=table-80*s;
   bg=box(0,0,W,H,0,'#f4ecda','none')+box(8,12,W*.2,112,2,'#cbad8c',line,2)+box(19,29,W*.1,48,1,skin,line,1);
@@ -285,18 +445,95 @@ function sketch(pose,vertical=false,flip=false){
   bg=box(0,0,W,H,0,'#e0eddf','none');
   const w=vertical?290:482;
   if(pose==='screen'){
-   art=group(X,Y,1,box(-w/2,-118,w,236,12,'#fffdf5')+path('M'+(-w/2)+' -89h'+w,ink,2)+[0,1,2].map(i=>dot(-w/2+15+i*13,-103,3.5,i===0?red:line,'none')).join('')+
+   const chrome=box(-w/2,-118,w,236,12,'#fffdf5')+path('M'+(-w/2)+' -89h'+w,ink,2)+[0,1,2].map(i=>dot(-w/2+15+i*13,-103,3.5,i===0?red:line,'none')).join('');
+   const cursor=(x,y)=>group(x,y,.86,path('M0 0l9 57 12 -19 20 19 10 -10 -22 -19 21 -5Z',ink,3,skin));
+   const mode=!directed?'search':/\b(?:three (?:ideas|pitches|options|choices|cards)|all three)\b/.test(action)?'choices':
+    /\bpause\b/.test(action)&&/\b(?:pointer|click|button|rehears\w*)\b/.test(action)?'pause':
+    /\b(?:second (?:match|result|question|line)|both .{0,18}results)\b/.test(action)?'second':
+    /\b(?:exports|timeline|editing workspace|setup time)\b/.test(action)?'timeline':
+    /\b(?:gallery|library surrounds|saved (?:moments|examples)|callback results)\b/.test(action)?'gallery':
+    /\b(?:more reactions|alternate reactions|two reactions)\b/.test(action)?'match':
+    /\b(?:reaction|payoff|close-up of (?:a |the )?face)\b/.test(action)?'reaction':
+    /\b(?:surrounding|following line|reveal the context|full (?:passage|sentence)|circle the timestamp)\b/.test(action)?'context':'search';
+   let panel;
+   if(mode==='choices'){
+    panel=[-1,0,1].map(i=>group(i*w*.3,5,1,box(-w*.13,-66,w*.26,132,7,i===-1?coat:'#e0ebef',ink,2)+
+     dot(0,-35,12,i===-1?skin:line,ink,2)+path('M'+(-w*.09)+' -5h'+(w*.18)+' M'+(-w*.09)+' 8h'+(w*.12),ink,3)+
+     box(-w*.09,33,w*.18,14,4,ink))).join('')+cursor(-w*.26,44);
+   }else if(mode==='pause'){
+    panel=box(-w*.45,-72,w*.9,167,9,ink)+path('M'+(-w*.34)+' -17h'+(w*.59)+' M'+(-w*.34)+' 4h'+(w*.43),skin,6)+
+     box(-w*.34,34,62,36,7,coat)+path('M'+(-w*.34+25)+' 45v14m12 -14v14',ink,5)+cursor(-w*.34+43,59);
+   }else if(mode==='second'){
+    panel=box(-w*.4,-64,w*.8,30,6,'#f3f1eb',line,2)+path('M'+(-w*.33)+' -49h'+(w*.24),ink,4)+
+     [0,1].map(i=>group(0,48*i,1,box(-w*.4,-14,w*.8,40,5,i?coat:skin,i?ink:line,2)+
+       path('M'+(-w*.34)+' 7h'+(w*.55),ink,4))).join('')+cursor(w*.22,53);
+   }else if(mode==='context'){
+    panel=box(-w*.42,-56,w*.84,130,7,'#e8eeec',line,2)+box(-w*.32,-12,w*.48,22,4,coat,'none')+
+     [-31,-1,29,54].map((y,i)=>path('M'+(-w*.3)+' '+y+'h'+w*[.57,.43,.61,.38][i],i===1?ink:line,4)).join('')+
+     cursor(w*.09,-3);
+   }else if(mode==='timeline'){
+    panel=box(-w*.42,-62,w*.84,92,5,'#dbe8e6')+group(0,-14,1.32,head(0,0))+
+     [-1,0,1].map(i=>box((i-.5)*w*.28,40,w*.274,34,4,i?line:coat,ink,2)).join('')+
+     path('M0 30V82',red,4)+cursor(3,46);
+    if(/\bexports\b/.test(action))panel+=group(-w*.41,-49,1,box(0,0,w*.29,108,4,ink)+
+     [18,49,80].map(v=>box(10,v,w*.20,15,3,skin)).join(''));
+   }else if(mode==='match'){
+    panel=[-1,1].map(i=>group(i*w*.221,4,1,box(-w*.21,-70,w*.42,138,6,i<0?'#dbe8e6':'#ffe2a3',ink,2)+
+     group(0,0,1.96,head(0,0,i*.45,i===1)))).join('')+path('M'+(-w*.48)+' 4H'+w*.48,bright,2,'none','stroke-dasharray="7 8"');
+   }else if(mode==='gallery'||mode==='reaction'){
+    const many=mode==='gallery';
+    panel=(many?[-1,0,1]:[0]).map(i=>group(i*w*.295,5,1,
+     box(-w*(many ? .136 : .43),-69,w*(many ? .272 : .86),145,7,i?'#dbe8e6':'#ffe2a3',ink,2)+
+     group(0,7,many?Math.min(1.42,w/243):2.18,head(0,0,i*.68,i===-1)))).join('');
+    if(many)panel+=cursor(w*.075,37);
+   }else panel=
     box(-w*.4,-64,w*.8,35,6,'#f3f1eb',line,2)+dot(-w*.4+18,-48,7,'none',ink,2)+path('M'+(-w*.4+23)+' -43l6 6',ink,2)+
     path('M'+(-w*.4+42)+' -47h'+(w*.28),ink,5)+box(-w*.4,-8,w*.8,44,6,coat,ink,2)+
     path('M'+(-w*.4+13)+' 14h'+(w*.55),ink,4)+path('M'+(-w*.4+13)+' 62h'+(w*.43)+'m-'+(w*.43)+' 18h'+(w*.22),line,4)+
-    path('M'+(w*.21)+' 18l9 57 12 -19 20 19 10 -10 -22 -19 21 -5Z',ink,3,skin));
+    path('M'+(w*.21)+' 18l9 57 12 -19 20 19 10 -10 -22 -19 21 -5Z',ink,3,skin);
+   art=group(X,Y,1,chrome+'<g data-screen="'+mode+'">'+panel+'</g>');
   }else art=group(X,Y,1,dot(0,-18,53,coat)+path('M-2 -53h25l-20 28h16l-38 43 10 -32h-14z',ink,3,ink)+path('M-93 63H93 M-48 84H48',ink,6));
+ }else if(directed&&pose==='insert'&&!/\b(?:phone|smartphone|handset|iphone)\b/.test(action)){
+  // An insert describes the framing. Draw the surface the performer
+  // actually touches, without putting their filming phone in the shot.
+  bg=box(0,0,W,H,0,'#ead4ae','none');
+  const typing=/\b(?:laptop|keys?|keyboard|trackpad|click\w*|scroll\w*|typ(?:e|es|ing))\b/.test(action);
+  const writing=/\b(?:paper|sticky|notes?|pages?|pen|notebook|pencil)\b/.test(action)&&!/\b(?:bare surface|empty desk)\b/.test(action);
+  const row=/\b(?:notes in a row|three sticky notes|rest of the notes|fingers along the row)\b/.test(action);
+  const apart=/\b(?:slide|move|spread)\b.*\b(?:fingers|hands)\b.*\bapart\b/.test(action);
+  const cup=hasCup(action);
+  let surface='';
+  if(typing){
+   let keys='';
+   for(let r=0;r<3;r++)for(let k=0;k<9;k++)keys+=box(k*28-123,r*23-108,22,17,4,'#33495d',ink,1.5);
+   surface=prop('trackpad',box(-146,-148,292,254,14,'#b5c7d4')+keys+
+    box(-79,-39,158,14,3,ink)+box(-64,-8,128,86,7,'#d3e0e8',line,2));
+  }else if(cup){
+   surface=prop('cup',box(35,-47,60,46,16,'#568ccc')+dot(0,-26,66,'#397ab4')+
+    dot(0,-26,57,'#edf4f8',ink,2)+dot(-4,-23,37,'#d6e3ed',line,1.5));
+  }else if(row){
+   const gap=/\bgap\b/.test(action);
+   surface=(gap?[-1,1]:[-1,0,1]).map(i=>note(i*94,-42,1.9)).join('');
+   if(gap)surface+=path('M-40 -82H40V-2H-40Z',bright,2,'none','stroke-dasharray="6 8"');
+  }else if(writing){
+   const sticky=/\bsticky\b/.test(action);
+   surface=prop('note',box(-96,-101,176,171,5,'#e9b95b')+box(-85,-114,177,172,4,sticky?'#ffe073':'#fffdf6')+
+    path('M-60 -72H58 M-60 -46H34 M-60 -20H51',ink,4)+path('M51 58L92 19H51Z',ink,2,'#fff4be'));
+  }
+  const finger=path('M-11 145L-14 93L-57 51Q-64 38 -50 36L-22 52L-24 -19Q-23 -34 -8 -28L0 24Q12 10 23 22Q37 15 47 32Q62 29 68 47L75 81L53 138Z',ink,3,skin)+
+    path('M-23 121L58 106L96 205H-19Z',ink,3,coat);
+  const dx=apart?(vertical?120:180):/\bthumb width\b/.test(action)?37:63;
+  const hands=surface?group(28,37,1,finger):
+   group(dx,-3,1,finger)+'<g transform="translate(-'+dx+' -3) scale(-1 1)">'+finger+'</g>';
+  art=group(X,Y,vertical?1.05:1.14,surface+prop('hands',hands));
+  marks=apart?arrow(X-8,Y-4,-65,0)+arrow(X+8,Y-4,65,0):arrow(X+(surface?58:0),Y-40,0,40);
  }else if(pose==='insert'){
   bg=box(0,0,W,H,0,'#ecd7b2','none');
   art=group(X,Y,1,box(-63,-117,126,228,13,ink)+box(-55,-103,110,190,4,'#fffdf3','none')+
    box(-45,-57,90,40,6,coat,'none')+path('M-36 -40H22 M-35 3H29 M-35 19H2',ink,4)+
    path('M131 212l-57 -125 -42 -37 -8 -62 Q16 -29 8 -14L16 76l-19 -13q-22 -6 -9 17l36 66 24 62',ink,3,skin)+
    path('M36 194l-18 -58 74 -28 53 100',ink,3,coat)+arrow(-103,-65,0,107));
+  art=prop('phone',art);
  }else{
   const desk=pose==='desk'||pose==='call', hand=pose==='point'||pose==='write', pair=pose==='pair';
   const tableY=vertical?H*.69:292;
@@ -317,6 +554,11 @@ function sketch(pose,vertical=false,flip=false){
     pose==='point'?arm('M-15 29L-48 33L-84 10',-84,10)+path('M-86 10l-10 -4',ink,3):
     pose==='react'?'':arm('M-20 32L-42 64L-73 76',-73,76);
    arms+=pose==='present'?arm('M23 32L35 46L14 29',13,27):arm('M19 30L39 59L-6 77',-6,77);
+   if(directed&&pose==='present'&&count){
+    // The performer occupies the right third. Count into the negative space.
+    const u=vertical?-51:-70;
+    arms=arm('M-20 32L-49 50L'+u+' 7',u,7)+fingers(u,7)+arm('M21 30L36 66L23 74',23,74);
+   }
    if(pose==='write')arms+=path('M-66 79l-13 -34',ink,3);
    art+=group(px,py,scale,actor(desk||pair?-1:0,arms));
    if(hand){
@@ -338,6 +580,7 @@ function sketch(pose,vertical=false,flip=false){
 const fragment=new URLSearchParams(location.hash.slice(1));
 const requested=(fragment.get('picks')||'').split(',').filter(Boolean);
 const sourceId=fragment.get('film')||fragment.get('pitch')||refs[requested[0]]?.film;
+const deepLink=fragment.has('pitch')&&['moment','start','end','cue'].some(k=>fragment.has(k));
 const films=Object.entries(refs).filter(([id,r])=>r.film===id&&id!=='original');
 const validPick=id=>typeof id==='string'&&Object.hasOwn(refs,id);
 const filmPicks=id=>Object.keys(refs).filter(x=>refs[x].film===id&&refs[x].shot).sort((a,b)=>refs[a].start-refs[b].start);
@@ -366,7 +609,7 @@ function fromFilm(id){
  return data;
 }
 const original=initial||(requested.length&&requested.every(id=>validPick(id)&&refs[id].shot)?blank(requested):
- sourceId&&validPick(sourceId)&&filmPicks(sourceId).length?fromFilm(sourceId):null);
+ !deepLink&&sourceId&&validPick(sourceId)&&filmPicks(sourceId).length?fromFilm(sourceId):null);
 const storageKey='zing.shoot.v1.'+key+'.'+(initial?'portable':(fragment.toString().slice(0,680)||'current'));
 let project=null,active=0,position=0,saved=true,filmed=new Set(),view='sketch',byPlace=false,running=false,timer=0;
 let choices=pitches,picked=pitches.length?0:null,drafts=[];
@@ -385,6 +628,9 @@ const check=data=>{
   frames+=s.frames;
  }
  if(frames>18000)throw Error('Keep the board to ten minutes or split it in two.');
+ if(data.focus&&(!validPick(data.focus.pick)||refs[data.focus.pick].film!==data.focus.film||
+   !data.shots.some(s=>s.pick===data.focus.pick)||typeof data.treatment!=='string'||!data.treatment.trim()))
+   throw Error('Keep at least one beat from your selected moment.');
  return data;
 };
 const timeline=()=>{
@@ -412,7 +658,7 @@ function exportJson(data,name){
 function drawHeader(rows){
  $('boardTitle').textContent=project.product;
  const total=rows.at(-1).take,n=filmed.size;
- $('stats').textContent=[project.aspect,sec(rows.at(-1).end)+' s',rows.length+' beat'+(rows.length===1?'':'s'),n+' of '+total+' take'+(total===1?'':'s')+' filmed'].join('  ·  ');
+ $('stats').textContent=[project.aspect,sec(rows.at(-1).end)+' s',rows.length+' beat'+(rows.length===1?'':'s'),n+' of '+total+' take'+(total===1?'':'s')+(project.focus?' marked filmed':' filmed')].join('  ·  ');
  $('scrub').max=rows.at(-1).end-1;
  $('order').textContent=byPlace?'Back to storyboard':'Shoot by location';
  $('callList').hidden=!byPlace;$('timeline').hidden=$('scene').hidden=byPlace;
@@ -425,7 +671,7 @@ function drawRail(rows){
  $('stageArea').classList.toggle('vertical',vertical);
  for(const r of rows){
   const b=button('',()=>jump(r.i)),box=el('div',undefined,'mini');b.className='thumb';
-  box.innerHTML=sketch(r.pose,vertical,r.flip);
+  box.innerHTML=sketch(r.pose,vertical,r.flip,r);
   const t=el('span',pad(r.i+1)+(filmed.has(r.take)?' ✓':''),'idx'+(filmed.has(r.take)?' logged':''));
   box.append(t);b.append(box,el('span',r.title,'short'),el('small',(r.continuous?'Keep rolling':'Take '+pad(r.take))+'  ·  '+sec(r.frames)+'s'));
   b.setAttribute('aria-label','Beat '+(r.i+1)+' · '+r.title);rail.append(b);
@@ -442,13 +688,14 @@ function image(src,alt){
 function frame(s,ref){
  const panel=$('frame'),target=shotPhoto(s);
  $('photo').hidden=!target;$('original').hidden=!ref.image;
+ $('sketch').hidden=!!project.focus&&!target&&!ref.image;
  if((view==='photo'&&!target)||(view==='original'&&!ref.image))view='sketch';
  for(const id of ['photo','sketch','original'])$(id).setAttribute('aria-pressed',String(view===id));
  panel.replaceChildren();panel.className=project.aspect==='9:16'?'portrait':'';
  panel.setAttribute('role','img');
  panel.setAttribute('aria-label',s.title+'. '+s.action+' '+s.camera);
  if(view==='sketch'){
-  panel.innerHTML=sketch(s.pose,project.aspect==='9:16',s.flip);
+  panel.innerHTML=sketch(s.pose,project.aspect==='9:16',s.flip,s);
   $('caption').textContent='Blocking · '+s.title+(s.flip?' · mirrored':'');
  }else if(view==='photo'){
   const img=image(target.src||photos.sheet,'Target composition');
@@ -464,30 +711,48 @@ function frame(s,ref){
  }
  if(s.text&&view!=='original'){const over=el('div');over.id='super';over.append(el('span',s.text));panel.append(over)}
 }
+const exact=t=>{const ms=Math.round(t*1000);return Math.floor(ms/60000)+':'+pad(Math.floor(ms/1000)%60)+'.'+String(ms%1000).padStart(3,'0').replace(/0{1,2}$/,'')};
+const stamp=c=>exact(c.start)+(c.end==null?'':'–'+exact(c.end));
+function focusedRef(ref,pick){
+ const c=project?.focus;
+ if(!c||pick!==c.pick)return ref;
+ const still=Number.isInteger(c.frame)&&c.frame>=0;
+ return {...ref,title:c.title,what:project.treatment,why:c.why,start:c.start,end:c.end,at:c.frame_time,
+   image:!still?'':initial?ref.image:'films/'+ref.film+'/frames/'+c.frame+'.jpg',focus:c};
+}
 function source(ref,pick){
  const box=$('credit'),copy=el('div');box.replaceChildren();box.className=ref.image?'':'noImage';
  if(pick==='original'){box.hidden=true;return}
  box.hidden=false;
  if(ref.image)box.append(image(ref.image,'Source still at '+time(ref.at)));
- copy.append(el('div',ref.shot?'From your references':'Inspiration','eyebrow'),el('h2',ref.title),
-  el('p',credit(ref)+' · '+time(ref.start)+'–'+time(ref.end),'meta'),el('p',ref.what,'note'));
+ copy.append(el('div',ref.focus?(ref.focus.checked?'Checked note':'Possible reading'):ref.shot?'From your references':'Inspiration','eyebrow'),el('h2',ref.title),
+  el('p',credit(ref)+' · '+(ref.focus?stamp(ref.focus):time(ref.start)+'–'+time(ref.end)),'meta'),el('p',ref.what,'note'));
+ if(ref.focus?.quote)copy.append(el('p','“'+ref.focus.quote+'”','note'));
  if(ref.why)copy.append(el('p',ref.why,'note'));
- if(!initial&&ref.shot||ref.url){
-  const link=el('a',!initial&&ref.shot?'Watch this moment ↗':'Original post ↗');
-  link.href=!initial&&ref.shot?'index.html#'+pick:ref.url;link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
+ const moment=ref.focus?ref.focus.selection.moment:ref.shot&&pick;
+ if(!initial&&moment||ref.url){
+  const link=el('a',!initial&&moment?'Open this moment ↗':'Original post ↗');
+  link.href=!initial&&moment?'index.html#'+moment:ref.url;link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
  }
  box.append(copy);
 }
+function showRailHint(){
+ const rail=$('rail');
+ $('railHint').hidden=rail.children.length<2||rail.scrollWidth<=rail.clientWidth+1;
+}
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(showRailHint).observe($('rail'));
+else window.addEventListener('resize',showRailHint);
 function drawScene(rows){
- const r=rows[active],ref=refs[r.pick];
+ const r=rows[active],ref=focusedRef(refs[r.pick],r.pick);
  $('prev').disabled=active===0;$('next').disabled=active===rows.length-1;
- $('railHelp').textContent='Beat '+(active+1)+' of '+rows.length+' · '+r.title;
- if(rows.length>1&&$('rail').scrollWidth>$('rail').clientWidth+1)$('railHelp').textContent+=' · Swipe or use the arrows';
+ $('railTitle').textContent='Beat '+(active+1)+' of '+rows.length+' · '+r.title;
+ showRailHint();
  $('number').textContent='Beat '+pad(active+1)+' / '+pad(rows.length)+'   ·   '+(r.continuous?'Keep rolling · ':'')+'Take '+pad(r.take);
  $('place').textContent=r.place;$('duration').textContent=sec(r.frames)+' s';
  $('beatTitle').textContent=r.title;$('action').textContent=r.action;
  const directions=$('directions');directions.replaceChildren();
  const notes=$('setNotes');notes.replaceChildren();
+ if(project.focus)notes.append(el('p',r.action,'moveCue'));
  for(const [name,value,kind] of [['Say',r.line,'said'],['Camera',r.camera],['On screen',r.text],['Sound',r.sound],
   [rows[active+1]?.continuous?'Next cue':'Cut',r.cut]]){
   if(!value)continue;const div=el('div');div.append(el('dt',name),el('dd',value,kind));directions.append(div);
@@ -555,7 +820,7 @@ function calls(rows){
   for(const beats of groups){
    const r=beats[0],length=beats.at(-1).end-r.start;
    const wrap=el('article',undefined,'call'),pic=el('div',undefined,'pic'),details=el('div');
-   pic.innerHTML=sketch(r.pose,project.aspect==='9:16',r.flip);
+   pic.innerHTML=sketch(r.pose,project.aspect==='9:16',r.flip,r);
    details.append(el('strong',pad(r.take)+'.mp4  ·  '+sec(length)+' s in the cut  ·  '+(beats.length>1?'One continuous take':r.title)),el('p',r.camera));
    for(const b of beats){
     let text='+'+sec(b.start-r.start)+'s  '+b.action;
@@ -573,6 +838,14 @@ function calls(rows){
 }
 function draw(){
  stop();$('board').hidden=!project;$('landing').hidden=!!project;
+ const directed=!!project?.focus;
+ $('board').classList.toggle('focused',directed);
+ $('rehearse').classList.toggle('main',directed);
+ $('edit').classList.toggle('main',!directed);
+ $('download').classList.toggle('main',!directed);
+ $('saveShoot').hidden=!live||!directed;
+ $('saveHelp').hidden=$('saveShoot').hidden;
+ $('shootState').hidden=lastSave!==JSON.stringify(project);
  if(!project){$('print').disabled=$('download').disabled=true;return}
  const rows=timeline();active=Math.max(0,Math.min(active,rows.length-1));position=rows[active].start;
  drawHeader(rows);drawRail(rows);drawScene(rows);progress(rows);calls(rows);persist();
@@ -586,6 +859,47 @@ function restore(state){
 function use(board,index=null,stored=null){
  restore(stored||{project:board});picked=index;byPlace=false;view='sketch';status();draw();window.scrollTo(0,0);
 }
+let lastSave=null;
+async function saveShoot(){
+ const before=JSON.stringify(check(project)),panel=$('shootState');
+ status();
+ $('saveShoot').disabled=true;panel.hidden=false;panel.textContent='Checking this cut and its takes…';
+ try{
+  const saved=await api('shoot',project);
+  if(JSON.stringify(project)!==before){panel.hidden=true;return}
+  lastSave=before;
+  panel.replaceChildren(el('strong',saved.ready?'All takes fit this cut':'Shoot saved on this computer'),
+   el('p',saved.ready?'Your recordings fit the timings. Watch each performance before you cut.':'Put your recordings in this Takes folder. The plan, shot list and offline rehearsal are beside it.'),
+   el('p',saved.takes_folder,'path'));
+  const found=saved.takes.filter(row=>row.state==='ready').map(row=>row.take);
+  if(found.some(n=>!filmed.has(n))){
+   for(const n of found)filmed.add(n);
+   draw();
+  }
+  for(const row of saved.takes){
+   panel.append(el('p',row.file+' · '+row.required.toFixed(2)+'s · '+(row.action||row.state)));
+   for(const warning of row.warnings)panel.append(el('p',warning,'hint'));
+  }
+  const bar=el('div',undefined,'row'),copy=button('Copy Takes path',async()=>{
+   try{await navigator.clipboard.writeText(saved.takes_folder);copy.textContent='Path copied'}
+   catch{copy.textContent='Select the path above to copy it'}
+  });
+  bar.append(copy,button('Check takes again',saveShoot),button('Hide',()=>{lastSave=null;panel.hidden=true}));
+  panel.append(bar);
+ }catch(e){
+  lastSave=null;
+  if(JSON.stringify(project)!==before){panel.hidden=true;return}
+  if(e instanceof TypeError||e instanceof SyntaxError){
+   // A lost reply can mean the cut was already saved. Retrying the same
+   // board checks its existing folder and leaves recordings in place.
+   const retry=button('Retry save',saveShoot);
+   panel.replaceChildren(el('p','Zing couldn’t confirm the save. Your edits are still here. If the connection stays closed, choose Export board before reopening the moment.','error'),retry);
+   if(document.activeElement===document.body)retry.focus({preventScroll:true});
+  }else panel.replaceChildren(el('p',e.message,'error'));
+ }
+ finally{$('saveShoot').disabled=false}
+}
+$('saveShoot').onclick=saveShoot;
 $('mark').onclick=()=>{const n=timeline()[active].take;if(filmed.has(n))filmed.delete(n);else filmed.add(n);draw()};
 $('order').onclick=()=>{byPlace=!byPlace;draw()};
 $('print').onclick=()=>{stop();calls(timeline());window.print()};
@@ -638,6 +952,7 @@ $('earlier').onclick=()=>saveEdit(-1);$('later').onclick=()=>saveEdit(1);
 $('remove').onclick=()=>{
  const copy=clone(project),[old]=copy.shots.splice(active,1);
  if(!old.continuous&&copy.shots[active])copy.shots[active].continuous=false;
+ try{check(copy)}catch(e){$('editError').textContent=e.message;return}
  changeBeats(copy,Math.min(active,copy.shots.length-1));
 };
 $('project').onclick=()=>{
@@ -673,31 +988,179 @@ if(!ideaSources.length){
  $('newPitch').hidden=$('pitch').hidden=$('startFilm').parentElement.hidden=$('fromFilm').hidden=true;
  $('landing').querySelector('p').textContent='Open an exported board, or start with one of the example shoots.';
 }
-function ideas(ids){
- stop();$('sourceChoices').replaceChildren();
+let chosenFocus=null,packet=null,opening=0,waiting=false;
+async function api(route,data){
+ const request=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const result=await request.json();
+ if(!request.ok)throw Error(result.error||'Zing could not read this moment.');
+ return result;
+}
+function selectedMoment(){
+ if(!deepLink)return null;
+ const selection={};
+ for(const k of ['start','end','moment','cue'])if(fragment.has(k)){
+  const raw=fragment.get(k);
+  const clock=k==='start'||k==='end';
+  if(!raw||fragment.getAll(k).length!==1||clock&&!Number.isFinite(+raw))throw Error('Reopen the moment from the library.');
+  selection[k]=clock?+raw:raw;
+ }
+ return selection;
+}
+function offlineMoment(film,selection){
+ const row=marks[selection.moment];
+ if(!row||row[0]!==film||Object.keys(selection).length!==1)throw Error('This moment changed. Open it again in your library.');
+ const [,start,end,title,status,observation]=row,checked=status==='director',ref=refs[selection.moment];
+ return {film,selection,start,end,title,checked,observation,why:checked?ref.why:'Open the local player for a suggested reading of this moment.',offline:true};
+}
+function describeMoment(c){
+ const box=$('ideaFocus');box.replaceChildren();box.hidden=!c;
+ if(!c)return;
+ const ref=refs[c.film]||refs[c.pick],head=el('div',undefined,'row');
+ head.append(el('span',stamp(c),'stamp'),el('span',c.checked?'Checked director note':c.offline?'Saved moment':'Possible reading','kind'));
+ box.append(head,el('p',credit(ref),'provenance'),el('h3',c.title));
+ if(c.quote)box.append(el('p','“'+c.quote+'”','quote'));
+ else if(!c.offline&&c.mode==='transcript')box.append(el('p','No transcript line covers this time. The gap alone can’t tell us what you hear or see.','quote'));
+ if(c.why)box.append(el('p',c.why));
+ if(c.adapt)box.append(el('p',c.adapt));
+ if(!c.offline&&!c.checked){
+  const basis=c.quote||c.title==='Between lines'?'Based on transcript timing and words. Check the performance yourself.':
+   c.cuts?.length?'Based on a detected cut. Check the picture before filming.':'A staging idea to try. Check the original before drawing conclusions.';
+  box.append(el('p',basis,'basis'));
+ }
+ const context=el('details');
+ context.append(el('summary',ref.media?'Watch the source and check the timing':'Check the source'));
+ if(c.observation&&c.observation!==c.quote)context.append(el('p',c.observation));
+ if(c.before)context.append(el('p','Before · '+c.before));
+ if(c.after)context.append(el('p','After · '+c.after));
+ if(c.screen)context.append(el('p','On screen · '+c.screen));
+ if(c.sound?.length)context.append(el('p','Possible sound · '+c.sound.join(' · ')));
+ if(ref.media){
+  const video=el('video');video.controls=true;video.playsInline=true;video.preload='none';
+  video.setAttribute('aria-label','Source video at '+stamp(c));
+  video.src=ref.media+'#t='+c.start+(c.end==null?'':','+c.end);
+  context.append(video);
+  context.ontoggle=()=>{if(!context.open)video.pause()};
+ }else if(c.mode==='transcript')context.append(el('p','Timed text only. No video was downloaded.'));
+ else if(Number.isInteger(c.frame)&&c.frame>=0&&(!initial||ref.image))
+  context.append(image(initial?ref.image:'films/'+ref.film+'/frames/'+c.frame+'.jpg','Reference at '+exact(c.frame_time)));
+ if(c.ref)context.append(el('p','Saved locally in Uoink','provenance'));
+ const id=c.selection.moment;
+ if(!initial&&id||ref.url){
+  const link=el('a',!initial&&id?'Open library moment ↗':'Open original post ↗');
+  link.href=!initial&&id?'index.html#'+id:ref.url;link.target='_blank';link.rel='noopener noreferrer';context.append(el('p'));context.append(link);
+ }
+ box.append(context);
+}
+$('ideas').addEventListener('close',()=>$('ideaFocus').querySelector('video')?.pause());
+function enableIdeas(ok){
+ for(const id of ['generate','request','getPacket','openAnswer'])$(id).disabled=!ok;
+ for(const field of $('ideaForm').querySelectorAll('input,textarea,select'))field.disabled=!ok;
+ $('ideaForm').setAttribute('aria-busy',String(waiting));
+}
+function showSaved(response){
+ const saved=check(response.saved);
+ const open=board=>{$('ideas').close();use(board)};
+ $('resumeShoot').hidden=false;$('resumeShoot').textContent='Continue · '+saved.product;
+ $('resumeShoot').onclick=()=>open(saved);
+ for(const item of response.earlier||[]){
+  const board=check(item.board),n=item.recordings;
+  const buttonOpen=button(board.product,()=>open(board));
+  const change=board.shots.findIndex((s,i)=>s.line!==saved.shots[i]?.line||s.action!==saved.shots[i]?.action);
+  if(change>=0){
+   const s=board.shots[change],line=s.line&&s.line!==saved.shots[change]?.line?s.line:s.action;
+   buttonOpen.append(el('small','Beat '+(change+1)+' · '+line));
+  }
+  buttonOpen.append(el('small',n+' recording'+(n===1?'':'s')+' · Folder '+item.id));
+  $('earlierCuts').append(buttonOpen);
+ }
+ $('earlierShoots').hidden=!$('earlierCuts').children.length;
+}
+function clearIdeaProblem(){
+ $('brainInfo').classList.remove('error');$('copyFix').hidden=true;
+}
+function ideaProblem(error,answer=false){
+ const info=$('brainInfo');
+ info.textContent=error.message;info.classList.add('error');
+ const copy=$('copyFix');
+ copy.hidden=!answer||!/^Idea [123] \(/.test(error.message);
+ if(!copy.hidden){
+  const request=error.message+' Return the complete corrected JSON object for all three ideas using the same brief. No other text.';
+  copy.textContent='Copy fix for assistant';
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(request);copy.textContent='Copied. Paste in the same chat.'}
+   catch{info.textContent=request;copy.textContent='Select and copy the message above';$('ideaFeedback').scrollIntoView({block:'nearest'})}
+  };
+ }
+ if($('ideas').open)$('ideaFeedback').scrollIntoView({block:'nearest'});
+ else status(error.message);
+}
+async function ideas(ids,selection=null){
+ stop();if(waiting){$('ideas').showModal();return}
+ clearIdeaProblem();
+ const cycle=++opening,first=ids[0];
+ chosenFocus=null;$('sourceChoices').replaceChildren();describeMoment(null);
+ $('pitchTitle').textContent=selection?'Plan my version':'Brainstorm a sketch';
+ $('otherFilms').open=!selection;
+ $('otherFilms').querySelector('summary').textContent=selection?'Mix in up to two other films':'Borrow the structure of up to three films';
  for(const [id,f] of ideaSources){
+  if(selection&&first===id)continue;
   const label=el('label'),input=el('input');input.type='checkbox';input.value=id;input.checked=ids.includes(id);
   label.append(input,document.createTextNode(credit(f)));$('sourceChoices').append(label);
  }
- $('brainInfo').textContent=live?'Uses the local model on this computer. The source stays here.':
-  'Open Zing Creative in live mode to generate ideas here, or export a brief for the launcher.';
- $('generate').hidden=!live;
- $('ideas').showModal();
+ $('otherFilms').hidden=!$('sourceChoices').children.length;
+ $('assistantBrief').hidden=!live;$('generate').hidden=!live;$('getPacket').hidden=!live;
+ $('resumeShoot').hidden=true;
+ $('earlierShoots').open=false;$('earlierShoots').hidden=true;$('earlierCuts').replaceChildren();
+ let local=live;
+ $('ideas').showModal();$('ideas').scrollTop=0;enableIdeas(!selection);
+ if(selection){
+  $('brainInfo').textContent='Checking the selected moment…';
+  try{
+   const response=live?await api('focus',{film:first,focus:selection}):null;
+   const card=response?response.focus:offlineMoment(first,selection);
+   if(cycle!==opening)return;
+   if(response){
+    local=response.local;
+    if(response.saved&&!project)showSaved(response);
+   }
+   describeMoment(card);chosenFocus=card;enableIdeas(true);
+  }catch(e){if(cycle===opening)ideaProblem(e);return}
+ }
+ $('generate').hidden=!local;
+ $('getPacket').classList.toggle('main',!local);
+ $('assistantBrief').querySelector('summary').textContent=local?'Use my own assistant':'How to get your three ideas';
+ $('assistantHelp').textContent=local?'':'You can also set up a local model with ZING_CREATIVE_MODEL and llama.cpp.';
+ $('brainInfo').textContent=local?'Pitch three ideas runs on this computer.':live?
+  'No local model is ready. Download the assistant brief and give it to your assistant. Paste its JSON answer here.':
+  'Export this brief for Zing Creative, or open the live player to generate here.';
+ if(choices.length&&project)$('ideaList').scrollIntoView({block:'start'});
 }
-$('newPitch').onclick=$('pitch').onclick=()=>ideas(project?[...new Set(project.shots.map(s=>refs[s.pick].film))].slice(0,3):[$('startFilm').value]);
+$('newPitch').onclick=$('pitch').onclick=()=>{
+ const ids=project?[...new Set(project.shots.map(s=>refs[s.pick].film))].slice(0,3):[$('startFilm').value];
+ const card=project?.focus;
+ if(card)return ideas([card.film,...ids.filter(id=>id!==card.film)].slice(0,3),card.selection);
+ if(!project&&deepLink)return openSelected();
+ ideas(ids);
+};
 function ideaRequest(){
  const ids=[...$('sourceChoices').querySelectorAll('input:checked')].map(x=>x.value);
+ if(chosenFocus)ids.unshift(chosenFocus.film);
  if(!ids.length||ids.length>3)throw Error('Choose one to three films.');
  if(!pitch.topic.value.trim())throw Error('Name a topic or situation to try.');
- return {version:1,kind:'zing-brainstorm',films:ids,format:pitch.format.value,topic:pitch.topic.value.trim(),resources:pitch.resources.value.trim()};
+ return {version:1,kind:'zing-brainstorm',films:ids,format:pitch.format.value,topic:pitch.topic.value.trim(),
+  resources:pitch.resources.value.trim(),voice:pitch.voice.value.trim(),...(chosenFocus?{focus:chosenFocus.selection}:{})};
 }
-$('request').onclick=()=>{try{exportJson(ideaRequest(),'zing-brainstorm.json');$('brainInfo').textContent='Open the exported brief with Zing Creative.'}catch(e){$('brainInfo').textContent=e.message}};
+$('request').onclick=()=>{try{exportJson(ideaRequest(),'zing-brainstorm.json');clearIdeaProblem();$('brainInfo').textContent='In the same library, run zing creative brainstorm --brief zing-brainstorm.json --out ideas.'}catch(e){ideaProblem(e)}};
 function showIdeas(){
  $('ideaList').replaceChildren();
+ if(choices.some(b=>b.focus&&b.shots.some(s=>s.pose==='screen'))){
+  $('ideaList').append(el('p','Before filming, check each product claim against your own screen recording.','note'));
+ }
  for(const [i,b] of choices.entries()){
   check(b);
-  const row=el('article');row.append(el('div','Idea '+(i+1)+' · '+b.shots.length+' beats','eyebrow'),el('h3',b.product),
-    el('p',b.shots[0].action+' '+b.shots[0].line,'note'));
+  const row=el('article');row.append(el('div','Idea '+(i+1)+' · '+b.shots.length+' beats'+(b.focus?' · '+stamp(b.focus):''),'eyebrow'),el('h3',b.product));
+  if(b.treatment)row.append(el('p',b.treatment,'approach'));
+  row.append(el('p',b.shots[0].action+(b.shots[0].line?' “'+b.shots[0].line+'”':''),'note'));
   const details=el('details');details.append(el('summary','Read all beats'));
   for(const beat of b.shots)details.append(el('p',beat.action+(beat.line?' “'+beat.line+'”':''),'note'));
   row.append(details,button('Direct this idea',()=>{
@@ -707,23 +1170,61 @@ function showIdeas(){
   }));$('ideaList').append(row);
  }
 }
-$('ideaForm').onsubmit=async e=>{
- e.preventDefault();if(!live)return $('request').click();
+async function localPitches(body){
+ let pending=true;
+ const tell=async()=>{
+  try{
+   const {progress}=await (await fetch('/api/pitch',{cache:'no-store'})).json();
+   if(pending&&progress){
+    const action=progress.attempt===1?'Writing':'Revising';
+    const label=action+' idea '+progress.idea+' of 3 on this computer. Keep this tab open.';
+    if($('brainInfo').textContent!==label)$('brainInfo').textContent=label;
+   }
+  }catch{} // A missed progress update must never discard a finished pitch.
+  if(pending)timer=setTimeout(tell,3000);
+ };
+ let timer=setTimeout(tell,900);
+ try{return await api('brainstorm',body)}
+ finally{pending=false;clearTimeout(timer)}
+}
+async function submitIdeas(kind){
+ if(waiting)return;
+ clearIdeaProblem();
  try{
-  const spec=ideaRequest();
-  $('generate').disabled=true;$('brainInfo').textContent='Writing three different takes locally. You can close this panel and come back.';
-  const response=await fetch('/api/brainstorm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)});
-  const result=await response.json();if(!response.ok||!result.boards)throw Error(result.error||'The local model did not return any ideas.');
+  const spec=ideaRequest();waiting=true;enableIdeas(false);
+  if(kind==='brief'){
+   packet=await api(kind,spec);
+   exportJson(packet,'zing-assistant-brief.json');$('assistantBrief').open=true;
+   $('brainInfo').textContent='Paste your assistant’s JSON answer above. Keep the brief unchanged until you open your ideas.';return;
+  }
+  let body=spec;
+  if(kind==='answer'){
+   if(!packet||Object.entries(spec).some(([key,value])=>JSON.stringify(value)!==JSON.stringify(packet.brief[key])))
+    throw Error('Download the brief for these settings before opening a matching answer.');
+   let answer;
+   try{answer=JSON.parse($('answer').value.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''))}
+   catch{throw Error('Paste a complete JSON answer from your assistant.')}
+   body={packet,answer};
+  }
+  $('brainInfo').textContent=kind==='answer'?'Checking your assistant’s ideas…':'Writing three ideas locally. This can take a few minutes. Keep this tab open.';
+  const result=kind==='brainstorm'?await localPitches(body):await api(kind,body);
   const next=result.boards.map(check);
   if(next.length!==3)throw Error('Expected three pitches. Try again.');
   if(choices.length&&!confirm('Replace all three pitches and their edits? Export the boards you want to keep first.')){
    $('brainInfo').textContent='Kept the previous pitches.';return;
   }
-  choices=next;drafts=[];picked=null;showIdeas();persist();
-  $('brainInfo').textContent='Drafts from the local model. Check the lines and timing before filming.';
+  choices=next;drafts=[];picked=null;$('answer').value='';$('assistantBrief').open=false;showIdeas();persist();
+  $('brainInfo').textContent='Three drafts ready. Check the lines and timing before filming.';
   if(!$('ideas').open)status('Your pitches are ready. Open Brainstorm to see them.');
- }catch(error){$('brainInfo').textContent=error.message}finally{$('generate').disabled=false}
-};
+  else{$('ideaList').tabIndex=-1;$('ideaList').focus();$('ideaList').scrollIntoView({block:'start'})}
+ }catch(error){ideaProblem(error,kind==='answer')}finally{waiting=false;enableIdeas(true)}
+}
+$('getPacket').onclick=()=>submitIdeas('brief');
+$('openAnswer').onclick=()=>submitIdeas('answer');
+$('ideaForm').onsubmit=e=>{e.preventDefault();if(!live)return $('request').click();if($('generate').hidden)return $('getPacket').click();submitIdeas('brainstorm')};
+function openSelected(){
+ try{ideas([sourceId],selectedMoment())}catch(e){status(e.message,true)}
+}
 document.addEventListener('keydown',e=>{
  if(!project||byPlace||document.querySelector('dialog[open]')||e.target.matches('input,textarea,select,button,a'))return;
  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(active+(e.key==='ArrowRight'?1:-1))}
@@ -749,8 +1250,8 @@ draw();
 if(choices.length)showIdeas();
 if(pitches.length){
  $('pitch').textContent='All pitches';$('pitchTitle').textContent='Three starting points';
- $('ideaForm').hidden=true;$('pitch').onclick=()=>$('ideas').showModal();$('ideas').showModal();
-}else if(fragment.get('pitch'))ideas([sourceId]);
+ describeMoment(pitches[0]?.focus);$('ideaForm').hidden=true;$('pitch').onclick=()=>$('ideas').showModal();$('ideas').showModal();
+}else if(fragment.get('pitch'))openSelected();
 </script>
 </body>
 </html>

@@ -338,6 +338,84 @@ the clip before you describe it. Use audio you have permission to include.
 
 ## Turn a reference into an original shoot
 
+### Start with the second time someone says a line
+
+Suppose someone asks “Who ordered that bell?” twice. The second time,
+the question lands at 7.2 seconds and nobody answers until 10 seconds.
+In the Uoink reader, choose **Plan my version**, search for `bell` and
+select the second match. Zing keeps the words you picked even if another
+speaker talks over them. To include the pause and any overlapping lines,
+open **Choose an exact time** and enter 7.2 to 10 seconds. You can also
+open a pin directly, even between lines.
+
+The button needs a Uoink reader and a Zing launcher that both support
+`plan_moment`. If the reader finds an older Zing, set
+`UOINK_ZING_EXECUTABLE` to the absolute path of the new `zing` executable
+in the helper's environment and restart the helper. Run
+`zing from-uoink --probe` to check its features. **Make a Short with Zing**
+still cuts the original footage.
+
+In Zing's library, **Plan my version** opens a saved moment directly.
+Check the time and evidence. A **Checked director note** gives a reviewed
+explanation. A **Possible reading** suggests something to try. A gap in a
+transcript shows when no words were transcribed. Play the saved clip, if
+available, to hear what happened in that gap.
+
+1. Give the scene a subject, a format, the people and props you have and
+   a delivery. Try “I need permission for a coffee break”, “just me, a mug
+   and one phone to film” and “so polite it hurts”.
+2. Choose **Pitch three ideas** to use a configured local model. Without
+   one, use **Download assistant brief**. Give the file to your assistant
+   and ask it to return just the JSON object matching the schema. Read the
+   brief before sharing it. Paste the answer and choose **Open three ideas**.
+3. Choose **Direct this idea**. The beat marked **Turn** uses the move
+   you selected. Change the line with **Edit beat** and choose **Rehearse
+   take**. Check that the action fits the time and the equipment you have.
+   For a continuous take, choose **Next beat** or **Previous beat** to
+   pause on a line. **Play from here** starts there. **Restart** brings
+   you back to the first line, ready for a fresh count-in.
+4. In the live player, choose **Save shoot**. Zing puts the plan, shot
+   list, storyboard and offline rehearsal in `ZING_HOME/shoots/<id>`.
+   Copy your recordings to its `Takes` folder as `01.mp4`, `02.mp4` and
+   so on. Use **Check takes again** to catch missing or short recordings.
+   A continuous take needs one file for all its beats.
+
+If the local player says it kept ideas 1 and 2, choose **Pitch three
+ideas** again in the same session. Leave the moment and brief unchanged.
+Zing retries idea 3. A different brief starts a fresh set.
+
+If Zing flags one idea in an assistant’s answer, choose **Copy fix for
+assistant**. Paste it in the same chat. The request asks for a correction
+to that idea and leaves the other two alone. Paste the full reply back
+into Zing and choose **Open three ideas**.
+
+Reopen the same unchanged moment. **Continue** opens your last save.
+**Earlier shoots** lists up to nine previous cuts, with a changed line or
+action when available and a count of numbered recordings. Choose one to
+rehearse it. Every cut keeps its own folder, source note and recordings.
+You can always open a cut's `rehearse.html` directly, including after
+you change a review. Save or export your board before closing the player.
+
+The same selection works from the terminal. The first command needs the
+local Uoink helper and its token. The other two use Zing library IDs.
+
+```sh
+zing from-uoink uoink:ITEM_ID --at 7.2 --until 10
+zing creative brainstorm FILM_ID --at 7.2 --until 10 --topic "Asking for a coffee break" --resources "One actor, a mug and a phone to film" --voice "Painfully polite" --packet-only --out brief
+zing creative brainstorm FILM_ID --moment MOMENT_ID --topic "An endless product demo" --format launch --out ideas
+```
+
+Use `--at` alone for a point, or add an exclusive `--until` up to two
+minutes later. Alternatively, use a moment ID from `zing creative find`.
+The first film supplies the selected moment. Up to two more can supply
+supporting ideas. **Export for CLI** saves the inputs as
+`zing-brainstorm.json` for use with `--brief` in the same library. To
+preserve a particular speaker’s line when voices overlap, pass this file
+to the CLI or give its path to `creative_brainstorm` as `brief`. A start
+and end alone include all lines that overlap the range.
+
+### Start with whole films
+
 Open a film and choose **Brainstorm a sketch**. Pick a sketch, launch or
 presenter format. Choose up to three references. Describe a situation and
 what you have to film with. For example, try a founder who spends an entire
@@ -452,8 +530,12 @@ building the shoot.
    `answer`, including its source fingerprint and review revision. To
    correct one note, use `mode="append"` and put its ID in `replaces`,
    with `null` for each new note. An empty array adds only new notes.
-4. Give `creative_brainstorm` a topic, format, one to three film IDs and
-   the people, locations and props available. The host gets instructions
+4. Give `creative_brainstorm` a topic, format, one to three film IDs,
+   `resources` and `voice`. To direct a specific beat, supply either
+   `moment` from `creative_find` or `at` in seconds with an optional
+   `until`. Check the returned `focus`, including its source, time and
+   `checked` flag. Each pitch needs a different `treatment` and a one-based
+   `turn` pointing to the beat that uses source 1. The host gets instructions
    and a schema. Repeat those inputs with the returned `revision`, your
    `answer` and a new `out` folder. Open `ideas.html` to compare the three
    pitches. The `idea-1.json` through `idea-3.json` files keep the original

@@ -96,7 +96,7 @@ def test_probe_is_one_exact_object_without_network(monkeypatch, capsys):
     assert cli.main(["from-uoink", "--probe", "--json"]) == 0
     assert output(capsys) == {"ok": True, "contract": "ryan.suite.handoff", "version": 1, "service": "zing",
                               "service_version": cli._version(), "accepts": ["uoink.item/1"],
-                              "needs": ["uoink.media.handoff/1"], "features": ["allow_download"]}
+                              "needs": ["uoink.media.handoff/1"], "features": ["allow_download", "plan_moment"]}
 
 
 def test_handoff_creates_project_prints_page_and_exits_when_idle(kept, dashboard, zing_workspace, capsys, monkeypatch):
@@ -256,7 +256,7 @@ def test_unexpected_failure_is_private_in_plain_output(monkeypatch, capsys):
 
 def test_probe_advertises_download(capsys):
     assert cli.main(["from-uoink", "--probe", "--json"]) == 0
-    assert output(capsys)["features"] == ["allow_download"]
+    assert output(capsys)["features"] == ["allow_download", "plan_moment"]
 
 
 def test_kept_media_is_not_a_download(kept, dashboard, capsys):

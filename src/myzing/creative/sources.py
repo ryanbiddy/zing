@@ -158,7 +158,12 @@ def saved_folder(directory: Path) -> Source:
         result.notes.append("The retained video named by Uoink is missing.")
     if not result.cues and not result.stills:
         raise ValueError("This save has no kept video, timed transcript or screenshots. Supply a local video.")
-    digest = hashlib.sha256(json.dumps([ref, duration, result.cues], ensure_ascii=False).encode())
+    return without_movie(result)
+
+
+def without_movie(result: Source) -> Source:
+    """Give a peer read and the identical saved folder the same identity."""
+    digest = hashlib.sha256(json.dumps([result.ref, result.duration, result.cues], ensure_ascii=False).encode())
     for t, file in result.stills:
         digest.update(f"{t} {_verified(file)[0]}".encode())
     result.digest = digest.hexdigest()

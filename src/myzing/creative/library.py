@@ -64,7 +64,11 @@ def load(film_id):
         record["ref"] = record["ref"] or extra["ref"]
         if not record.get("credit") and extra["credit"]:
             record["credit"] = extra["credit"]
-        if not record["speech"] and extra["speech"]:
+        # The reader may send a corrected transcript for this exact kept
+        # movie. A background inbox import may only fill a missing track.
+        corrected = (extra.get("corrected") is True and record["ref"] == extra["ref"]
+                     and record.get("speech_source") == "uoink")
+        if (not record["speech"] or corrected) and extra["speech"]:
             record.update(speech_source="uoink", speech=extra["speech"])
             record["warnings"] = [w for w in record["warnings"] if not w.startswith("No timed speech available.")]
             record["observed"] = moments.detect(record)
@@ -254,7 +258,27 @@ def _make(dest, source, b, media, screen, digest):
     return film
 
 
-def capture(value: str, *, breakdown=False, title=None, author=None, url=None):
+def update_saved_cues(film, source):
+    """Keep measured pictures and director notes when Uoink corrected its own words."""
+    with lock():
+        current = load(film["id"])
+        if (current["mode"] != "video" or current["ref"] != source.ref or
+                current["speech_source"] not in ("", "uoink") or not source.cues or
+                source.digest not in (current["sha256"], current["source_sha256"]) or
+                abs(current["duration"] - source.duration) > 1):
+            return current
+        if current["speech"] != film["speech"] and current["speech"] != source.cues:
+            raise ValueError("The saved transcript changed during the handoff.")
+        path = film_dir(film["id"]) / "uoink.json"
+        if path.is_symlink() or path.exists() and current.get("uoink") != source.ref:
+            raise ValueError("The saved reference belongs to another item.")
+        save = dict(sha256=current["sha256"], ref=source.ref, speech=source.cues, corrected=True,
+                    credit=evidence.read(path)["credit"] if path.is_file() else source.credit)
+        evidence.save(path, save)
+        return load(film["id"])
+
+
+def capture(value: str | sources.Source, *, breakdown=False, title=None, author=None, url=None):
     """Run the same study pipeline as Zing, under a private temporary workspace."""
     if breakdown:
         source, b, media, screen = sources.cached(value)

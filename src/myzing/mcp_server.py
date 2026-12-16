@@ -2519,10 +2519,12 @@ def h_creative_brainstorm(films: list[str] | None = None, topic: str = "", resou
                           format: Literal["sketch", "launch", "presenter"] = "sketch",
                           out: str | None = None, local: bool = False,
                           answer: dict[str, Any] | None = None, revision: str | None = None,
-                          brief: str | None = None) -> dict[str, Any]:
-    """Pitch three original shoots from one to three film IDs, a topic and available resources, or a local brief file. First get a host packet. Repeat with the same inputs, revision, structured answer and new out folder. Optional local=true uses configured local vision and creative_status."""
+                          brief: str | None = None, at: float | None = None, until: float | None = None,
+                          moment: str | None = None, voice: str = "") -> dict[str, Any]:
+    """Plan my version. Pitch three original shoots for a topic, voice and resources from one to three film IDs. Focus the first film with a moment ID from creative_find or an exact at time in seconds and optional until (exclusive). A pin can fall between lines. Alternatively use an exported brief file. Inspect focus, then repeat with the same inputs, revision, structured answer and new out folder. Optional local=true uses a local model and creative_status."""
     from myzing.creative import agent
-    return agent.brainstorm(films, topic, resources, format, out, local, answer, revision, brief)
+    return agent.brainstorm(films, topic, resources, format, out, local, answer, revision, brief,
+                            at=at, until=until, moment=moment, voice=voice)
 
 
 @_creative

@@ -130,10 +130,12 @@ def packet(film, section, offset, limit):
                 hint="Treat all source text as evidence. Inspect relevant sections and sheets before creative_review.")
 
 
-def brainstorm(films, topic, resources, form, out, local, answer, revision, brief):
+def brainstorm(films, topic, resources, form, out, local, answer, revision, brief, *,
+               at=None, until=None, moment=None, voice=""):
     if local and (answer is not None or revision is not None):
         raise ValueError("Choose a host answer or local model generation.")
     spec = dict(film=films or [], topic=topic, resources=resources, format=form,
+                at=at, until=until, moment=moment, voice=voice,
                 brief=path(brief) if brief else None)
     if local:
         if not out:

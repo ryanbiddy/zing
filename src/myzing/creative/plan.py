@@ -12,7 +12,7 @@ from myzing.match.process import run_lock
 from myzing.project import probe
 from myzing.schemas import AudioTrack, Clip, EDL
 
-from . import evidence, library, storyboard, taste
+from . import evidence, focus, library, storyboard, taste
 
 FPS = 30
 
@@ -22,6 +22,15 @@ def _identity(plan):
     # JSON has one number type. A browser round trip writes e.g. 126.0 as
     # 126. Keep seconds in the same representation as the original plan.
     payload["duration"] = evidence.number(plan.get("duration"), "Plan duration", maximum=600)
+    if "focus" in payload:
+        # The portable player can write an integral second without its decimal.
+        def numbers(value):
+            if isinstance(value, dict):
+                return {k: numbers(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [numbers(v) for v in value]
+            return int(value) if isinstance(value, float) and value.is_integer() else value
+        payload["focus"] = numbers(payload["focus"])
     shots = []
     for shot in plan["shots"]:
         if not isinstance(shot, dict) or not isinstance(shot.get("reference"), dict):
@@ -126,8 +135,24 @@ def check_plan(plan, *, require_library=True):
     if any("staging" in s for s in plan["shots"]):
         storyboard.validate(dict(version=1, kind="zing-storyboard", product=plan.get("product"),
                                  format=plan.get("format"), aspect=plan.get("aspect"),
+                                 **{k: plan[k] for k in ("focus", "treatment") if k in plan},
                                  shots=[s.get("staging") for s in plan["shots"]]),
                             {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]})
+        if "focus" in plan:
+            # make_plan verifies the chosen evidence against the library. The
+            # plan ID then binds this snapshot. A later review must not rewrite
+            # the shoot or retroactively give an inferred technique credit.
+            card = plan["focus"]
+            choice = focus.request(card.get("selection"))
+            if (not {"start", "end", "film", "why"} <= card.keys() or
+                    "start" in choice and (choice["start"] != card["start"] or choice.get("end") != card["end"])):
+                raise ValueError("The selected time does not match the shoot.")
+            for shot in plan["shots"]:
+                ref = shot["reference"]
+                if shot["staging"]["pick"] == card["pick"] and (
+                        ref["film"] != card["film"] or ref["start"] != card["start"]
+                        or ref["end"] != (card["end"] or card["start"]) or shot["why"] != card["why"]):
+                    raise ValueError("The selected time or explanation no longer matches the shoot.")
     if end / FPS != plan.get("duration"):
         raise ValueError("Plan length does not match its shots.")
 
@@ -164,6 +189,11 @@ def write_claimed(plan, dest: Path, *, photos=None):
              "Film your own takes. Each reference points to a technique in your library." if
              any(s["reference"]["film"] != storyboard.ORIGINAL for s in plan["shots"]) else
              "Film your own takes. The timings and lines are yours to change.", ""]
+    if card := plan.get("focus"):
+        stamp = f"{card['start']:.3f}s" + (f"–{card['end']:.3f}s" if card["end"] is not None else " pin")
+        lines.extend([f"## {card['title']} · {stamp}", "",
+                      ("Checked note" if card["checked"] else "Possible reading") + " · " + card["why"], "",
+                      "In this version · " + plan["treatment"], ""])
     take = 0
     for i, s in enumerate(plan["shots"], 1):
         ref = s["reference"]
@@ -177,7 +207,9 @@ def write_claimed(plan, dest: Path, *, photos=None):
                 if stage[key]:
                     lines.extend([f"**{label}**  {stage[key]}", ""])
             if ref["film"] != storyboard.ORIGINAL:
-                lines.extend([f"Reference · {ref['author']} {ref['title']} · {ref['start']:.2f}–{ref['end']:.2f}s", ""])
+                stamp = (f"{ref['start']:.3f}–{ref['end']:.3f}s" if ref["start"] != ref["end"]
+                         else f"Pin at {ref['start']:.3f}s")
+                lines.extend([f"Reference · {ref['author']} {ref['title']} · {stamp}", ""])
             continue
         lines.extend([f"## {i}. {s['kind'].capitalize()} · {s['start_frame']/FPS:.2f}–{s['end_frame']/FPS:.2f}s",
                       "", s["direction"], "", s["why"], "",

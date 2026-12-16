@@ -20,6 +20,13 @@ Check time-coded notes, compare audio use across saved creators and
 turn up to three references into an original shoot. Agents can use the
 same workflow over MCP. See [Creative](docs/CREATIVE.md).
 
+**Plan my version** opens a Uoink pin, a timed line or a Creative library
+moment. Start from a reviewed note or a possible reading, adapt the beat
+into three pitches and rehearse your own version. The live player can
+save the edited shoot, reopen it and check your numbered recordings.
+`creative brainstorm` and the `creative_brainstorm` MCP tool accept a
+moment ID or a time range, plus directions for delivery.
+
 These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452

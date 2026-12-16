@@ -12,13 +12,13 @@ import re
 import secrets
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 import webbrowser
 
 from myzing import storage
 from myzing.local_http import ThreadingHTTPServer
 
-from . import brainstorm, director, feeds, inbox, library, taste, viewer
+from . import brainstorm, director, feeds, focus, inbox, library, shoot, taste, viewer
 
 _MEDIA = re.compile(r"/films/([0-9a-f]{16})/(media\.mp4|frames/[0-9]{1,3}\.jpg)")
 
@@ -28,7 +28,7 @@ DEFAULT_PORT = 8787
 
 class Session:
     def __init__(self, shelves=(), *, new_only=True, max_seconds=600, interval=60, ready=None, suggest=False,
-                 handoff=None):
+                 handoff=None, selection=None):
         self.root = storage.workspace_root()
         self.shelves = [Path(p).expanduser().resolve() for p in shelves]
         if not 1 <= max_seconds <= 86400:
@@ -39,8 +39,11 @@ class Session:
         self.ready = ready
         self.suggest = suggest
         self.handoff = handoff
+        self.selection = selection
         self.guard = threading.Lock()
         self.model = threading.Lock()
+        self.pitch = None
+        self.pending_ideas = {}
         self.changing = threading.Lock()
         self.worker = None
         self.last = 0
@@ -51,6 +54,12 @@ class Session:
         self.drafts = {}
         self.drafted = set()
         self.rebuild = False
+
+    def landing(self):
+        if self.selection is None:
+            return "/"
+        card = self.selection
+        return "/storyboard.html#" + urlencode({"pitch": card["film"], **card["selection"]})
 
     def start(self):
         viewer.build()
@@ -155,7 +164,7 @@ class Session:
         with self.guard:
             self.visited = time.monotonic()
             busy = self.worker is not None and self.worker.is_alive()
-            followed = feeds.selected()
+            followed = feeds.selected() if self.selection is None else []
             if (refresh and (self.shelves or followed or self.drafts or self.rebuild) and not busy and not self.model.locked()
                     and (not self.last or time.monotonic()-self.last >= self.interval)):
                 self.hold = self.ready is not None and not self.ready()
@@ -175,6 +184,8 @@ class Session:
         if path == "/api/sync":
             return self.status(refresh=True)
         if path == "/api/sources":
+            if self.selection is not None:
+                raise ValueError("Open Creative live separately to manage sources.")
             if (body.get("action") not in ("follow", "remove") or type(body.get("mirror", False)) is not bool
                     or body.get("mirror") and not self.can_send()):
                 raise ValueError("Choose a source. Sending links to Uoink requires a configured UOINK_TOKEN.")
@@ -184,14 +195,40 @@ class Session:
                 self.last = 0
                 self.report = {}
             return {"followed": rows, "baseline": initial["baseline"] if initial else None}
+        if path == "/api/focus":
+            film = library.load(body.get("film"))
+            card = focus.describe(film, body.get("focus"), opened=self.selection)
+            cuts = shoot.recent(card)
+            return {"focus": card, "local": brainstorm.available(film, card),
+                    "saved": cuts[0]["board"] if cuts else None, "earlier": cuts[1:]}
+        if path == "/api/shoot":
+            with self.changing:
+                return shoot.save(body)
+        if path in ("/api/brief", "/api/answer"):
+            packet = body.get("packet")
+            request = body if path == "/api/brief" else packet.get("brief") if isinstance(packet, dict) else None
+            # Fresh requests must match the card the creator read. For an
+            # answer, check_packet also verifies the rest of the saved brief.
+            spec, _, rows, anchors = brainstorm.brief(request, opened=self.selection if path == "/api/brief" else None)
+            prepared = brainstorm.packet(spec, rows, anchors)
+            if path == "/api/brief":
+                return prepared
+            brainstorm.check_packet(packet, prepared)
+            return {"boards": brainstorm.assistant_boards(spec, anchors, body.get("answer"), card=prepared.get("focus"))}
         if path == "/api/brainstorm":
             if self.ready is not None and not self.ready():
                 raise ValueError("Local models are paused. Try again when the computer is free.")
             if not self.model.acquire(blocking=False):
                 raise ValueError("The local model is busy studying a save or writing ideas. Try again shortly.")
+
+            def progress(number, attempt):
+                self.pitch = {"idea": number, "attempt": attempt}
+
             try:
-                return {"boards": brainstorm.generate(body)}
+                return {"boards": brainstorm.generate(body, on_step=progress, opened=self.selection,
+                                                       pending=self.pending_ideas)}
             finally:
+                self.pitch = None
                 self.model.release()
         if path == "/api/review":
             film = body.get("film")
@@ -259,7 +296,7 @@ def handler(session, port, token):
         def do_GET(self):
             if (self.command == "GET" and self.headers.get("Host") == host
                     and hmac.compare_digest(self.path.encode(), ("/?t="+token).encode())):
-                return self._headers(303, 0, extra={"Location": "/", "Set-Cookie":
+                return self._headers(303, 0, extra={"Location": session.landing(), "Set-Cookie":
                                      f"{cookie}={token}; HttpOnly; SameSite=Strict; Path=/"})
             if not self._allowed():
                 return self._json(403, {"error": "Open the link from Zing Creative."})
@@ -268,6 +305,8 @@ def handler(session, port, token):
                     path = urlsplit(self.path).path
                     if path == "/api/status":
                         return self._json(200, session.status())
+                    if path == "/api/pitch":
+                        return self._json(200, {"progress": session.pitch})
                     if path == "/favicon.ico":
                         return self._headers(204, 0)
                     found = _resource(path)

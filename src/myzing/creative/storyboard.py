@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import evidence, library, sources
+from . import evidence, focus as selections, library, sources
 
 FPS = 30
 FORMATS = ("launch", "sketch", "presenter", "custom")
@@ -118,8 +118,14 @@ def validate(data, valid):
         shots.append(row)
     if sum(s["frames"] for s in shots) > 600 * FPS:
         raise ValueError("Keep the shoot under ten minutes or split it into separate boards.")
-    return dict(kind="zing-storyboard", version=1, product=product, aspect=data["aspect"],
-                format=data["format"], shots=shots)
+    board = dict(kind="zing-storyboard", version=1, product=product, aspect=data["aspect"],
+                 format=data["format"], shots=shots)
+    if "focus" in data or "treatment" in data:
+        card = data.get("focus")
+        if not isinstance(card, dict) or not any(s["pick"] == card.get("pick") for s in shots):
+            raise ValueError("Keep at least one beat from your selected moment.")
+        board.update(focus=card, treatment=_text(data.get("treatment"), "adaptation", 400, True))
+    return board
 
 
 def _picture(film, index, embed):
@@ -133,7 +139,7 @@ def _picture(film, index, embed):
     return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def records(films, selected=None):
+def records(films, selected=None, *, focus=None):
     """Only checked notes carry learned tags. Whole-film picks are prompt context."""
     refs = {ORIGINAL: ORIGINAL_RECORD.copy()} if selected is None or ORIGINAL in selected else {}
     for film in films:
@@ -142,11 +148,15 @@ def records(films, selected=None):
                 m["id"] in selected for m in film["director"].get("moments", [])):
             continue
         base = dict(film=fid, author=film["author"], name=film["title"], url=sources.link(film["url"]))
+        if selected is None and film["mode"] == "video":
+            base["media"] = f"films/{fid}/media.mp4"
         for note in [None, *film["director"].get("moments", [])]:
             pick = note["id"] if note else fid
             if selected is not None and pick not in selected:
                 continue
             index = note["frame"] if note else (0 if film["frames"] else None)
+            if focus and focus["pick"] == pick:
+                index = focus["frame"]
             at = film["frames"][index] if index is not None else None
             refs[pick] = {**base, "at": at, "image": _picture(film, index, selected is not None),
                           "start": note["start"] if note else 0,
@@ -162,18 +172,25 @@ def make_plan(board):
     from .plan import _identity
     refs = records([] if _standalone(board) else library.films())
     board = validate(board, refs)
+    card = selections.verify(board["focus"], board["shots"]) if "focus" in board else None
     frames, shots = 0, []
     for beat in board["shots"]:
         ref = refs[beat["pick"]]
         source = dict(film=ref["film"], moment=beat["pick"] if ref["shot"] else "",
                       title=ref["name"], author=ref["author"], start=float(ref["start"]),
                       end=float(ref["end"]), url=ref["url"])
+        selected = card and card["pick"] == beat["pick"]
+        if selected:
+            source.update(start=card["start"], end=card["end"] if card["end"] is not None else card["start"])
         shots.append(dict(start_frame=frames, end_frame=frames + beat["frames"], reference=source,
-                          direction=beat["action"], why=ref["why"], kind=ref["kind"], tags=ref["tags"],
+                          direction=beat["action"], why=card["why"] if selected else ref["why"],
+                          kind=ref["kind"], tags=ref["tags"],
                           staging=beat))
         frames += beat["frames"]
     data = dict(version=1, product=board["product"], aspect=board["aspect"], format=board["format"],
                 fps=FPS, duration=frames / FPS, shots=shots)
+    if card:
+        data.update(focus=card, treatment=board["treatment"])
     return {**data, "id": _identity(data)}
 
 
@@ -191,7 +208,8 @@ def from_plan(plan, refs):
             shot = refs[s["reference"]["moment"]]["shot"]
             shots.append(dict(shot, action=s["direction"], frames=s["end_frame"] - s["start_frame"]))
     return validate(dict(kind="zing-storyboard", version=1, product=plan["product"],
-                         aspect=plan.get("aspect", "16:9"), format=plan.get("format", "custom"), shots=shots), refs)
+                         aspect=plan.get("aspect", "16:9"), format=plan.get("format", "custom"), shots=shots,
+                         **{k: plan[k] for k in ("focus", "treatment") if k in plan}), refs)
 
 
 def template(name):
@@ -202,10 +220,10 @@ def template(name):
             .replace("__REHEARSAL__", section.strip()))
 
 
-def render(refs, *, initial=None, key="library", photos=None, pitches=None):
+def render(refs, *, initial=None, key="library", photos=None, pitches=None, marks=None):
     """The library uses relative frames. Portable boards embed just the selected stills."""
     data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
-                pitches=pitches or [])
+                pitches=pitches or [], marks=marks or {})
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     return template("storyboard.html").replace("__STORYBOARD_DATA__", text)
@@ -213,7 +231,7 @@ def render(refs, *, initial=None, key="library", photos=None, pitches=None):
 
 def portable(plan, photos=None):
     ids = {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]}
-    refs = records([] if ids == {ORIGINAL} else library.films(), ids)
+    refs = records([] if ids == {ORIGINAL} else library.films(), ids, focus=plan.get("focus"))
     return render(refs, initial=from_plan(plan, refs), key=plan["id"], photos=photos)
 
 

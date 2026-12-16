@@ -680,7 +680,8 @@ function openMoment(id,play=false){
  const info=$('filmInfo');
  info.replaceChildren(el('div','filmname',by(f)),el('p','sheetInfo',f.summary||'No director notes yet. Measurements below are leads to check.'));
  const shoot=el('div','tools');
- if(f.moments.some(authored))shoot.append(button('cta','Storyboard this film',()=>location.href='storyboard.html#film='+f.id));
+ shoot.append(button('cta','Plan my version',()=>location.href='storyboard.html#pitch='+f.id+'&moment='+m.id));
+ if(f.moments.some(authored))shoot.append(button('icon','Storyboard this film',()=>location.href='storyboard.html#film='+f.id));
  shoot.append(button('icon','Brainstorm a sketch',()=>location.href='storyboard.html#pitch='+f.id));info.append(shoot);
  if(movie){
   const c=f.cadence;
