@@ -77,7 +77,43 @@ def resume(card) -> dict | None:
     return cuts[0]["board"] if cuts else None
 
 
-def save(board) -> dict:
+def _inspect(data, folder):
+    takes = _local(folder / "Takes")
+    for item in takes.iterdir():
+        if item.suffix.lower() in storyboard.TAKE_TYPES:
+            _local(item)
+    report = prepare.inspect(data, takes)
+    return {"id": data["id"], "folder": str(folder), "takes_folder": str(takes),
+            "ready": report["ready_to_assemble"], "order_advice": report["order_advice"],
+            "takes": [{key: row[key] for key in ("take", "file", "state", "required", "action", "warnings")}
+                      for row in report["takes"]]}
+
+
+def _progress(folder, result, current):
+    files = {"plan": "plan.json", "shot_list": "shot-list.md", "storyboard": "storyboard.html",
+             "rehearsal": "rehearse.html"}
+    paths = {key: _local(folder / name) for key, name in files.items()}
+    if not all(path.is_file() for path in paths.values()):
+        raise ValueError("Incomplete shoot. Save the same board again to restore the files.")
+    outstanding = [r["file"] for r in result["takes"] if r["state"] != "ready"]
+    return dict(result, **{key: str(path) for key, path in paths.items()}, outstanding=outstanding,
+                current=current,
+                next_action="confirm_order" if result["order_advice"] else
+                "review_takes" if result["ready"] else "record_or_repair")
+
+
+def status(ident):
+    """Reopen a content-addressed shoot without changing the creator's most recent edit."""
+    folder = _directory(ident)
+    data = evidence.read(_local(folder / "plan.json"))
+    if not isinstance(data, dict) or data.get("id") != ident or not data.get("focus"):
+        raise ValueError("That folder does not contain the requested shoot.")
+    plan.check_plan(data, require_library=False)
+    current = _ids(_latest(data["focus"]))[:1] == [ident]
+    return _progress(folder, _inspect(data, folder), current)
+
+
+def save(board, *, agent=False) -> dict:
     """Save a new cut or check its existing numbered takes. Never move a recording."""
     if not isinstance(board, dict) or "focus" not in board:
         raise ValueError("Select a moment and direct a pitch before saving this shoot.")
@@ -87,18 +123,18 @@ def save(board) -> dict:
         _local(folder / name)
     pointer = _latest(data["focus"])
     with plan.claim(folder):
+        retry = agent and (folder / "plan.json").exists()
         plan.write_claimed(data, folder)
-        takes = folder / "Takes"
-        for item in takes.iterdir():
-            if item.suffix.lower() in storyboard.TAKE_TYPES:
-                _local(item)
-        report = prepare.inspect(data, takes)
+        result = _inspect(data, folder)
         # Two windows can save different cuts of the same moment concurrently.
         # Keep only IDs here. Never trust a saved path or a browser-supplied ID.
         with plan.claim(pointer.parent):
-            earlier = [i for i in _ids(pointer) if i != data["id"]]
-            evidence.save(pointer, {"id": data["id"], "earlier": earlier[:RECENT_CUTS - 1]})
-    return {"id": data["id"], "folder": str(folder), "takes_folder": str(takes),
-            "ready": report["ready_to_assemble"],
-            "takes": [{key: row[key] for key in ("take", "file", "state", "required", "action", "warnings")}
-                      for row in report["takes"]]}
+            saved = _ids(pointer)
+            # A delayed retry after a lost reply must not promote an older cut.
+            if retry and saved:
+                if data["id"] not in saved:
+                    saved.insert(1, data["id"])
+            else:
+                saved = [data["id"], *(i for i in saved if i != data["id"])]
+            evidence.save(pointer, {"id": saved[0], "earlier": saved[1:RECENT_CUTS]})
+    return _progress(folder, result, saved[0] == data["id"]) if agent else result

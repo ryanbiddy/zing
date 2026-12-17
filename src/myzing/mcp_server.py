@@ -2520,20 +2520,31 @@ def h_creative_brainstorm(films: list[str] | None = None, topic: str = "", resou
                           out: str | None = None, local: bool = False,
                           answer: dict[str, Any] | None = None, revision: str | None = None,
                           brief: str | None = None, at: float | None = None, until: float | None = None,
-                          moment: str | None = None, voice: str = "") -> dict[str, Any]:
-    """Plan my version. Pitch three original shoots for a topic, voice and resources from one to three film IDs. Focus the first film with a moment ID from creative_find or an exact at time in seconds and optional until (exclusive). A pin can fall between lines. Alternatively use an exported brief file. Inspect focus, then repeat with the same inputs, revision, structured answer and new out folder. Optional local=true uses a local model and creative_status."""
+                          moment: str | None = None, voice: str = "", uoink: str | None = None,
+                          line: str | None = None, cue_hash: str | None = None) -> dict[str, Any]:
+    """Plan my version. Pitch three original shoots for a topic, voice and resources. For one local Uoink save pass uoink='uoink:<id>', at in seconds and optionally until (exclusive). For a specific speaker supply both times and the exact line or cue_hash. A pin can fall between lines. Timed text works without video. Alternatively use one to three film IDs with optional moment from creative_find or times, or an exported brief. Check focus and saved_shoots (newest first). To resume use creative_plan(resume=id). For new ideas repeat with the same inputs, revision, structured answer and new out folder. Optional local=true uses a local model and creative_status."""
     from myzing.creative import agent
     return agent.brainstorm(films, topic, resources, format, out, local, answer, revision, brief,
-                            at=at, until=until, moment=moment, voice=voice)
+                            at=at, until=until, moment=moment, voice=voice, uoink=uoink, line=line, cue_hash=cue_hash)
 
 
 @_creative
-def h_creative_plan(product: str, out: str, board: dict[str, Any] | str | None = None,
+def h_creative_plan(product: str | None = None, out: str | None = None, board: dict[str, Any] | str | None = None,
                     picks: list[str] | None = None, directions: list[str] | None = None,
                     durations: list[float] | None = None, seconds: float | None = None,
-                    metric: str = "hold-3s") -> dict[str, Any]:
-    """Create a shoot with plan.json, shot-list.md, storyboard.html, rehearse.html and a Takes folder. Pass a storyboard object or JSON path. After browser edits use the latest Export board download (zing-board-export.json). The board from creative_example and boards from creative_brainstorm hold the originals. Or use checked note IDs with your own directions and durations or total seconds."""
+                    metric: str = "hold-3s", resume: str | None = None) -> dict[str, Any]:
+    """Create a shoot with plan.json, shot-list.md, storyboard.html, rehearse.html and a Takes folder. Use the latest Export board download (zing-board-export.json) after edits. Example and pitch files are originals. For a selected moment pass board alone to save in the desktop library. Use resume alone with the returned ID to check that exact shoot and its missing recordings. To export separately give product and out with a board or checked note IDs and directions."""
     from myzing.creative import agent
+    if resume is not None or out is None:
+        from myzing.creative import actions, shoot
+        if (out is not None or picks or directions or durations or seconds is not None or metric != "hold-3s"
+                or product is not None or (resume is None) == (board is None)):
+            raise ValueError("Use board alone to save, resume alone to reopen, or product and out for a separate export.")
+        if resume is not None:
+            return shoot.status(resume)
+        return shoot.save(actions._document(agent.document(board), 300_000), agent=True)
+    if not product:
+        raise ValueError("Give the product name and output folder.")
     return agent.call("plan", product=product, out=agent.path(out), board=agent.document(board), pick=picks or [],
                       direction=directions or [], duration=durations or [], seconds=seconds, metric=metric)
 

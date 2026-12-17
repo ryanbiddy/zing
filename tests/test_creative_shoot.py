@@ -54,6 +54,36 @@ def test_one_click_shoot_reopens_edits_in_another_session_and_leaves_takes_alone
     assert clip.read_bytes() == b"mine"
 
 
+def test_agent_retry_and_resume_do_not_move_a_newer_desktop_edit(peer):
+    session, board = draft()
+    first = shoot.save(board, agent=True)
+    revised = deepcopy(board)
+    revised["shots"][1]["line"] = "New desktop edit."
+    second = session.post("/api/shoot", revised)
+    assert first["current"]
+    assert shoot.save(board, agent=True) == shoot.status(first["id"]) == dict(first, current=False)
+    assert shoot.status(second["id"])["current"]
+    assert [x["id"] for x in shoot.recent(board["focus"])] == [second["id"], first["id"]]
+    with pytest.raises(ValueError):
+        shoot.status("../unsafe")
+    evidence.save(Path(first["plan"]), evidence.read(Path(second["folder"]) / "plan.json"))
+    with pytest.raises(ValueError):
+        shoot.status(first["id"])
+
+
+def test_browser_and_agent_whole_seconds_share_one_shoot_history(peer):
+    session, board = draft()
+    first = shoot.save(board, agent=True)
+    posted = deepcopy(board)
+    posted["focus"]["end"] = posted["focus"]["selection"]["end"] = 10
+    assert session.post("/api/shoot", posted)["id"] == first["id"]
+    posted["shots"][1]["line"] = "Revised on the desktop."
+    revised = session.post("/api/shoot", posted)
+    assert shoot.resume(board["focus"]) == posted
+    assert shoot.status(revised["id"])["outstanding"] == ["01.mp4"]
+    assert not shoot.status(first["id"])["current"]
+
+
 def test_earlier_cuts_verify_card_and_plan_before_reopening(peer):
     session, board = draft()
     saved = session.post("/api/shoot", board)

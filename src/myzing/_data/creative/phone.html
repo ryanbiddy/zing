@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Zing · Phone rehearsal</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fffdf8;color:#13243b;font:17px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:680px;margin:auto;padding:22px clamp(16px,5vw,36px) 48px}
+main strong{color:#174a79;font-size:14px;letter-spacing:.05em}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.1;margin:14px 0}
+main p{margin:8px 0;color:#46566a}
+section{border-top:1px solid #c5cbd0;margin-top:22px;padding-top:18px}
+main button,summary{cursor:pointer;font:inherit;font-weight:650;min-height:46px;padding:11px 0}
+main button{width:100%;background:#ffd13e;color:inherit;border:0;border-radius:9px}
+main :focus-visible{outline:3px solid #174a79;outline-offset:3px}
+h2{font-size:18px;margin:18px 0 4px}
+.line{font-size:23px;line-height:1.25;font-weight:700;color:#13243b;white-space:pre-line}
+</style>
+__REHEARSAL_STYLE__
+</head>
+<body>
+<main>
+<strong>ZING / REHEARSAL</strong>
+<h1 id="title"></h1>
+<p id="copy"></p>
+<p>Rehearse here, then record in your camera app. Put each recording in the shoot’s Takes folder on your computer.</p>
+<noscript><p>For the countdown, open this file in a browser that runs scripts. You can read the cues here.</p></noscript>
+</main>
+__REHEARSAL__
+<script type="application/json" id="takes">__TAKES__</script>
+<script>
+const takes=JSON.parse(document.getElementById('takes').textContent);
+for(const [index,section] of Array.from(document.querySelectorAll('main section')).entries()){
+ const take=takes[index], play=document.createElement('button');
+ play.textContent='Rehearse take '+String(take.take).padStart(2,'0')+' · '+take.required.toFixed(2)+' s';
+ play.onclick=()=>window.rehearseTake(take,30);
+ section.prepend(play);
+}
+</script>
+</body>
+</html>

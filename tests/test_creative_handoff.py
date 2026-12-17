@@ -33,6 +33,64 @@ def test_selected_trailing_line_is_verified_before_clamping_to_saved_duration(pe
     assert focus.describe(library.load(card["film"]), card["selection"]) == card
 
 
+def test_mcp_takes_the_second_repeated_line_directly_and_recovers_the_desktop_edit(peer, monkeypatch, tmp_path):
+    lines = [dict(start=38.4, end=40, text="Wrong speaker."), *CUES]
+    monkeypatch.setattr(handoff, "_details", lambda _: dict(DETAILS, transcript=lines))
+    digest = hashlib.sha256(CUES[3]["text"].encode()).hexdigest()
+    card, _ = handoff.selected(REF, 38.4, 40, digest)
+    args = dict(uoink="uoink:studio00001", at=38.4, until=40, topic="A coffee break",
+                resources="One person with a cup and a phone", voice="Too polite to interrupt")
+    span = mcp.h_creative_brainstorm(**args)
+    assert [r["text"] for r in span["matching_lines"]] == ["Wrong speaker.", CUES[3]["text"]]
+    chosen = span["matching_lines"][1]
+    assert chosen["cue_hash"] == digest
+    host = mcp.h_creative_brainstorm(**(args | {k:chosen[k] for k in ("at", "until", "cue_hash")}))
+    assert host["revision"] == mcp.h_creative_brainstorm(**args, line=" Who  ordered that bell? ")["revision"]
+    assert not host["matching_lines"]
+    assert host["ok"] and host["focus"] == card and host["saved_shoots"] == []
+    assert host["revision"] == mcp.h_creative_brainstorm(**args, cue_hash=digest)["revision"]
+    assert "Wrong speaker" not in host["instructions"]
+    assert not mcp.h_creative_brainstorm(**args, line="Changed words.")["ok"]
+    assert not mcp.h_creative_brainstorm(**args, line="Wrong speaker.", revision=host["revision"],
+                                         answer=choices(), out=str(tmp_path / "wrong"))["ok"]
+    assert not (tmp_path / "wrong").exists()
+    ideas = mcp.h_creative_brainstorm(**args, cue_hash=digest, revision=host["revision"],
+                                     answer=choices(), out=str(tmp_path / "ideas"))
+    assert ideas["ok"] and len(ideas["boards"]) == 3
+    board = evidence.read(Path(ideas["boards"][1]))
+    board["shots"][0]["line"] = "There goes my coffee."
+    saved = mcp.h_creative_plan(board=board)
+    assert saved["ok"] and saved["next_action"] == "record_or_repair" and saved["outstanding"] == ["01.mp4"]
+    assert "There goes my coffee." in Path(saved["rehearsal"]).read_text("utf-8")
+    assert live.Session().post("/api/focus", dict(film=card["film"], focus=card["selection"]))["saved"] == board
+    assert mcp.h_creative_brainstorm(**args, cue_hash=digest)["saved_shoots"][0]["id"] == saved["id"]
+    assert mcp.h_creative_plan(resume=saved["id"]) == saved
+    assert not mcp.h_creative_plan(resume=saved["id"], board=board)["ok"]
+
+
+@pytest.mark.parametrize("timeout", [None, 10])
+def test_model_and_media_child_do_not_inherit_helper_token(monkeypatch, timeout):
+    import os
+    import sys
+    from myzing.study import proc
+    monkeypatch.setenv("UOINK_TOKEN", "fake-credential")
+    code = "import os; print('UOINK_TOKEN' in os.environ)"
+    result = proc.run([sys.executable, "-I", "-c", code], timeout=timeout)
+    assert result.returncode == 0 and result.stdout.strip() == "False"
+    assert os.environ["UOINK_TOKEN"] == "fake-credential"
+
+
+def test_mcp_pin_and_invalid_selectors(peer):
+    args = dict(uoink=REF, topic="A coffee break", at=9)
+    host = mcp.h_creative_brainstorm(**args)
+    assert host["ok"] and host["focus"] == handoff.selected(REF, 9)[0]
+    assert not host["focus"]["quote"] and not host["focus"]["checked"]
+    for bad in (dict(line="words"), dict(cue_hash="bad"), dict(films=["a"*16]),
+                dict(brief="wrong"), dict(moment="b"*12), dict(uoink="https://example.com")):
+        assert not mcp.h_creative_brainstorm(**(args | bad))["ok"]
+    assert not mcp.h_creative_brainstorm(line="words", at=9, until=10)["ok"]
+
+
 def test_selected_speaker_survives_simultaneous_dialogue_to_the_saved_shoot(peer, monkeypatch, tmp_path, capsys):
     lines = [dict(start=7, end=8, text="Other speaker."),
              dict(start=7.2, end=8.5, text="Same clock, different line."), *CUES]

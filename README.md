@@ -2,7 +2,17 @@
 
 <!-- mcp-name: io.github.ryanbiddy/zing -->
 
-**Give it a long episode. Get back a pack of Shorts, each with a receipt.**
+**Cut Shorts from a recording or plan a video you’ll film yourself.**
+
+| What do you want to make? | Start in `zing studio` | What you get |
+| --- | --- | --- |
+| A Short from my episode | Choose **7** and open the video. | Captioned clips to review, each with a list of edits and sources. |
+| A video of my own | Choose **8** and try an example or bring a reference. | An editable script, camera directions and a timed rehearsal. You film the takes. |
+
+Already saved a line in Uoink? Choose **Plan my version** in its reader.
+Uoink supplies the exact moment. Zing and your assistant turn it into
+three ideas you can edit. A timed transcript is enough for this step.
+You can also start in Zing with a local video and skip Uoink entirely.
 
 Zing is a free, local clipping factory that runs in your terminal and that AI
 agents can drive. Point it at a podcast, a talk or an interview. It finds the
@@ -19,15 +29,14 @@ Python, FFmpeg and, for the factory, Node.js 20+.
 
 ## Start here: zing studio
 
-Run `zing studio` and pick "Turn a long episode into Shorts" for a podcast episode.
-Pick a reference match for your own clips.
-The episode path opens a review page. Press Run to make captioned vertical clips.
-Nothing is posted.
+Run `zing studio`. For an episode, press Run on the review page to make
+captioned vertical clips. To match existing clips to a style, choose a reference match.
 
 Choose **8** to direct a launch, sketch or talking head. Try the
 [park launch or one-take sketch](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md#try-a-shoot-before-collecting-references).
 Zing draws the shots, times the lines and checks your recordings for
-missing beats. You can start with an empty library.
+missing beats. Choose **Phone rehearsal** to take your latest lines with you.
+You can start with an empty library.
 
 ## Get started
 

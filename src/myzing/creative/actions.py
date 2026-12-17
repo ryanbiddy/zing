@@ -157,6 +157,8 @@ def execute(a):
     if cmd == "brainstorm":
         from . import brainstorm, focus
         target = focus.selection(getattr(a, "at", None), getattr(a, "until", None), getattr(a, "moment", None))
+        if getattr(a, "selection", None) is not None:
+            target = focus.request(a.selection)
         voice = getattr(a, "voice", "")
         if a.brief is not None and (a.film or a.topic or a.resources or target or voice):
             raise ValueError("Supply either an exported brief or film IDs and a topic.")

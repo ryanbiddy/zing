@@ -223,7 +223,7 @@ def template(name):
 def render(refs, *, initial=None, key="library", photos=None, pitches=None, marks=None):
     """The library uses relative frames. Portable boards embed just the selected stills."""
     data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
-                pitches=pitches or [], marks=marks or {})
+                pitches=pitches or [], marks=marks or {}, phone=template("phone.html"))
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     return template("storyboard.html").replace("__STORYBOARD_DATA__", text)

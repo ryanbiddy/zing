@@ -13,8 +13,8 @@ CHOICES = {
     "park": "Launch a product in 19 seconds. Match a slide in the park to a desk chair.",
     "mugs": "Play the presenter who never starts the demo. Shoot one vertical take.",
     "presenter": "Talk to camera at your desk. Show proof on screen.",
-    "study": "Study a video or a saved Uoink item on this computer.",
-    "library": "Browse my Creative library and plan a shoot.",
+    "study": "Find moments to borrow from a local video or a Uoink save folder.",
+    "library": "Pick a moment from my library and write my own version.",
     "prepare": "Check my numbered takes against a saved plan.",
 }
 
@@ -37,8 +37,8 @@ def next_step(a):
     facts = {"measured": [], "warnings": [], "unknowns": []}
     if not choice:
         q = question("creative_start", "Where would you like to start?", "park",
-                     "Each example includes a shot list, editable drawings and a timed rehearsal. "
-                     "You can start with an empty library.", facts, CHOICES)
+                     "Try an example to edit a script and rehearse it on your phone. "
+                     "If you use the optional Uoink app, choose Plan my version on a saved line.", facts, CHOICES)
     elif choice == "study" and "creative_source" not in a:
         q = question("creative_source", "Which local video or Uoink item folder?", None,
                      "Zing keeps a local copy for replay. Choose a single item you have permission to study.",

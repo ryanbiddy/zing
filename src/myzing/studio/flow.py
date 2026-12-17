@@ -20,7 +20,7 @@ PATHS = {
     "e": "Check music for an edit",
     "f": "Re-deliver an existing edit or plan",
     "g": "Turn a long episode into Shorts (podcast, talk or stream)",
-    "h": "Direct a launch video, sketch or talking head with Zing Creative",
+    "h": "Plan a video of my own (launch, sketch or talking head) with Zing Creative",
 }
 KEYS = {"path", "project", "reference_kind", "reference", "reference_query", "allow_download",
         "clips", "photos", "topic", "platform", "aspects", "length", "tone", "captions",
@@ -298,7 +298,8 @@ def next_step(answers=None, *, cache=None):
         only_episode = "episode" in a and not any(k in a for k in ("reference", "reference_kind", "reference_query", "clips", "photos", "source", "tracks", "topic"))
         q = question("path", "What are we making?", "g" if only_episode else "a",
                      "You supplied an episode. Start with a few Shorts." if only_episode else
-                     "Choose a reference match if you have a video to aim for; your intent is still unknown.", empty, PATHS)
+                     "Already recorded an episode? Choose 7 for captioned Shorts. "
+                     "Want a script and camera directions to film yourself? Choose 8.", empty, PATHS)
         return {"status": "question", "question": q.to_dict(), "answers": a}
     path = a["path"]
     if path == "h":

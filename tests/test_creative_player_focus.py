@@ -39,6 +39,7 @@ const example=JSON.parse(process.env.FOCUS_TEST_ANSWER);
    assert.equal(await p.innerText('#ideaFocus .stamp'),'0:07.2–0:08.5');
    assert.match(await p.innerText('#ideaFocus'),/Who ordered that bell/);
    assert.match(await p.innerText('#ideaFocus'),/transcript timing/);
+   assert.match(await p.innerText('#pitchIntro'),/Uoink saved this moment.*three scripts/);
    return p;
   }
   const p=await open();
@@ -91,6 +92,26 @@ const example=JSON.parse(process.env.FOCUS_TEST_ANSWER);
   assert(await p.isVisible('.moveCue'));
   await p.click('#edit');await p.fill('#editForm [name=line]','Can I take four?');
   await p.click('#editForm button[type=submit]');
+  const [phone]=await Promise.all([p.waitForEvent('download'),p.click('#phone')]);
+  assert.equal(phone.suggestedFilename(),'zing-rehearsal.html');
+  const copy=fs.readFileSync(await phone.path(),'utf8');
+  assert(!copy.includes('Who ordered that bell')&&!copy.includes('uoink:')&&!copy.includes(origin));
+  for(const js of [false,true]){
+   const preview=await browser.newPage({javaScriptEnabled:js,viewport:{width:320,height:680}});
+   preview.on('pageerror',e=>errors.push(e.message));
+   await preview.route('**/*',r=>{outside.push('phone');return r.abort()});
+   await preview.setContent(copy);
+   assert.match(await preview.innerText('main'),/01\.mp4[\s\S]*Can I take four\?/);
+   assert(await preview.locator('details').first().isVisible());
+   if(js){
+    assert.equal(await preview.locator('main button').count(),1);
+    await preview.click('main button');
+    assert.equal(await preview.innerText('#cue-words'),'Can I take four?');
+    await preview.click('#cue-next');
+    assert.match(await preview.innerText('#cue-timing'),/^Beat 2/);
+   }
+   await preview.close();
+  }
   await p.click('#rehearse');
   assert.equal(await p.innerText('#cue-words'),'Can I take four?');
   assert.equal(await p.innerText('#cue-now'),'Get in position');

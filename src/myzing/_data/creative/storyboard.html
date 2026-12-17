@@ -141,12 +141,12 @@ __REHEARSAL_STYLE__
 </div></header>
 <main class="wrap">
 <p id="status" role="status"></p>
-<section id="landing" hidden><h1>What do you want to shoot?</h1><p>Choose a film to start with its director notes, or try a new premise in Brainstorm.</p><label>Reference film<select id="startFilm"></select></label>
+<section id="landing" hidden><h1>Plan a video of your own</h1><p>Pick a reference. Use its director notes to build a shot list, or choose Brainstorm for three scripts you can edit, rehearse and film.</p><label>Reference film<select id="startFilm"></select></label>
 <div class="row btools"><button id="fromFilm" class="main">Use this film</button><button id="newPitch">Brainstorm</button><button id="openBoard">Open a board</button></div></section>
 <div id="board" hidden>
 <div class="row spread lede"><div><h1 id="boardTitle"></h1><p id="stats" class="meta"></p></div>
 <div class="row" id="shootControls"><button id="project">Edit project</button><button id="order">Shoot by location</button><button id="saveShoot" hidden>Save shoot</button></div></div>
-<p class="meta" id="saveHelp" hidden>Save shoot creates a filming folder. Export board downloads your script.</p>
+<p class="meta" id="saveHelp" hidden>Save shoot keeps this version with its recordings. Export board gives your agent the editable script.</p>
 <section id="shootState" role="status" aria-label="Saved shoot" hidden></section>
 <section id="timeline" aria-label="Edit order">
 <p class="meta" id="railHelp"><span id="railTitle"></span><span id="railHint" hidden> · Swipe or use the arrows</span></p>
@@ -161,8 +161,9 @@ __REHEARSAL_STYLE__
 <div id="stageArea">
 <div class="row spread screenrow">
 <div class="switch"><button id="sketch">Blocking</button><button id="photo">Target photo</button><button id="original">Reference</button></div>
-<div class="row beat-actions"><button class="main" id="edit">Edit beat</button><button id="rehearse">Rehearse take</button><small id="duration"></small></div>
+<div class="row beat-actions"><button class="main" id="edit">Edit beat</button><button id="rehearse">Rehearse take</button><button id="phone">Phone rehearsal</button><small id="duration"></small></div>
 </div>
+<p class="meta" id="phoneHelp" role="status" hidden></p>
 <figure><div id="frame"></div><div id="setNotes"></div><figcaption id="caption" class="meta"></figcaption></figure>
 </div>
 <div id="credit"></div>
@@ -200,6 +201,7 @@ __REHEARSAL_STYLE__
 <p class="hint">Export saves the directions and timings as JSON. Only your own numbered takes go into the edit.</p></form></dialog>
 <dialog id="ideas" aria-labelledby="pitchTitle">
 <div class="row spread pitchHead"><h2 id="pitchTitle">Brainstorm a sketch</h2><button class="close">Close</button></div>
+<p id="pitchIntro" hidden></p>
 <section id="ideaFocus" aria-label="Your source moment" hidden></section>
 <button type="button" id="resumeShoot" hidden>Continue saved shoot</button>
 <details id="earlierShoots" hidden><summary>Earlier shoots</summary><div id="earlierCuts"></div></details>
@@ -651,10 +653,11 @@ function persist(){
  $('persistence').textContent=(saved?'Saved in this browser. ':'Session only. ')+
   'Export your board before moving it. Name your takes 01.mp4, 02.mp4 and so on. Beats marked “Keep rolling” share one file.';
 }
-function exportJson(data,name){
- const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+function download(text,name,type){
+ const a=el('a');a.href=URL.createObjectURL(new Blob([text],{type}));
  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
+function exportJson(data,name){download(JSON.stringify(data,null,2),name,'application/json')}
 function drawHeader(rows){
  $('boardTitle').textContent=project.product;
  const total=rows.at(-1).take,n=filmed.size;
@@ -798,11 +801,43 @@ $('play').onclick=()=>{
 };
 $('scrub').oninput=()=>{stop();seek(+$('scrub').value,timeline())};
 $('prev').onclick=()=>jump(active-1);$('next').onclick=()=>jump(active+1);
+function rehearsal(rows,take){
+ const group=rows.filter(r=>r.take===take);
+ // Rehearsal files may travel. Include only performance cues, never the source card or local media.
+ const beats=group.map(({i,end,title,line,action,camera,sound,cut,place,text})=>({
+  number:i+1,end_frame:end-group[0].start,title,line,action,camera,sound,cut,place,text
+ }));
+ return {take,beats,required:beats.at(-1).end_frame/30};
+}
 $('rehearse').onclick=()=>{
+ stop();const rows=timeline();window.rehearseTake(rehearsal(rows,rows[active].take),30);
+};
+$('phone').onclick=()=>{
  stop();
- const rows=timeline(),take=rows[active].take,group=rows.filter(r=>r.take===take);
- const beats=group.map(r=>({...r,number:r.i+1,end_frame:r.end-group[0].start}));
- window.rehearseTake({take,beats,required:beats.at(-1).end_frame/30},30);
+ const rows=timeline(),takes=Array.from(new Set(rows.map(r=>r.take)),n=>rehearsal(rows,n));
+ const page=new DOMParser().parseFromString(JSON.parse($('data').textContent).phone,'text/html');
+ page.getElementById('title').textContent=project.product;
+ const shape=project.aspect==='9:16'?'Vertical':'Horizontal';
+ page.getElementById('copy').textContent=shape+' '+project.aspect+' · Offline copy · '+new Date().toLocaleString()+'. Download again after edits.';
+ page.getElementById('takes').textContent=JSON.stringify(takes).replace(/</g,'\\u003c');
+ for(const take of takes){
+  const section=el('section'),details=el('details');
+  details.open=true;
+  details.append(el('summary',pad(take.take)+'.mp4 · '+take.beats[0].place+' · Read cues'));
+  for(const beat of take.beats){
+   details.append(el('h2',pad(beat.number)+' · '+beat.title));
+   if(beat.line)details.append(el('p',beat.line,'line'));
+   details.append(el('p',beat.action));
+   if(beat.camera)details.append(el('p','Camera · '+beat.camera));
+   if(beat.sound)details.append(el('p','Sound · '+beat.sound));
+   if(beat.text)details.append(el('p','On screen · '+beat.text));
+   if(beat.cut)details.append(el('p','Edit · '+beat.cut));
+  }
+  section.append(details);page.querySelector('main').append(section);
+ }
+ download('<!doctype html>\n'+page.documentElement.outerHTML,'zing-rehearsal.html','text/html;charset=utf-8');
+ $('phoneHelp').hidden=false;
+ $('phoneHelp').textContent='Send zing-rehearsal.html to your phone and open it in a browser. It includes every take. Download again after edits.';
 };
 for(const which of ['sketch','photo','original'])$(which).onclick=()=>{view=which;drawScene(timeline())};
 function calls(rows){
@@ -848,6 +883,7 @@ function draw(){
  $('shootState').hidden=lastSave!==JSON.stringify(project);
  if(!project){$('print').disabled=$('download').disabled=true;return}
  const rows=timeline();active=Math.max(0,Math.min(active,rows.length-1));position=rows[active].start;
+ $('phoneHelp').hidden=true;
  drawHeader(rows);drawRail(rows);drawScene(rows);progress(rows);calls(rows);persist();
 }
 function restore(state){
@@ -1014,14 +1050,20 @@ function offlineMoment(film,selection){
 }
 function describeMoment(c){
  const box=$('ideaFocus');box.replaceChildren();box.hidden=!c;
+ $('pitchIntro').hidden=!c;
+ if(c)$('pitchIntro').textContent=(c.ref?.startsWith('uoink:')?'Uoink saved this moment. ':'')+
+  (pitches.length?'See how each script borrows the same idea. Pick one to edit, rehearse and film.':
+   'Tell Zing what you can film. Get three scripts inspired by this moment, then pick one to edit and rehearse.');
  if(!c)return;
  const ref=refs[c.film]||refs[c.pick],head=el('div',undefined,'row');
  head.append(el('span',stamp(c),'stamp'),el('span',c.checked?'Checked director note':c.offline?'Saved moment':'Possible reading','kind'));
  box.append(head,el('p',credit(ref),'provenance'),el('h3',c.title));
  if(c.quote)box.append(el('p','“'+c.quote+'”','quote'));
  else if(!c.offline&&c.mode==='transcript')box.append(el('p','No transcript line covers this time. The gap alone can’t tell us what you hear or see.','quote'));
- if(c.why)box.append(el('p',c.why));
- if(c.adapt)box.append(el('p',c.adapt));
+ for(const [label,text] of [[c.checked?'Why it works':'What might work',c.why],['Try it yourself',c.adapt]]){
+  if(!text)continue;
+  const note=el('p');note.append(el('strong',label+' · '),text);box.append(note);
+ }
  if(!c.offline&&!c.checked){
   const basis=c.quote||c.title==='Between lines'?'Based on transcript timing and words. Check the performance yourself.':
    c.cuts?.length?'Based on a detected cut. Check the picture before filming.':'A staging idea to try. Check the original before drawing conclusions.';

@@ -43,8 +43,11 @@ def run(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedPro
     is absent; returns the completed process otherwise (caller checks
     returncode so it can attach step-specific context)."""
     try:
+        # Local media tools and models never need the Uoink helper credential.
+        # Don't mutate the environment shared with concurrent MCP requests.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "UOINK_TOKEN"}
         pipes = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                     text=True, encoding="utf-8", errors="replace")
+                     text=True, encoding="utf-8", errors="replace", env=env)
         if timeout is None:
             return subprocess.run(cmd, **pipes)
         with _process(cmd, **pipes) as (process, stop):

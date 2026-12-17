@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -131,12 +132,30 @@ def packet(film, section, offset, limit):
 
 
 def brainstorm(films, topic, resources, form, out, local, answer, revision, brief, *,
-               at=None, until=None, moment=None, voice=""):
+               at=None, until=None, moment=None, voice="", uoink=None, line=None, cue_hash=None):
     if local and (answer is not None or revision is not None):
         raise ValueError("Choose a host answer or local model generation.")
     spec = dict(film=films or [], topic=topic, resources=resources, format=form,
                 at=at, until=until, moment=moment, voice=voice,
                 brief=path(brief) if brief else None)
+    lines = []
+    if uoink is not None:
+        from myzing.project.references import item_ref
+        from . import focus, handoff
+        if films or brief is not None or moment is not None or at is None or not topic.strip():
+            raise ValueError("Give one Uoink save, a time and a topic without films, a brief or a moment ID.")
+        if line is not None:
+            if cue_hash is not None or not line.strip():
+                raise ValueError("Give the selected line or its checksum.")
+            cue_hash = hashlib.sha256(handoff._text(line).encode()).hexdigest()
+        selection = focus.selection(at, until)
+        if cue_hash is not None:
+            focus.request(dict(selection, cue=cue_hash))
+        card, _ = handoff.selected(item_ref(uoink), at, until, cue_hash, lines_out=lines)
+        spec = dict(film=[card["film"]], topic=topic, resources=resources, format=form,
+                    voice=voice, selection=card["selection"], brief=None)
+    elif line is not None or cue_hash is not None:
+        raise ValueError("A line or checksum requires a Uoink save and its exact start and end.")
     if local:
         if not out:
             raise ValueError("Choose an empty output folder for the three ideas.")
@@ -144,8 +163,13 @@ def brainstorm(films, topic, resources, form, out, local, answer, revision, brie
     packet = call("brainstorm", **spec, packet_only=True, answer=None)
     current = director.revision(packet)
     if answer is None:
-        return dict(packet, revision=current,
-                    hint="Supply the same request, revision, an answer matching schema and a fresh out folder.")
+        from . import shoot
+        saved = shoot.recent(packet["focus"]) if packet.get("focus") else []
+        summaries = [dict(id=s["id"], product=s["board"]["product"], recordings=s["recordings"]) for s in saved]
+        hint = "To generate ideas, repeat the request with the revision, an answer matching the schema and a fresh out folder."
+        if lines:
+            hint = "To isolate a speaker, first request a new brief with their at, until and cue_hash. " + hint
+        return dict(packet, revision=current, saved_shoots=summaries, matching_lines=lines, hint=hint)
     if not revision or revision != current:
         raise ValueError("Use the revision from the same brief. Recreate it if any evidence changed.")
     if not out:

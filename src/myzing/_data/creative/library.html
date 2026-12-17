@@ -152,6 +152,7 @@ dialog input,dialog textarea,dialog select{box-sizing:border-box;font:inherit;fo
  <div class="toolbar"><h1 id="pageTitle" tabindex="-1">Creative library</h1>
  <label class="search" id="searchbox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg>
  <input id="q" type="search" aria-label="Search films and moments" placeholder="Try “tweet screenshots” or “cold open”" autocomplete="off"></label></div>
+ <p class="note" id="purpose">Pick a moment, then choose <strong>Plan my version</strong> for three scripts you can rehearse and film. Start with a local video or a transcript from Uoink, the optional app for saving references.</p>
  <div class="filters" id="filters" aria-label="Filter by technique"></div>
  <div class="countline"><div id="counts" role="status"></div>
  <select id="sort" aria-label="Show evidence"><option value="focus">Highlights</option><option value="new">New saves</option><option value="director">Director notes</option><option value="all">All evidence</option><option value="candidate">Needs review</option></select></div>
@@ -381,6 +382,7 @@ function draw(){
  nav.forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
  $('pageTitle').textContent={films:'Creative library',moments:'Find a moment',board:'My cut',patterns:'Patterns'}[tab];
  const library=tab==='films'||tab==='moments';
+ $('purpose').hidden=tab!=='films'||!!$('q').value||!!filter;
  $('filters').hidden=$('searchbox').hidden=$('sort').hidden=!library;
  for(const b of $('filters').children)b.setAttribute('aria-pressed',b.dataset.kind===filter);
  const grid=$('results');grid.replaceChildren();grid.className='';
@@ -680,6 +682,7 @@ function openMoment(id,play=false){
  const info=$('filmInfo');
  info.replaceChildren(el('div','filmname',by(f)),el('p','sheetInfo',f.summary||'No director notes yet. Measurements below are leads to check.'));
  const shoot=el('div','tools');
+ info.append(el('p','note','Plan my version uses this moment as inspiration for your own shoot. To cut a Short from the original recording, open Zing Studio with the video.'));
  shoot.append(button('cta','Plan my version',()=>location.href='storyboard.html#pitch='+f.id+'&moment='+m.id));
  if(f.moments.some(authored))shoot.append(button('icon','Storyboard this film',()=>location.href='storyboard.html#film='+f.id));
  shoot.append(button('icon','Brainstorm a sketch',()=>location.href='storyboard.html#pitch='+f.id));info.append(shoot);

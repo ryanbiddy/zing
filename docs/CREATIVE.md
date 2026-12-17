@@ -338,6 +338,26 @@ the clip before you describe it. Use audio you have permission to include.
 
 ## Turn a reference into an original shoot
 
+Start here when you want to film your own video. Pick a moment, tell
+Zing what you have to film with, and use a local model or your assistant
+to write three scripts. Choose one and change a line before you rehearse.
+If you want a captioned clip of the existing recording, choose **7** in
+Studio with the original video.
+
+### Take the script from your desk to your phone
+
+Choose **Phone rehearsal** on the storyboard after editing. Send the
+latest `zing-rehearsal.html` to your phone. It contains the title and
+filming cues for every take. It leaves out the reference card and footage.
+Open the file in a browser for the countdown. If your phone only previews
+the file, read the lines and directions below the title.
+
+This is an offline copy. Download it again after a change. Switch to your
+camera app to record. Transfer the files to the matching shoot’s `Takes`
+folder using the names on the page. **Save shoot** keeps a version in the
+local library. **Export board** gives an agent your editable script with
+the source attached. Check the contents before sharing either file.
+
 ### Start with the second time someone says a line
 
 Suppose someone asks “Who ordered that bell?” twice. The second time,
@@ -545,6 +565,37 @@ building the shoot.
    `creative_assemble` and `render_edl`. Poll `get_render`. Check the
    finished file with `creative_prepare` using `cut`. Record real results
    with `creative_outcome` only after you have comparable figures.
+
+### Let an agent start at a Uoink moment
+
+With the local helper running and the MCP server configured for Uoink,
+an agent can skip the manual brief export. For example, replace the sample
+ID and time with a save you can open. Times are seconds.
+
+```json
+{"uoink":"uoink:studio00001","at":38.4,"topic":"A coffee break","resources":"One person, a mug and a phone"}
+```
+
+1. Pass those arguments to `creative_brainstorm`. Check the returned
+   `focus`. A pin between lines gives you timing. Ask what happens there
+   before attributing a sound, gesture or joke to the source.
+2. If two people speak at once, inspect `matching_lines` (up to 12).
+   Repeat the call with the chosen row’s `at`, `until` and `cue_hash`.
+   You can supply the exact `line` instead of its hash. Check the quote
+   again if the transcript changes. The selected text goes to the MCP host.
+3. For a new shoot, use the latest brief and revision as in step 4 above.
+   Recommend one idea and keep all three. Let the creator choose unless
+   they asked you to pick. Pass only `board` to `creative_plan` to save
+   that script alongside desktop shoots. Use the exported edited board
+   whenever the creator has made changes.
+4. Keep the returned `id`. Call `creative_plan` with only `resume` set to
+   that ID to recover the paths and check recordings. You can also find
+   recent IDs in `saved_shoots` for the same moment. If `current` is false,
+   confirm the revision before filming. Repeating a save of an older
+   script leaves the desktop selection alone.
+5. Hand over the `rehearsal` file and stop for any `outstanding` takes.
+   Resolve `confirm_order` in the prepare report. Once the recordings fit,
+   review them before assembly. Publishing needs separate approval.
 
 ## Make an original cut
 

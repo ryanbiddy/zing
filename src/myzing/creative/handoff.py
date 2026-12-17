@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import json
 import math
 import os
@@ -76,7 +77,7 @@ def _source(ref, data):
                           author=_text(data.get("channel") or data.get("author")), duration=duration, cues=cues)
 
 
-def selected(ref, at, until=None, cue_hash=None):
+def selected(ref, at, until=None, cue_hash=None, *, lines_out=None):
     try:
         choice = focus.selection(at, until)
     except ValueError:
@@ -84,6 +85,15 @@ def selected(ref, at, until=None, cue_hash=None):
     if not choice:
         raise HandoffError("invalid_moment")
     source = _source(ref, _details(ref))
+    if lines_out is not None and cue_hash is None:
+        # Return the original clock, including a last cue that may later be
+        # clipped to the measured video. A second call verifies this exact span.
+        for row in source.cues:
+            if row["end"] > at and (row["start"] < until if until is not None else row["start"] <= at):
+                lines_out.append(dict(at=row["start"], until=row["end"], text=row["text"][:400],
+                                      cue_hash=hashlib.sha256(row["text"].encode()).hexdigest()))
+                if len(lines_out) == 12:
+                    break
     if cue_hash is not None:
         if focus.selected_line(source.cues, at, until, cue_hash) is None:
             raise HandoffError("stale_moment")
