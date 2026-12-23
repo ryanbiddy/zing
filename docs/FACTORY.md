@@ -26,7 +26,9 @@ Keep each show in an archive folder with a `manifest.json` list or a
 `YYYY-MM-DD`, and a `transcript` path inside the archive. Transcripts can be SRT,
 VTT or timed JSON. Optional fields are `guests`, `description`, `url`, `media`
 and `duration` in seconds. JSON guests are a list. CSV guests use semicolons.
-Local media paths are relative to the archive. The folder name is the show name.
+Local media paths are relative to the archive. The folder name is the show name
+unless `archive.json` or a row sets `"show"`. A row with a missing or invalid
+field, or an `id` already used, is reported and left out.
 
 ```json
 [{"id":"ep1","title":"Engine tests","date":"2020-04-03","guests":["Lee Sample"],"transcript":"ep1.srt","media":"ep1.mp4"}]
@@ -46,16 +48,25 @@ Google Trends and optional publisher RSS feeds. The feed file has one URL per
 line and allows `#` comments. Every manifest guest is watched. An optional
 `aliases.json` adds names and aliases, such as `{"Lee Sample":["Sample"]}`.
 Real feed requests use the channels network checks and `.zing/network.jsonl`.
+A feed that is down, malformed, over 4 MB or slower than 60 seconds is listed as
+an error, and the others still run. Publisher feeds need five separate publishers
+in the first days. After three days that every feed answered at about the same
+time of day, they need three publishers and three times the usual number. Run
+watch every day or more often, and remove feeds that keep failing.
 
 Briefs live under `.zing/briefs/` with `brief.json` and `brief.html`. Empty
 results still get a brief. Repeated events reuse their brief. Different events
 for the same name and day get a suffix. The host judge saves a pending prompt
 and prints a `zing factory answer` command. Answer it, then rerun the same
-resurface command. Watch also accepts `--judge claude`.
+resurface command. Watch also accepts `--judge claude`. Events less than 48 hours
+old are asked about first. Repeating a replay checks an unanswered or empty brief
+against the current archive. A brief with reviewed picks stays as it is.
+One resurface command uses an archive at a time.
 
 `make` uses the manifest's local media or `--media PATH`. It never downloads a
 media URL. Download it yourself only if you have the rights, then pass the local
 file. The project keeps the original publish date, selected span and news peg.
+The pick follows its transcript if the sync check or a later `--offset` moves it.
 Run the printed `zing factory run` command to finish the Short.
 
 The archive label identifies the speaker or mention, show and original month.
@@ -134,7 +145,8 @@ Search uses SQLite FTS5 when available and scans the JSON cues otherwise.
 `build(..., force_fallback=True)` selects the JSON path. Builds check transcript
 size, modification time and SHA-256. Unchanged transcripts reuse their cues.
 `index.report` lists bad rows and build counts. `status` reports dates, cue counts
-and incomplete episodes. A transcript is complete when it has timed cues covering
+and incomplete episodes. A damaged index is rebuilt by the next build.
+A transcript is complete when it has timed cues covering
 at least 80% of a supplied duration, or has timed cues with no stated duration.
 
 Candidates label metadata matches as `appearance` and speech-only matches as
