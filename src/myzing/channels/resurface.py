@@ -5,6 +5,7 @@ import hashlib
 import html
 import json
 import re
+import sys
 from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -66,12 +67,13 @@ def rights(root: Path, episode_id: str | None = None) -> str:
     settings = _json(root / "archive.json", {})
     if not isinstance(settings, dict):
         raise ValueError("archive.json must contain an object")
-    row = next((row for row in corpus._manifest(root) if isinstance(row, dict)
-                and isinstance(row.get("id"), str) and corpus.plain(row["id"]) == episode_id), {})
+    row = corpus.original_row(root, episode_id) if episode_id is not None else {}
     value = row if row.get("rights") or row.get("grant") else settings
     claimed = value.get("rights", "unknown")
     if claimed in ("public-domain", "owned"):
         return claimed
+    if claimed == "unknown" and not value.get("grant"):
+        return "unknown"                                  # not the name of a grant file
     grant = value.get("grant") or claimed
     if not isinstance(grant, str) or not grant.strip():
         return "unknown"
@@ -165,6 +167,21 @@ def _seed(index, event, names, n):
     return folder
 
 
+def _refresh(folder, index, names, n):
+    """Ask again when an unfinished or empty brief was made from an archive that has changed since."""
+    with jobs.claim(folder, brief=True):
+        data = pipeline._read(folder / "brief.json")
+        event = data["event"]
+        aliases = _aliases(event["entity"], names)
+        found = match.candidates(index, event["entity"], aliases=aliases, headline=event["headlines"][0]["title"])
+        if data["status"] == "ready" or found == data["candidates"]:
+            return
+        if data["pending"]:
+            Judge(folder).forget(data["pending"]["task"])
+        data.update(aliases=aliases, candidates=found, picks=[], status="queued", pending=None, n=n, rights=rights(index.archive))
+        _save(folder, data)
+
+
 def _finish(folders, judge):
     result = {"state": "done", "briefs": [], "pending": [], "errors": []}
     for folder in folders:
@@ -202,6 +219,7 @@ def watch(archive, *, feeds=None, geo="US", judge="host", n=5):
 def _watch(archive, feeds, geo, judge, n):
     index = corpus.build(archive)
     names = _names(index)
+    rights(index.archive)                             # a broken archive.json must stop here, before a signal counts as seen
     urls = [] if feeds is None else [line.strip() for line in Path(feeds).read_text(encoding="utf-8-sig").splitlines()
                                    if line.strip() and not line.lstrip().startswith("#")]
     for url in urls:
@@ -210,9 +228,12 @@ def _watch(archive, feeds, geo, judge, n):
     for event in events:
         if "error" not in event:
             _seed(index, event, names, n)  # save every event before the first judge can stop the run
-    folders = sorted(path.parent for path in (index.archive / ".zing" / "briefs").glob("*/brief.json")
-                     if pipeline._read(path)["status"] in ("queued", "waiting"))
-    result = _finish(folders, judge)
+    now, open_briefs = datetime.now(timezone.utc).isoformat(), []
+    for path in (index.archive / ".zing" / "briefs").glob("*/brief.json"):
+        data = pipeline._read(path)
+        if data["status"] in ("queued", "waiting"):
+            open_briefs.append((data["event"]["expires"] <= now, path.parent))
+    result = _finish([folder for _, folder in sorted(open_briefs)], judge)   # an old unanswered brief waits behind live news
     result["errors"] = [event for event in events if "error" in event]
     return result
 
@@ -235,10 +256,12 @@ def _replay(archive, entity, headline, url, day, judge, n):
     index = corpus.build(archive)
     event = _event({"entity": entity, "signal": "replay", "traffic": 0,
                     "headlines": [{"title": headline, "url": url}], "first_seen": day + "T00:00:00+00:00"})
-    folder = _seed(index, event, _names(index), n)
+    names = _names(index)
+    folder = _seed(index, event, names, n)
     if folder is None:
         folder = next(path.parent for path in (index.archive / ".zing" / "briefs").glob("*/brief.json")
                       if pipeline._read(path)["id"] == _key(event))
+        _refresh(folder, index, names, n)
     result = _finish([folder], judge)
     if not result["briefs"]:
         result["briefs"] = [str(folder / "brief.json")]
@@ -263,7 +286,8 @@ def _make(path, data, pick, media, out, shapes):
     saved = data["picks"][pick - 1]
     index = corpus.build(data["archive"])
     event = data["event"]
-    candidates = match.candidates(index, event["entity"], aliases=data["aliases"], headline=event["headlines"][0]["title"])
+    candidates = match.candidates(index, event["entity"], aliases=data["aliases"], headline=event["headlines"][0]["title"],
+                                  limit=sys.maxsize)       # episodes added since the review cannot crowd out a reviewed pick
     fields = ("id", "start", "end", "quote", "why", "on_screen_context", "risk_note")
     chosen = match.check({"picks": [{key: saved[key] for key in fields}]}, candidates, 1)[0]
     episode = next(row for row in index.episodes() if row["id"] == chosen["episode_id"])
@@ -279,10 +303,15 @@ def _make(path, data, pick, media, out, shapes):
     if project.exists() and (not project.is_dir() or any(project.iterdir())):
         raise ValueError("The output folder is not empty. Choose another --out folder.")
     headline = event["headlines"][0]
+    try:
+        web_url(headline.get("url"), "headline link")
+        links = [headline["url"]]
+    except ChannelError:
+        links = []                                        # a feed's odd link is not a reason to refuse the pick
     status = rights(index.archive, chosen["episode_id"])
     pipeline.init(project, local, transcript=corpus._transcript(index.archive, episode["transcript"]),
                   name=episode["title"], url=episode["url"], date=episode["date"], tag=chosen["on_screen_context"],
-                  rights=status, moments=0, news={"peg": headline["title"], "links": [headline["url"]] if headline.get("url") else []},
+                  rights=status, moments=0, news={"peg": headline["title"], "links": links},
                   **({"shapes": shapes} if shapes is not None else {}))
     with jobs.claim(project):
         src = pipeline._read(project / "source.json")

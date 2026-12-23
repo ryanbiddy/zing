@@ -129,6 +129,17 @@ def _episode(row, show: str) -> dict:
     return {**out, "guests": [plain(guest) for guest in guests], "show": show, "duration": duration}
 
 
+def original_row(root: Path, ident: str) -> dict:
+    """The manifest row the build indexed under an id. Rows it rejected, and later duplicates, do not count."""
+    for row in _manifest(root):
+        try:
+            if _episode(row, "")["id"] == ident:
+                return row
+        except (ValueError, TypeError, OverflowError):
+            continue
+    return {}
+
+
 def _fingerprint(path: Path) -> dict:
     stat = path.stat()
     with path.open("rb") as stream:

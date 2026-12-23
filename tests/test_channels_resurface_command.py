@@ -5,6 +5,7 @@ import copy
 import json
 import socket
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -376,3 +377,86 @@ def test_a_folder_without_a_manifest_is_left_alone(tmp_path, capsys):
     assert resurface_command.run(["build", str(tmp_path / "missing")]) == 2
     assert "No manifest.json or manifest.csv" in capsys.readouterr().err
     assert not (tmp_path / "missing").exists()
+
+
+def test_rights_come_from_the_row_the_archive_indexed(archive):
+    """A rejected row, or a later duplicate, must not lend its rights to the episode."""
+    rows = read(archive / "manifest.json")
+    write(archive / "manifest.json", [{"id": "ep1", "rights": "public-domain"}, *rows, {**rows[0], "rights": "owned"}])
+    result = resurface.build(archive)
+    assert result["episodes"] == 1 and len(result["errors"]) == 2
+    assert resurface.rights(archive, "ep1") == "unknown"
+    brief = Path(replay(archive, judge=Fake())["briefs"][0])
+    assert resurface.make(brief, pick=1)["rights"] == "unknown"
+
+
+def test_unknown_rights_do_not_look_for_a_file_of_that_name(archive):
+    (archive / "unknown").write_text("Not a grant.", encoding="utf-8")
+    write(archive / "archive.json", {"rights": "unknown"})
+    assert resurface.rights(archive, "ep1") == "unknown"
+
+
+def test_a_broken_archive_file_stops_before_a_signal_is_used_up(archive, monkeypatch):
+    calls = []
+    monkeypatch.setattr(resurface.signals, "watch", lambda *a, **k: calls.append(1) or [event()])
+    (archive / "archive.json").write_text("{broken", encoding="utf-8")
+    with pytest.raises(ValueError):
+        resurface.watch(archive, judge=Fake())
+    assert calls == []
+    (archive / "archive.json").unlink()
+    assert len(resurface.watch(archive, judge=Fake())["briefs"]) == 1
+
+
+def test_replay_looks_again_after_the_archive_grows(archive):
+    ask = dict(entity="Ann New", headline="Ann New wins a prize")
+    path = Path(replay(archive, judge=Fake(), **ask)["briefs"][0])
+    assert read(path)["status"] == "no_candidates"
+    rows = read(archive / "manifest.json")
+    write(archive / "new.json", [{"s": i * 20, "e": i * 20 + 20, "text": "Lee Sample: Ann New ran the test."} for i in range(3)])
+    write(archive / "manifest.json", [*rows, {**rows[0], "id": "ep2", "transcript": "new.json"}])
+    assert replay(archive, judge=Fake(), **ask)["briefs"] == [str(path)]
+    assert read(path)["status"] == "ready" and read(path)["picks"][0]["episode_id"] == "ep2"
+
+
+def test_replay_replaces_a_stale_question_but_keeps_reviewed_picks(archive):
+    first = replay(archive)["pending"][0]
+    cues = read(archive / "ep.json")
+    cues[0]["text"] = "Lee Sample: We tested a much smaller engine."
+    write(archive / "ep.json", cues)
+    second = replay(archive)["pending"][0]
+    assert first["task"] != second["task"]
+    assert not Path(first["prompt_path"]).exists() and Path(second["prompt_path"]).is_file()
+    path = Path(replay(archive, judge=Fake())["briefs"][0])
+    saved = read(path)
+    write(archive / "ep.json", cues[:2])
+    replay(archive, judge=Fake(picks=False))
+    assert saved["status"] == "ready" and read(path) == saved
+
+
+def test_an_old_unanswered_brief_does_not_block_live_news(archive, monkeypatch):
+    rows = read(archive / "manifest.json")
+    rows[0]["guests"].append("Bo Two")
+    write(archive / "manifest.json", rows)
+    events = [event(day="2025-06-07")]
+    monkeypatch.setattr(resurface.signals, "watch", lambda *a, **k: events)
+    assert "lee-sample" in resurface.watch(archive)["pending"][0]["prompt_path"]
+    events[:] = [event("Bo Two", day=datetime.now(timezone.utc).date().isoformat())]
+    assert "bo-two" in resurface.watch(archive)["pending"][0]["prompt_path"]
+
+
+def test_make_keeps_a_reviewed_pick_when_many_episodes_arrive(archive, brief):
+    rows = read(archive / "manifest.json")
+    for i in range(45):
+        write(archive / f"n{i}.json", [{"s": j * 20, "e": j * 20 + 20, "text": "Lee Sample: Lee Sample built engine 5."} for j in range(3)])
+    write(archive / "manifest.json", [*rows, *({**rows[0], "id": f"n{i}", "transcript": f"n{i}.json"} for i in range(45))])
+    project = Path(resurface.make(brief, pick=1)["project"])
+    assert read(project / "source.json")["resurface"]["episode_id"] == "ep1"
+
+
+@pytest.mark.parametrize("url", ["", "/relative/story", "javascript:alert(1)", None])
+def test_make_drops_a_headline_link_that_is_not_a_web_address(brief, url):
+    data = read(brief)
+    data["event"]["headlines"][0]["url"] = url
+    write(brief, data)
+    project = Path(resurface.make(brief, pick=1)["project"])
+    assert read(project / "factory.json")["news"] == {"peg": "Lee Sample builds a smaller engine", "links": []}
