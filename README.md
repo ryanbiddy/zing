@@ -118,6 +118,9 @@ uv run --frozen zing meme check --text "ONE QUICK TEST" --text "TWELVE OUTPUT FI
 uv run --frozen zing meme render --image zing-workspace/readme-demo/frame.png --text "ONE QUICK TEST" --text "TWELVE OUTPUT FILES" --aspect 16:9 --out zing-workspace/readme-demo/meme.png --offline
 ```
 
+On macOS or Linux, replace the second line with
+`mkdir -p zing-workspace/readme-demo`. The other four work unchanged.
+
 Open `zing-workspace/readme-demo/meme.png`. For a generated sample clip → rendered
 draft → color match → face-aware layout plan → cut-review PNG → animated meme,
 follow the [tested PowerShell walkthrough](https://github.com/ryanbiddy/zing/blob/main/docs/QUICKSTART.md).

@@ -1,5 +1,7 @@
 import hashlib
 import json
+import subprocess
+import sys
 
 import pytest
 from PIL import Image
@@ -51,6 +53,20 @@ def test_bad_replacement_preserves_the_verified_attachment(clip, still, bad):
     with pytest.raises(ValueError):
         scenes.attach(clip, "station", still, kind="generated", made_with="fixture")
     assert scenes.inventory(clip, scenes.planned(clip))[0]["attachment"] == entry
+
+
+def test_attach_works_after_an_earlier_attach_was_killed(clip, still):
+    """A killed attach leaves files behind, but the system drops its lock."""
+    script = """
+import os, sys
+from pathlib import Path
+from myzing.factory import pipeline, scenes
+pipeline._write = lambda *args: os._exit(9)
+scenes.attach(Path(sys.argv[1]), "station", Path(sys.argv[2]), kind="own", made_with="fixture")
+"""
+    assert subprocess.run([sys.executable, "-c", script, str(clip), str(still)], timeout=60).returncode == 9
+    scenes.attach(clip, "station", still, kind="own", made_with="fixture")
+    assert scenes.inventory(clip, scenes.planned(clip))[0]["status"] == "attached"
 
 
 @pytest.mark.parametrize("fmt,extension", [("PNG", ".png"), ("JPEG", ".jpg"), ("WEBP", ".webp")])

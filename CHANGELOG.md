@@ -17,6 +17,12 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Make factory clips, covers and contact sheets in folders with `%` in the name.
+- Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
+- Keep NASA photos marked as someone else's copyright off story cards, and keep
+  Library of Congress photos with no known restrictions.
+- Let covers and scene images save again after a killed run.
+- Refuse a lesson build that would overwrite the supplied take.
 - Keep the receipt, error or next question when a lesson or factory job
   finishes during a status check. Factory runs share a project lock across
   the terminal, dashboard and MCP. On Windows, retry reads and saves when

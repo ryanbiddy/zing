@@ -810,6 +810,24 @@ def status(project: Path, judge: Judge | None = None) -> dict:
             "review": str(project / "index.html") if (project / "index.html").is_file() else None}
 
 
+def live_status(project: Path, here=lambda: False) -> dict:
+    """status() with ``running``; a saved running marker whose worker is gone reads as interrupted.
+
+    here says whether this process already holds the run, before the project's lock is asked.
+    """
+    # A worker can publish its final report and release its lease during the read.
+    # Rebuild the report once on a mismatch, without holding the lock over I/O.
+    for _ in range(2):
+        result = status(project)
+        running = here() or (result.get("state") == "running" and jobs.active(project))
+        if running or result.get("state") != "running":
+            break
+    else:
+        result["state"] = "interrupted"
+        result["hint"] = "The run stopped without finishing. Run it again to resume where it left off."
+    return {**result, "running": running}
+
+
 def _check_answer(project: Path, task: str, value: dict) -> None:
     if not isinstance(value, dict):
         raise ValueError("the answer must be a JSON object")

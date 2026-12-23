@@ -74,6 +74,9 @@ def build(directory, *, background=False, **options):
     directory = Path(directory).expanduser().resolve()
     if not directory.is_dir():
         raise LessonError("Choose a lesson directory created with zing lesson new")
+    if options.get("take") and options.get("out") and (
+            Path(options["take"]).resolve() == Path(options["out"]).resolve()):
+        raise LessonError("Choose an output different from the take")
     lock = lease(directory)
     try:
         lock.__enter__()
