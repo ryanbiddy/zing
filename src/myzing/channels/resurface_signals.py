@@ -13,7 +13,8 @@ from statistics import median
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from myzing.factory import network, visuals
-from myzing.playbook.common import read_json, write_json
+from myzing.factory.pipeline import _read, _write
+from myzing.storage import _write_atomic
 
 from . import updates
 
@@ -30,9 +31,9 @@ def _now(value):
 
 def _load(root):
     path = root / "signals.json"
-    if not path.exists():
+    if not path.is_file():
         return {"version": 1, "events": {}, "notified": {}, "history": {}, "http": {}}
-    state = read_json(path)
+    state = _read(path)
     if (not isinstance(state, dict) or state.get("version") != 1
             or any(not isinstance(state.get(key), dict) for key in ("events", "notified", "history", "http"))):
         raise ValueError("signals.json has an unsupported format")
@@ -74,9 +75,7 @@ class _Client:
             entry.update(at=self.now.isoformat(), etag=received.get("ETag"), modified=received.get("Last-Modified"))
             if entry["etag"] or entry["modified"]:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                temporary = path.with_suffix(".tmp")
-                temporary.write_bytes(body.encode("utf-8") if isinstance(body, str) else body)
-                temporary.replace(path)
+                _write_atomic(path, body.encode("utf-8") if isinstance(body, str) else body)
             return body
         except urllib.error.HTTPError as exc:
             try:
@@ -331,7 +330,7 @@ def pageview_spike(article: str, *, state_dir=Path("."), now=None, fetch=None, r
     try:
         return _pageviews(article, _Client(root, state, now, fetch), ratio, extra)
     finally:
-        write_json(root / "signals.json", state)
+        _write(root / "signals.json", state)
 
 
 def watch(watch_list, *, feeds=(), state_dir=Path("."), geo="US", now=None, fetch=None,
@@ -354,7 +353,7 @@ def watch(watch_list, *, feeds=(), state_dir=Path("."), geo="US", now=None, fetc
     _prune(state, now, expiry_hours, cooldown_hours, history_days, window_hours)
     client, errors, found = _Client(root, state, now, fetch), [], []
     if not names:
-        write_json(root / "signals.json", state)
+        _write(root / "signals.json", state)
         return []
     try:
         primary = _trends(client.read(TRENDS_URL.format(geo=geo)), geo)
@@ -391,5 +390,5 @@ def watch(watch_list, *, feeds=(), state_dir=Path("."), geo="US", now=None, fetc
                 errors.append({"signal": "wikimedia", "entity": name, "error": str(exc) or type(exc).__name__})
         state["notified"][key] = now.isoformat()
         found.append(row)
-    write_json(root / "signals.json", state)
+    _write(root / "signals.json", state)
     return sorted(found, key=lambda row: (row["published"] or row["first_seen"], row["first_seen"]), reverse=True) + errors

@@ -8,15 +8,27 @@ import re
 from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 
-from myzing.factory import pipeline
+from myzing.factory import jobs, pipeline
 from myzing.factory.judge import Judge, NeedsAnswer
+from myzing.match.process import run_lock
+from myzing.storage import _write_atomic
 
 from . import resurface_corpus as corpus, resurface_match as match, resurface_signals as signals
 from .registry import ChannelError, web_url
 
 
+def _claim(archive):
+    """One command writes an archive's index, signals and briefs at a time."""
+    root = corpus._root(archive)
+    if not any((root / name).is_file() for name in ("manifest.json", "manifest.csv")):
+        raise ValueError(f"No manifest.json or manifest.csv in {root}")
+    return run_lock(root / ".zing", folder="resurface-job",
+                    busy_message="Another resurface command is using this archive. Wait for it to finish, then try again.")
+
+
 def build(archive) -> dict:
-    index = corpus.build(archive)
+    with _claim(archive):
+        index = corpus.build(archive)
     return {**corpus.status(archive), **{key: index.report[key] for key in ("indexed", "unchanged", "removed")}}
 
 
@@ -131,19 +143,17 @@ h1,h2,h3,p,li,code,blockquote{overflow-wrap:anywhere}h2{font-size:24px}blockquot
              f'<p>Archive rights · {e(data["rights"])}</p>'
              '<p>Past footage. Review the quote, its context and the rights before using it.</p>'
              + (f'<p>{note}</p>' if note else "") + prompt + "".join(cards) + '</body></html>')
-    temp = folder / "brief.html.tmp"
-    temp.write_text(page, encoding="utf-8")
-    temp.replace(folder / "brief.html")
+    _write_atomic(folder / "brief.html", page)
 
 
 def _seed(index, event, names, n):
     event = _event(event)
     root, key = index.archive / ".zing" / "briefs", _key(event)
     folder = root / f'{event["first_seen"][:10]}-{_slug(event["entity"])}'
-    saved = _json(folder / "brief.json")
+    saved = pipeline._read(folder / "brief.json")
     if saved and saved["id"] != key:
         folder = folder.with_name(folder.name + "-" + key[:12])
-        saved = _json(folder / "brief.json")
+        saved = pipeline._read(folder / "brief.json")
     if saved:
         return None
     aliases = _aliases(event["entity"], names)
@@ -158,19 +168,20 @@ def _seed(index, event, names, n):
 def _finish(folders, judge):
     result = {"state": "done", "briefs": [], "pending": [], "errors": []}
     for folder in folders:
-        data = _json(folder / "brief.json")
-        if data["status"] not in ("queued", "waiting"):
-            continue
-        event = data["event"]
-        try:
-            picks = match.rank(data["candidates"], event["entity"], event["headlines"][0]["title"],
-                               Judge(folder, judge) if isinstance(judge, str) else judge, n=data["n"])
-            data.update(picks=[{**pick, "rights": rights(Path(data["archive"]), pick["episode_id"])} for pick in picks],
-                        status="ready" if picks else "no_picks" if data["candidates"] else "no_candidates", pending=None)
-        except NeedsAnswer as exc:
-            data.update(status="waiting", pending={"task": exc.task, "prompt_path": str(exc.path)})
-            result.update(state="waiting", pending=[data["pending"]])
-        _save(folder, data)
+        with jobs.claim(folder, brief=True):          # the same lock `zing factory answer` takes on this folder
+            data = pipeline._read(folder / "brief.json")
+            if data["status"] not in ("queued", "waiting"):
+                continue
+            event = data["event"]
+            try:
+                picks = match.rank(data["candidates"], event["entity"], event["headlines"][0]["title"],
+                                   Judge(folder, judge) if isinstance(judge, str) else judge, n=data["n"])
+                data.update(picks=[{**pick, "rights": rights(Path(data["archive"]), pick["episode_id"])} for pick in picks],
+                            status="ready" if picks else "no_picks" if data["candidates"] else "no_candidates", pending=None)
+            except NeedsAnswer as exc:
+                data.update(status="waiting", pending={"task": exc.task, "prompt_path": str(exc.path)})
+                result.update(state="waiting", pending=[data["pending"]])
+            _save(folder, data)
         result["briefs"].append(str(folder / "brief.json"))
         if result["pending"]:
             break
@@ -184,6 +195,11 @@ def _limit(n):
 
 def watch(archive, *, feeds=None, geo="US", judge="host", n=5):
     _limit(n)
+    with _claim(archive):
+        return _watch(archive, feeds, geo, judge, n)
+
+
+def _watch(archive, feeds, geo, judge, n):
     index = corpus.build(archive)
     names = _names(index)
     urls = [] if feeds is None else [line.strip() for line in Path(feeds).read_text(encoding="utf-8-sig").splitlines()
@@ -195,7 +211,7 @@ def watch(archive, *, feeds=None, geo="US", judge="host", n=5):
         if "error" not in event:
             _seed(index, event, names, n)  # save every event before the first judge can stop the run
     folders = sorted(path.parent for path in (index.archive / ".zing" / "briefs").glob("*/brief.json")
-                     if _json(path)["status"] in ("queued", "waiting"))
+                     if pipeline._read(path)["status"] in ("queued", "waiting"))
     result = _finish(folders, judge)
     result["errors"] = [event for event in events if "error" in event]
     return result
@@ -211,13 +227,18 @@ def replay(archive, *, entity, headline, url="", date=None, judge="host", n=5):
         raise ValueError("date must be YYYY-MM-DD") from None
     if url:
         web_url(url, "headline link")
+    with _claim(archive):
+        return _replay(archive, entity, headline, url, day, judge, n)
+
+
+def _replay(archive, entity, headline, url, day, judge, n):
     index = corpus.build(archive)
     event = _event({"entity": entity, "signal": "replay", "traffic": 0,
                     "headlines": [{"title": headline, "url": url}], "first_seen": day + "T00:00:00+00:00"})
     folder = _seed(index, event, _names(index), n)
     if folder is None:
         folder = next(path.parent for path in (index.archive / ".zing" / "briefs").glob("*/brief.json")
-                      if _json(path)["id"] == _key(event))
+                      if pipeline._read(path)["id"] == _key(event))
     result = _finish([folder], judge)
     if not result["briefs"]:
         result["briefs"] = [str(folder / "brief.json")]
@@ -229,11 +250,16 @@ def make(brief, *, pick, media=None, out=None, shapes=None):
     path = path / "brief.json" if path.is_dir() else path
     if path.name == "brief.html":
         path = path.with_suffix(".json")
-    data = _json(path)
+    data = pipeline._read(path)
     if not isinstance(data, dict) or data.get("version") != 1 or data.get("status") != "ready":
         raise ValueError("Choose a resurface brief with reviewed picks")
     if type(pick) is not int or not 1 <= pick <= len(data["picks"]):
         raise ValueError("pick must name a pick number in the brief, starting at 1")
+    with _claim(data["archive"]):
+        return _make(path, data, pick, media, out, shapes)
+
+
+def _make(path, data, pick, media, out, shapes):
     saved = data["picks"][pick - 1]
     index = corpus.build(data["archive"])
     event = data["event"]
@@ -258,8 +284,9 @@ def make(brief, *, pick, media=None, out=None, shapes=None):
                   name=episode["title"], url=episode["url"], date=episode["date"], tag=chosen["on_screen_context"],
                   rights=status, moments=0, news={"peg": headline["title"], "links": [headline["url"]] if headline.get("url") else []},
                   **({"shapes": shapes} if shapes is not None else {}))
-    src = pipeline._read(project / "source.json")
-    pipeline._write(project / "source.json", {**src, "on_screen_context": chosen["on_screen_context"], "rights": status,
-                                              "resurface": {"brief": str(path), "pick": pick, "episode_id": episode["id"]}})
-    clip = pipeline.add_clip(project, chosen["start"], chosen["end"], basis="transcript")
+    with jobs.claim(project):
+        src = pipeline._read(project / "source.json")
+        pipeline._write(project / "source.json", {**src, "on_screen_context": chosen["on_screen_context"], "rights": status,
+                                                  "resurface": {"brief": str(path), "pick": pick, "episode_id": episode["id"]}})
+        clip = pipeline.add_clip(project, chosen["start"], chosen["end"], basis="transcript")
     return {"project": str(project), "clip": clip, "rights": status, "hint": f'zing factory run "{project}"'}

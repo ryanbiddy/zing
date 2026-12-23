@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from myzing import cli
+from myzing import cli, storage
 from myzing.channels import resurface, resurface_command, resurface_match as match
-from myzing.factory import command, judge, pipeline
+from myzing.factory import command, jobs, judge, pipeline
+from myzing.factory.tools import FactoryError
 
 
 @pytest.fixture(autouse=True)
@@ -320,3 +321,58 @@ def test_build_and_status_show_bad_rows_and_incomplete_episodes(archive, capsys)
 def test_invalid_pick_does_not_create_a_project(brief, pick):
     with pytest.raises(ValueError, match="pick number"):
         resurface.make(brief, pick=pick)
+
+
+def test_one_command_uses_an_archive_at_a_time(archive, brief, capsys):
+    with resurface._claim(archive):
+        for argv in (["build", str(archive)], ["watch", str(archive)], ["make", str(brief), "--pick", "1"],
+                     ["replay", str(archive), "--entity", "Lee Sample", "--headline", "News"]):
+            assert resurface_command.run(argv) == 2
+            assert "Another resurface command is using this archive" in capsys.readouterr().err
+    assert not (brief.parent / "pick-1").exists()
+    assert resurface_command.run(["build", str(archive)]) == 0
+
+
+def test_an_answer_waits_for_the_run_that_owns_the_brief(archive, capsys):
+    result = replay(archive)
+    folder, task = Path(result["briefs"][0]).parent, result["pending"][0]["task"]
+    response = archive / "answer.json"
+    write(response, {"picks": []})
+    with jobs.claim(folder, brief=True):
+        assert command.run(["answer", str(folder), task, str(response)]) == 2
+        with pytest.raises(jobs.Busy):
+            replay(archive)
+    assert "in progress" in capsys.readouterr().err
+    assert command.run(["answer", str(folder), task, str(response)]) == 0
+    with pytest.raises(FactoryError, match="not a factory project"):
+        jobs.claim(folder)                             # only answers may use a brief folder
+
+
+def test_make_holds_the_project_lock_while_it_adds_the_pick(brief, monkeypatch):
+    held, add = [], pipeline.add_clip
+    monkeypatch.setattr(pipeline, "add_clip", lambda project, *a, **k: held.append(jobs.active(project)) or add(project, *a, **k))
+    project = Path(resurface.make(brief, pick=1)["project"])
+    assert held == [True] and not jobs.active(project)
+
+
+def test_briefs_survive_a_briefly_locked_file(archive, monkeypatch):
+    """Windows refuses a replacement while a browser or scanner has the old file open."""
+    replace, refused = storage.os.replace, set()
+
+    def busy_once(source, target):
+        name = Path(target).name
+        if name not in refused:
+            refused.add(name)
+            raise PermissionError("in use")
+        replace(source, target)
+    monkeypatch.setattr(storage.os, "replace", busy_once)
+    path = Path(replay(archive, judge=Fake())["briefs"][0])
+    assert {"brief.json", "brief.html"} <= refused
+    assert read(path)["status"] == "ready" and path.with_suffix(".html").is_file()
+    assert {row.name for row in path.parent.glob("brief*")} == {"brief.json", "brief.html"}
+
+
+def test_a_folder_without_a_manifest_is_left_alone(tmp_path, capsys):
+    assert resurface_command.run(["build", str(tmp_path / "missing")]) == 2
+    assert "No manifest.json or manifest.csv" in capsys.readouterr().err
+    assert not (tmp_path / "missing").exists()

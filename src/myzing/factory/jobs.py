@@ -13,10 +13,12 @@ class Busy(FactoryError):
     """Another worker has the project."""
 
 
-def claim(project: Path) -> ExitStack:
-    """Take the OS lock now. An MCP caller can hand it to its worker thread."""
+def claim(project: Path, *, brief: bool = False) -> ExitStack:
+    """Take the OS lock now. An MCP caller can hand it to its worker thread.
+
+    brief=True also accepts a resurface brief folder, which holds judge prompts before a project exists."""
     project = Path(project).resolve()
-    if not (project / "factory.json").is_file():
+    if not (project / "factory.json").is_file() and not (brief and (project / "brief.json").is_file()):
         raise FactoryError(f"{project} is not a factory project")
     lease = ExitStack()
     try:
