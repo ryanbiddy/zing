@@ -10,7 +10,7 @@ import re
 import sqlite3
 import unicodedata
 from bisect import bisect_right
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import date
 from functools import cache
 from itertools import chain
@@ -88,7 +88,10 @@ def _manifest(root: Path):
         yield from rows
     else:
         with (root / "manifest.csv").open(encoding="utf-8-sig", newline="") as stream:
-            yield from csv.DictReader(stream)
+            try:
+                yield from csv.DictReader(stream)
+            except csv.Error as exc:
+                raise ValueError(f"manifest.csv cannot be read. {exc}") from None
 
 
 def _episode(row, show: str) -> dict:
@@ -169,30 +172,41 @@ def _fts(db) -> bool:
         return False
 
 
+DAMAGED = "The archive index cannot be read. Run zing resurface build again."
+
+
 class Index:
     """Read episodes(), cues(id) and search(terms, episode_id=None) without fetching media."""
 
     def __init__(self, archive):
         self.archive = _root(archive)
         self.path = self.archive / ".zing" / "index.sqlite"
-        with closing(self._connect()) as db:
-            self.report = json.loads(db.execute("SELECT value FROM meta WHERE key = 'report'").fetchone()[0])
+        with self._connect() as db:
+            saved = db.execute("SELECT value FROM meta WHERE key = 'report'").fetchone()
+        if saved is None:
+            raise ValueError(DAMAGED)
+        self.report = json.loads(saved[0])
         self.backend = self.report["backend"]
 
+    @contextmanager
     def _connect(self):
-        return sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
+        try:
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+                yield db
+        except sqlite3.Error as exc:
+            raise ValueError(f"{DAMAGED} ({exc})") from exc
 
     def _cue_path(self, ident):
         name = hashlib.sha256(ident.encode("utf-8")).hexdigest()
         return self.path.parent / "cues" / f"{name}.json"
 
     def episodes(self):
-        with closing(self._connect()) as db:
+        with self._connect() as db:
             for row in db.execute("SELECT data FROM episodes ORDER BY id"):
                 yield json.loads(row[0])
 
     def cues(self, episode_id: str) -> list[dict]:
-        with closing(self._connect()) as db:
+        with self._connect() as db:
             if not db.execute("SELECT 1 FROM episodes WHERE id = ?", (episode_id,)).fetchone():
                 return []
         return json.loads(self._cue_path(episode_id).read_text(encoding="utf-8"))["cues"]
@@ -206,7 +220,7 @@ class Index:
         query = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
         if (self.backend == "fts5" and query and all(re.search(r"\w", term) for term in terms)
                 and not re.search(rf"[{UNSPACED}{HANGUL}]", "".join(terms))):   # those names can sit inside a token
-            with closing(self._connect()) as db:
+            with self._connect() as db:
                 sql = "SELECT DISTINCT episode_id FROM cues_fts WHERE cues_fts MATCH ?"
                 args = [query]
                 if episode_id is not None:
@@ -231,6 +245,17 @@ class Index:
 
 
 def build(archive, *, force_fallback: bool = False) -> Index:
+    try:
+        return _build(archive, force_fallback)
+    except sqlite3.DatabaseError as exc:
+        if type(exc) is not sqlite3.DatabaseError:        # a lock or a full disk is not damage
+            raise ValueError(f"The archive index could not be written. {exc}") from exc
+        for name in ("index.sqlite", "index.sqlite-journal"):       # made only from the archive, so make it again
+            (_root(archive) / ".zing" / name).unlink(missing_ok=True)
+        return _build(archive, force_fallback)
+
+
+def _build(archive, force_fallback: bool) -> Index:
     root = _root(archive)
     rows = iter(_manifest(root))
     missing = object()
@@ -242,8 +267,10 @@ def build(archive, *, force_fallback: bool = False) -> Index:
         settings = json.loads((root / "archive.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         settings = {}
-    show = str(settings.get("show") or root.name) if isinstance(settings, dict) else root.name   # the name viewers see on screen
+    show = plain(str(settings.get("show") or root.name)) if isinstance(settings, dict) else root.name   # viewers see this name
     with closing(sqlite3.connect(folder / "index.sqlite")) as db:
+        if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("the index is damaged")
         db.execute("CREATE TABLE IF NOT EXISTS episodes (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         previous = db.execute("SELECT value FROM meta WHERE key = 'report'").fetchone()
@@ -258,7 +285,7 @@ def build(archive, *, force_fallback: bool = False) -> Index:
         for number, row in enumerate(chain([first], rows) if first is not missing else rows, 1):
             ident = row.get("id", "") if isinstance(row, dict) else ""
             try:
-                episode = _episode(row, str(row.get("show") or show) if isinstance(row, dict) else show)
+                episode = _episode(row, plain(str(row.get("show") or show)) if isinstance(row, dict) else show)
                 ident = episode["id"]
                 if ident in seen:
                     raise ValueError("duplicate id")
@@ -277,7 +304,7 @@ def build(archive, *, force_fallback: bool = False) -> Index:
                 if same and cue_path.is_file():
                     try:
                         cached = json.loads(cue_path.read_text(encoding="utf-8"))
-                        cues, timing = cached["cues"], cached["timing_source"]
+                        cues, timing = [{key: cue[key] for key in ("s", "e", "text")} for cue in cached["cues"]], cached["timing_source"]
                         same = cached["fingerprint"] == fingerprint and not old.get("error")
                     except (OSError, ValueError, KeyError, TypeError):
                         same = False
@@ -312,6 +339,10 @@ def build(archive, *, force_fallback: bool = False) -> Index:
                 report["removed"] += 1
         db.execute("INSERT OR REPLACE INTO meta VALUES ('report', ?)", (json.dumps(report),))
         db.commit()
+    keep = {hashlib.sha256(ident.encode("utf-8")).hexdigest() for ident in seen}
+    for path in (folder / "cues").glob("*.json"):
+        if path.stem not in keep:
+            path.unlink(missing_ok=True)                  # a removed episode leaves no transcript text behind
     return Index(root)
 
 

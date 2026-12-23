@@ -315,3 +315,72 @@ def test_interrupted_backend_change_keeps_search_current(archive, monkeypatch, b
     assert [hit["episode_id"] for hit in index.search("rocket")] == ["one"]
     assert [hit["episode_id"] for hit in index.search("booster")] == ["two"]
     assert list(index.search("engine")) == []
+
+
+def damage(path, how):
+    body = path.read_bytes()
+    path.write_bytes({"garbage": b"x" * 5000, "truncated": body[:len(body) // 2], "empty": b""}[how])
+
+
+@pytest.mark.parametrize("how", ["garbage", "truncated", "empty"])
+def test_damaged_index_is_reported_then_rebuilt(archive, how):
+    index = corpus.build(archive)
+    damage(index.path, how)
+    with pytest.raises(ValueError, match="Run zing resurface build again"):
+        corpus.status(archive)
+    rebuilt = corpus.build(archive)
+    assert corpus.status(archive)["episodes"] == 1
+    assert [hit["cue"] for hit in rebuilt.search("engine")] == [1]
+
+
+def test_a_busy_index_is_not_thrown_away(archive, monkeypatch):
+    index = corpus.build(archive)
+    before = index.path.read_bytes()
+    connect = sqlite3.connect
+    monkeypatch.setattr(corpus.sqlite3, "connect", lambda *a, **k: connect(*a, **{**k, "timeout": 0}))
+    holder = connect(index.path)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(ValueError, match="locked"):
+            corpus.build(archive)
+    finally:
+        holder.close()
+    assert index.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("saved", [None, "text", [None], [{"s": 0}]])
+def test_cue_cache_with_the_wrong_shape_is_rebuilt(archive, saved):
+    index = corpus.build(archive)
+    path = next((archive / ".zing" / "cues").iterdir())
+    write(path, {**json.loads(path.read_text(encoding="utf-8")), "cues": saved})
+    assert corpus.build(archive).cues("one") == cues()
+    assert index.path.is_file()
+
+
+def test_a_removed_episode_leaves_no_transcript_text(archive):
+    write(archive / "manifest.json", [row(duration=60), row("two", duration=60)])
+    write(archive / "two.json", [{"s": 0, "e": 40, "text": "A secret plan."}])
+    assert len(list((corpus.build(archive).path.parent / "cues").iterdir())) == 2
+    write(archive / "manifest.json", [row(duration=60)])
+    index = corpus.build(archive)
+    assert index.report["removed"] == 1 and list(index.search("secret")) == []
+    texts = [path.read_text(encoding="utf-8") for path in (archive / ".zing" / "cues").iterdir()]
+    assert len(texts) == 1 and "secret" not in texts[0]
+
+
+def test_an_unreadable_csv_manifest_is_a_plain_error_and_keeps_the_index(archive):
+    corpus.build(archive)
+    (archive / "manifest.json").unlink()
+    (archive / "manifest.csv").write_text("id,title,date,transcript,description\n"
+                                          "two,A talk,2020-01-01,one.json," + "x" * 200000 + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="manifest.csv cannot be read"):
+        corpus.build(archive)
+    assert [episode["id"] for episode in corpus.Index(archive).episodes()] == ["one"]
+
+
+def test_show_name_is_one_clean_line(archive):
+    write(archive / "manifest.json", [row(duration=60, show="Tom &amp;\n Ada")])
+    assert next(corpus.build(archive).episodes())["show"] == "Tom & Ada"
+    write(archive / "manifest.json", [row(duration=60)])
+    write(archive / "archive.json", {"show": " Test\nShow Two "})
+    assert next(corpus.build(archive).episodes())["show"] == "Test Show Two"
