@@ -9,6 +9,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from xml.parsers import expat
 
 from myzing.factory import network, visuals
 from myzing.playbook import feeds
@@ -106,8 +107,21 @@ def _fetch(url: str, root: Path) -> bytes:
         return _bounded(response.read(FEED_CAP + 1))
 
 
+def _xml(body: bytes | str):
+    """Parse an untrusted feed. Feeds have no use for custom entities, which can grow a small file without limit."""
+    def refuse(*_):
+        raise ValueError("feed declares XML entities")
+    checker = expat.ParserCreate()
+    checker.EntityDeclHandler = refuse
+    try:
+        checker.Parse(_bounded(body), True)
+    except expat.ExpatError:
+        pass                                          # ElementTree reports the syntax error
+    return ET.fromstring(body)
+
+
 def _feed(url: str, root: Path, fetch, stop=None):
-    tree = ET.fromstring(_bounded(fetch(url) if fetch else _fetch(url, root)))
+    tree = _xml(fetch(url) if fetch else _fetch(url, root))
     channel = tree.find("channel") if tree.tag == "rss" else None
     if channel is not None:
         for item in channel.findall("item"):

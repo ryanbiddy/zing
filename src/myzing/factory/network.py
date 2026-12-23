@@ -242,6 +242,11 @@ class _Response:
         self.row["size"] += len(data)
         return data
 
+    def read1(self, *args):
+        data = self.response.read1(*args)
+        self.row["size"] += len(data)
+        return data
+
     def close(self):
         if self.call is not None:
             try:

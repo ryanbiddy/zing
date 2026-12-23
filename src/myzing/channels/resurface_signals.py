@@ -4,9 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 import unicodedata
 import urllib.error
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -21,6 +21,8 @@ from . import resurface_corpus as corpus, updates
 TRENDS_URL = "https://trends.google.com/trending/rss?geo={geo}"
 PAGEVIEWS_URL = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
 USER_AGENT = "Zing resurface (https://github.com/ryanbiddy/zing)"
+READ_SECONDS = 60
+SLACK = timedelta(minutes=15)                          # a daily schedule never starts at the same second twice
 NS = {"ht": "https://trends.google.com/trending/rss"}
 
 
@@ -38,6 +40,16 @@ def _load(root):
             or any(not isinstance(state.get(key), dict) for key in ("events", "notified", "history", "http"))):
         raise ValueError("signals.json has an unsupported format")
     return state
+
+
+def _body(response):
+    """Read up to the cap. The 20 s socket timeout restarts with every byte, so a trickling feed needs its own limit."""
+    body, stop = bytearray(), time.monotonic() + READ_SECONDS
+    while len(body) <= updates.FEED_CAP and (part := response.read1(updates.FEED_CAP + 1 - len(body))):
+        body += part
+        if time.monotonic() > stop:
+            raise ValueError(f"feed took longer than {READ_SECONDS} seconds")
+    return bytes(body)
 
 
 class _Client:
@@ -69,7 +81,7 @@ class _Client:
                 net.check(purpose)
                 net.project = self.root
                 with net.open(url, purpose, headers=headers, timeout=20, validate=visuals._public_url) as response:
-                    body = updates._bounded(response.read(updates.FEED_CAP + 1))
+                    body = updates._bounded(_body(response))
                     received = response.headers
             entry.clear()
             entry.update(at=self.now.isoformat(), etag=received.get("ETag"), modified=received.get("Last-Modified"))
@@ -112,7 +124,7 @@ def _traffic(value: str) -> int:
 
 
 def _trends(body, geo):
-    tree = ET.fromstring(updates._bounded(body))
+    tree = updates._xml(body)
     channel = tree.find("channel") if tree.tag == "rss" else None
     if channel is None:
         raise ValueError("response is not a Trends RSS feed")
@@ -224,6 +236,7 @@ def _coverage(windows, start, end):
 def _publishers(names, urls, client, geo, hours, days, warmup_days, min_publishers, warmup_publishers, ratio, errors):
     now, state = client.now, client.state
     urls = sorted(set(urls))
+    slack = min(SLACK, timedelta(hours=hours) / 8)
     collected, good = [], 0
     for url in urls:
         try:
@@ -261,7 +274,7 @@ def _publishers(names, urls, client, geo, hours, days, warmup_days, min_publishe
             continue
         ends = [now - timedelta(days=day) for day in range(1, days + 1)]
         baseline = [len(_window(history["rows"], end, hours)) for end in ends
-                    if any(lower <= (end - timedelta(hours=hours)).isoformat() and end.isoformat() <= upper
+                    if any(lower <= (end - timedelta(hours=hours) + slack).isoformat() and (end - slack).isoformat() <= upper
                            for lower, upper in history["windows"])]
         middle = median(baseline) if baseline else 0
         warm = len(baseline) < warmup_days

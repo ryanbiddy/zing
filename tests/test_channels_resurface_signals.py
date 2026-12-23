@@ -99,9 +99,11 @@ def transport(monkeypatch, responses):
     calls, checked, handlers, reads = [], [], [], []
 
     class Response(io.BytesIO):
-        def read(self, size=-1):
+        def read1(self, size=-1):
             reads.append(size)
-            return super().read(size)
+            return super().read1(size)
+
+        read = None                                   # one read of the whole body could wait on a slow feed forever
 
     def open_request(request, timeout):
         calls.append(request)
@@ -409,7 +411,7 @@ def test_conditional_requests_preserve_events_and_use_shared_transport(tmp_path,
     assert any(isinstance(handler, network._HTTPHandler) for handler in wire.handlers)
     assert any(isinstance(handler, network._HTTPSHandler) for handler in wire.handlers)
     assert any(isinstance(handler, network._Redirect) for handler in wire.handlers)
-    assert wire.reads == [updates.FEED_CAP + 1]
+    assert wire.reads == [updates.FEED_CAP + 1, updates.FEED_CAP + 1 - len(trend())]
     ledger = [json.loads(line) for line in (tmp_path / "network.jsonl").read_text().splitlines()]
     assert [row["bytes"] for row in ledger] == [len(trend()), 0]
     assert all(row["host"] == "trends.google.com" and row["purpose"] == "trend feed" for row in ledger)
@@ -562,3 +564,61 @@ def test_corroboration_outage_keeps_trigger(tmp_path, metadata):
 def test_headline_apostrophes_match_the_manifest_name(tmp_path, metadata, headline):
     metadata.data[TRENDS] = trend(entity=headline)
     assert len(signals.watch(["Conan O'Brien"], state_dir=tmp_path, fetch=metadata.fetch, now=NOW)) == 1
+
+
+def test_a_feed_that_trickles_is_given_up(tmp_path, monkeypatch):
+    clock, reads = [0.0], []
+
+    class Drip:
+        headers, status = {}, 200
+
+        def read1(self, size):
+            reads.append(size)
+            clock[0] += 15                            # every byte arrives inside the 20 s socket timeout
+            return b"<"
+
+        def close(self):
+            pass
+    monkeypatch.setattr(signals.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *a: SimpleNamespace(open=lambda *a, **k: Drip()))
+    monkeypatch.setattr(visuals, "_public_url", lambda url: url)
+    rows = signals.watch(["Maya Stone"], state_dir=tmp_path, now=NOW)
+    assert rows == [{"signal": "google_trends", "error": "feed took longer than 60 seconds"}] and len(reads) == 5
+    assert json.loads((tmp_path / "network.jsonl").read_text())["bytes"] == 5
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_feeds_that_declare_entities_are_refused(tmp_path, metadata, encoding):
+    text = ('<!DOCTYPE rss [<!ENTITY a "Maya Stone">]><rss><channel><item><title>&a;</title>'
+            '<link>https://a.example.org/x</link></item></channel></rss>')
+    publishers(metadata, 0)
+    metadata.data[TRENDS] = metadata.data[URLS[0]] = text.encode(encoding)
+    rows = signals.watch(["Maya Stone"], feeds=URLS, state_dir=tmp_path, fetch=metadata.fetch, now=NOW)
+    assert [(row["signal"], row["error"]) for row in rows] == [
+        ("google_trends", "feed declares XML entities"), ("publisher_rss", "feed declares XML entities")]
+
+
+def test_feed_with_an_external_doctype_still_reads(tmp_path, metadata):
+    publishers(metadata, 5)
+    doctype = b'<!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd">'
+    metadata.data.update({url: doctype + metadata.data[url] for url in URLS})
+    assert len(signals.watch(["Maya Stone"], feeds=URLS, state_dir=tmp_path, fetch=metadata.fetch, now=NOW)) == 1
+
+
+def test_a_feed_nested_past_the_recursion_limit_is_an_error(tmp_path, metadata):
+    publishers(metadata, 5)
+    deep = b"<a>" * 200000 + b"</a>" * 200000
+    metadata.data[URLS[5]] = b"<rss><channel><item><title>" + deep + b"</title></item></channel></rss>"
+    rows = signals.watch(["Maya Stone"], feeds=URLS, state_dir=tmp_path, fetch=metadata.fetch, now=NOW)
+    assert rows[0]["traffic"] == 5 and "recursion" in rows[1]["error"]
+
+
+@pytest.mark.parametrize("drift,triggered", [(timedelta(seconds=40), True), (timedelta(minutes=-10), True), (timedelta(hours=1), False)])
+def test_a_daily_schedule_that_drifts_still_finishes_the_warmup(tmp_path, metadata, drift, triggered):
+    for day in range(4, 0, -1):
+        at = NOW - timedelta(days=day) - drift * (day % 2)
+        publishers(metadata, 0, now=at)
+        assert signals.watch(["Maya Stone"], feeds=URLS, state_dir=tmp_path, fetch=metadata.fetch, now=at) == []
+    publishers(metadata, 3)
+    rows = signals.watch(["Maya Stone"], feeds=URLS, state_dir=tmp_path, fetch=metadata.fetch, now=NOW)
+    assert bool(rows) == triggered
