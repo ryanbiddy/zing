@@ -507,3 +507,27 @@ def test_take_needs_a_pause_after_each_term(tmp_path, monkeypatch):
     voice.generate(tmp_path, take=take)
     found = problems(tmp_path)
     assert "r0 line 2" in found and "0.9" in found
+
+
+@pytest.mark.parametrize("name, options", [
+    ("narration.wav", {}), ("lesson.mp4", {}), ("renders/take.mp4", {"out": "renders/take.mp4"}),
+])
+def test_build_never_overwrites_the_supplied_take(tmp_path, monkeypatch, name, options):
+    _, lesson = setup_files(tmp_path)
+    take = tmp_path / name
+    take.parent.mkdir(exist_ok=True)
+    write_wav(take, stub_aligner(monkeypatch, lesson, line_seconds=6) + 1)
+    original = take.read_bytes()
+    options = {key: tmp_path / value for key, value in options.items()}
+
+    def fake_render(directory, *, out=None):
+        output = Path(out or directory / "lesson.mp4")
+        output.write_bytes(b"video")
+        return {"rendered": str(output)}
+    monkeypatch.setattr(render, "render", fake_render)
+    try:
+        jobs.build(tmp_path, take=take, **options)
+    except LessonError as exc:
+        error = str(exc)
+    assert take.read_bytes() == original
+    assert "Rename" in error or "different from the take" in error
