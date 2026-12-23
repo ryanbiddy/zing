@@ -66,6 +66,9 @@ already has a run in progress, `factory_run` returns `already_running`. Poll
 `factory_status` until `running` is false before changing clips or answering
 prompts. You can work on a different project while you wait.
 
+A run that was killed, or whose terminal closed, reads as `interrupted` in
+`factory_status`, `zing factory status` and the dashboard. Run it again to resume.
+
 MCP hints mark `factory_status` and `factory_prompt` as read-only. The other
 factory tools write files and can replace existing work. `factory_run` can
 fetch visuals, so its open-world hint is true even when a project is offline.

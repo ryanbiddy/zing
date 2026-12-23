@@ -283,7 +283,7 @@ def run(argv: list[str]) -> int:
             result = pipeline.run(args.project, judge, only=args.clips, _locked=True,
                                   say=lambda m: print(m, file=sys.stderr, flush=True))
         elif args.command == "status":
-            result = pipeline.status(args.project)
+            result = pipeline.live_status(args.project)
         elif args.command == "answer":
             text = sys.stdin.read() if args.answer == "-" else Path(args.answer).read_text(encoding="utf-8")
             with jobs.claim(args.project):
