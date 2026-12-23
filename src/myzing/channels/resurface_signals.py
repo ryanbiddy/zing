@@ -16,7 +16,7 @@ from myzing.factory import network, visuals
 from myzing.factory.pipeline import _read, _write
 from myzing.storage import _write_atomic
 
-from . import updates
+from . import resurface_corpus as corpus, updates
 
 TRENDS_URL = "https://trends.google.com/trending/rss?geo={geo}"
 PAGEVIEWS_URL = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
@@ -147,13 +147,12 @@ def _names(watch_list):
         name = " ".join(name.split())
         if not name:
             raise ValueError("watch entries need an entity name")
-        terms = [unicodedata.normalize("NFKC", term).casefold().strip() for term in (name, *aliases) if term.strip()]
-        names[name] = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(term) for term in terms) + r")(?!\w)")
+        names[name] = corpus.pattern((name, *aliases))     # a headline and a transcript agree on who is named
     return names
 
 
 def _matches(pattern, text):
-    return pattern.search(unicodedata.normalize("NFKC", text).casefold()) is not None
+    return pattern.search(corpus.folded(text)) is not None
 
 
 def _canonical(value):
@@ -246,7 +245,7 @@ def _publishers(names, urls, client, geo, hours, days, warmup_days, min_publishe
     events = []
     for name, pattern in names.items():
         key = name.casefold()
-        scope = [urls, pattern.pattern]
+        scope = [urls, hashlib.sha256(pattern.pattern.encode("utf-8")).hexdigest()]
         if state["history"].get(key, {}).get("scope") != scope:
             state["history"][key] = {"started": None, "rows": [], "windows": [], "scope": scope}
         history = state["history"][key]

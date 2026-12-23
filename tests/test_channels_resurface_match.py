@@ -313,3 +313,39 @@ def test_invalid_retrieval_inputs_are_plain_errors(archive, values):
     index = archive([{"cues": cues(["Ford spoke.", "Another thought.", "The end."])}])
     with pytest.raises(ValueError):
         match.candidates(index, **{"entity": "Ford", **values})
+
+
+@pytest.mark.parametrize("name,text,found", [
+    ("राम", "राम ने कहा", True), ("राम", "रामायण की कथा", False),          # a vowel sign continues the word
+    ("安倍晋三", "元首相安倍晋三が語る", True), ("Ford", "今日はFordが来た", True),
+    ("이재명", "이재명은 말했다", True), ("สมชาย", "คุณสมชายพูด", True),
+    ("Zoë", "Zoe\u0308 spoke", True), ("Zoe", "Zoe\u0308 spoke", False),
+    ("Ann", "Ann\u0303a spoke", False), ("Müller", "MÜLLER’s test", True),
+    ("Ford", "Fordさん and Bradford", True), ("Ford", "Bradford 安倍", False),
+])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_unicode_names_match_whole_names_in_both_backends(archive, name, text, found, fallback):
+    index = archive([{"cues": cues([text, "A second thought.", "The end."])}])
+    if fallback:
+        index = corpus.build(index.archive, force_fallback=True)
+    assert [hit["cue"] for hit in index.search(name)] == ([0] if found else [])
+    assert bool(match.candidates(index, name)) == found
+
+
+def test_labels_use_supplied_names_and_never_a_search_query(archive):
+    speech = ["We tested the engine.", "It ran for a day.", "That was the test."]
+    index = archive([{"guests": [], "title": "Harrison Ford on flying", "cues": cues(speech)},
+                     {"title": "Remembering Harrison Ford", "cues": cues(speech)}])
+    for entity, aliases in (("harrison ford movie", ["Harrison Ford"]), ("harrison ford", [])):
+        found = {item["episode_id"]: match._labels(item) for item in match.candidates(index, entity, aliases)}
+        assert found == {"ep0": ["Harrison Ford on Test Show, April 2020"],
+                         "ep1": ["Lee Sample on Test Show, April 2020"]}      # named in a title, but not the guest
+
+
+@pytest.mark.parametrize("prefix,name", [("Lee Sample", True), ("LEE SAMPLE", True), ("Ludwig van Beethoven", True), ("王芳", True),
+                                         ("The answer is simple", False), ("Speaker 1", False), ("Interviewer", False),
+                                         ("At 10", False)])
+def test_only_a_name_before_a_colon_is_a_speaker(archive, prefix, name):
+    index = archive([{"guests": [], "cues": cues([prefix + ": Ford built an engine.", "It ran.", "The end."])}])
+    labels = match._labels(match.candidates(index, "Ford")[0])
+    assert labels == ([prefix + " on Test Show, April 2020"] if name else [])

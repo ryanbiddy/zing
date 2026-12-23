@@ -12,6 +12,7 @@ import unicodedata
 from bisect import bisect_right
 from contextlib import closing
 from datetime import date
+from functools import cache
 from itertools import chain
 from pathlib import Path, PureWindowsPath
 
@@ -31,9 +32,35 @@ def names(values) -> list[str]:
     return list(dict.fromkeys(folded(value) for value in values if isinstance(value, str) and value.strip()))
 
 
+# Thai, Lao, Burmese, Khmer, kana and Han run words together, so their letters never bound a name.
+UNSPACED = "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3005\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+HANGUL = "\uac00-\ud7a3"                              # particles follow a name with no space
+
+
+@cache
+def _marks() -> str:
+    """Combining marks as a regex class body. \\w leaves them out, so a name inside a longer word would look whole."""
+    spans = []
+    for code in range(0x300, 0x20000):
+        if unicodedata.category(chr(code)).startswith("M"):
+            if spans and spans[-1][1] == code - 1:
+                spans[-1][1] = code
+            else:
+                spans.append([code, code])
+    return "".join(f"{chr(a)}-{chr(b)}" for a, b in spans)
+
+
 def pattern(values) -> re.Pattern:
     terms = names(values)
-    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(term) for term in terms) + r")(?!\w)" if terms else r"(?!)")
+    if not terms:
+        return re.compile(r"(?!)")
+    return re.compile(rf"(?<![^\W{UNSPACED}])(?<![{_marks()}])(?:" + "|".join(re.escape(term) for term in terms)
+                      + rf")(?![^\W{UNSPACED}{HANGUL}])(?![{_marks()}])")
+
+
+def _tokens(text: str) -> str:
+    """Folded text for FTS5, which would otherwise keep Ford and the kana beside it as one word."""
+    return re.sub(rf"[{UNSPACED}{HANGUL}]+", r" \g<0> ", folded(text))
 
 
 def _root(archive) -> Path:
@@ -177,7 +204,8 @@ class Index:
         match = pattern(terms)
         tokens = sorted({token for term in terms for token in term.split() if re.search(r"\w", token)})
         query = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
-        if self.backend == "fts5" and query and all(re.search(r"\w", term) for term in terms):
+        if (self.backend == "fts5" and query and all(re.search(r"\w", term) for term in terms)
+                and not re.search(rf"[{UNSPACED}{HANGUL}]", "".join(terms))):   # those names can sit inside a token
             with closing(self._connect()) as db:
                 sql = "SELECT DISTINCT episode_id FROM cues_fts WHERE cues_fts MATCH ?"
                 args = [query]
@@ -271,7 +299,7 @@ def build(archive, *, force_fallback: bool = False) -> Index:
             if fts and (not same or refresh):
                 db.execute("DELETE FROM cues_fts WHERE episode_id = ?", (ident,))
                 db.executemany("INSERT INTO cues_fts VALUES (?, ?, ?, ?, ?, ?)",
-                               ((ident, i, cue["s"], cue["e"], cue["text"], folded(cue["text"]))
+                               ((ident, i, cue["s"], cue["e"], cue["text"], _tokens(cue["text"]))
                                 for i, cue in enumerate(cues)))
             db.execute("INSERT OR REPLACE INTO episodes VALUES (?, ?)", (ident, json.dumps(episode, ensure_ascii=False)))
             report["unchanged" if same else "indexed"] += 1

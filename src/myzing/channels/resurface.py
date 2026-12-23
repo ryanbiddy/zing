@@ -265,7 +265,7 @@ def _make(path, data, pick, media, out, shapes):
     event = data["event"]
     candidates = match.candidates(index, event["entity"], aliases=data["aliases"], headline=event["headlines"][0]["title"])
     fields = ("id", "start", "end", "quote", "why", "on_screen_context", "risk_note")
-    chosen = match.check({"picks": [{key: saved[key] for key in fields}]}, candidates, event["entity"], 1)[0]
+    chosen = match.check({"picks": [{key: saved[key] for key in fields}]}, candidates, 1)[0]
     episode = next(row for row in index.episodes() if row["id"] == chosen["episode_id"])
     value = str(media if media is not None else episode["media"])
     if not value or re.match(r"^[a-zA-Z][\w+.-]*://|^//", value.replace("\\", "/")):

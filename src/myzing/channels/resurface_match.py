@@ -55,6 +55,17 @@ def _context(cues: list[dict], start: float, end: float) -> dict:
             "text": " ".join(cue["text"] for cue in nearby), "cues": nearby}
 
 
+def _metadata_name(episode: dict, values) -> str:
+    """The fullest supplied name the title or description uses. A lowercase search query takes the title's spelling."""
+    texts = [episode["title"], episode["description"]]
+    found = [name for name in map(plain, values) if any(pattern([name]).search(folded(text)) for text in texts)]
+    name = max(found, key=len, default="")
+    if name == name.casefold():
+        spelled = (re.search(re.escape(name), text, re.IGNORECASE) for text in map(plain, texts))
+        return next((match[0] for match in spelled if match), name)
+    return name
+
+
 def candidates(index, entity: str, aliases=(), headline: str | None = None, limit: int = 40) -> list[dict]:
     if not isinstance(entity, str) or not entity.strip():
         raise ValueError("entity must be non-empty text")
@@ -66,6 +77,7 @@ def candidates(index, entity: str, aliases=(), headline: str | None = None, limi
         raise ValueError("limit must be a nonnegative integer")
     if not limit:
         return []
+    supplied = [*aliases, entity]
     aliases = names([entity, *aliases])
     named, terms = pattern(aliases), _terms(headline, aliases)
     angle = [pattern([term]) for term in terms]
@@ -76,6 +88,7 @@ def candidates(index, entity: str, aliases=(), headline: str | None = None, limi
         hits = {hit["cue"] for hit in index.search(aliases + terms if appearance else aliases, episode["id"])}
         if not appearance and not hits:
             continue
+        name = _metadata_name(episode, supplied) if appearance and not episode["guests"] else ""
         cues = index.cues(episode["id"])
         counts = [0]
         for i in range(len(cues)):
@@ -103,7 +116,7 @@ def candidates(index, entity: str, aliases=(), headline: str | None = None, limi
                           "episode_id": episode["id"], "title": episode["title"], "date": episode["date"],
                           "show": episode["show"], "guests": episode["guests"], "url": episode["url"],
                           "media": episode["media"], "timing_source": episode["timing_source"],
-                          "complete": episode["complete"], "kind": "appearance" if appearance else "mention",
+                          "complete": episode["complete"], "kind": "appearance" if appearance else "mention", "named": name,
                           "start": start, "end": end, "quote": quote, "cues": cues[i:j],
                           "context": _context(cues, start, end), "score": score})
             selected.append((start, end))
@@ -113,15 +126,26 @@ def candidates(index, entity: str, aliases=(), headline: str | None = None, limi
     return found
 
 
-def _labels(candidate: dict, entity: str) -> list[str]:
+ROLES = {"host", "guest", "speaker", "narrator", "question", "answer", "interviewer", "announcer", "moderator", "note", "q", "a"}
+PARTICLES = {"al", "bin", "bint", "da", "de", "del", "den", "der", "di", "do", "dos", "du", "e", "el", "ibn", "la", "le",
+             "ten", "ter", "van", "von", "y", "zu"}
+
+
+def _speaker(text: str) -> str:
+    """The name before a transcript line's colon, or nothing. "The answer is simple: we wait" names nobody."""
+    found = re.match(r"^([^:\n]{1,80}):\s", text)
+    words = found[1].split() if found else []
+    if (not 1 <= len(words) <= 6 or folded(words[0]) in ROLES or re.search(r"\d", found[1])
+            or any(word[0].islower() and word not in PARTICLES for word in words)):
+        return ""
+    return found[1]
+
+
+def _labels(candidate: dict) -> list[str]:
     day = date.fromisoformat(candidate["date"])
-    speakers = list(candidate["guests"])
-    for cue in candidate["context"]["cues"]:
-        speaker = re.match(r"^([^:\n]{1,80}):\s", cue["text"])
-        if speaker and folded(speaker[1]) not in {"host", "guest", "speaker", "narrator", "question", "answer"}:
-            speakers.append(speaker[1])
-    if candidate["kind"] == "appearance":
-        speakers.append(plain(entity))
+    speakers = [*candidate["guests"], *filter(None, (_speaker(cue["text"]) for cue in candidate["context"]["cues"]))]
+    if candidate.get("named"):                      # no guest list; the title or description names the person
+        speakers.append(candidate["named"])
     return list(dict.fromkeys(f"{name} on {candidate['show']}, {MONTHS[day.month - 1]} {day.year}"
                               for name in speakers))
 
@@ -129,21 +153,21 @@ def _labels(candidate: dict, entity: str) -> list[str]:
 PROMPT_CANDIDATES = 8  # the judge reads every cue; more candidates cost more than they find
 
 
-def _shown(candidate: dict, entity: str) -> dict:
+def _shown(candidate: dict) -> dict:
     keep = ("id", "episode_id", "title", "date", "show", "guests", "kind", "start", "end", "quote", "score")
     return {**{key: candidate[key] for key in keep},   # start/end/quote is a suggestion; any span of these cues may be picked
             "cues": [[cue["s"], cue["e"], cue["text"]] for cue in candidate["context"]["cues"]],
-            "context_labels": _labels(candidate, entity)}
+            "context_labels": _labels(candidate)}
 
 
 def prompt(candidates: list[dict], entity: str, headline: str, n: int) -> str:
     text = data_path("prompts", "resurface.md").read_text(encoding="utf-8")
     value = {"entity": entity, "headline": headline, "limit": n,
-             "candidates": [_shown(candidate, entity) for candidate in candidates]}
+             "candidates": [_shown(candidate) for candidate in candidates]}
     return text.replace("{INPUT}", json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
-def check(answer: dict, candidates: list[dict], entity: str, n: int) -> list[dict]:
+def check(answer: dict, candidates: list[dict], n: int) -> list[dict]:
     if not isinstance(answer, dict) or set(answer) != {"picks"} or not isinstance(answer["picks"], list):
         raise ValueError("resurface answer must contain a picks list")
     if len(answer["picks"]) > n:
@@ -174,7 +198,7 @@ def check(answer: dict, candidates: list[dict], entity: str, n: int) -> list[dic
         quote = " ".join(cue["text"] for cue in cues)
         if " ".join(pick["quote"].split()) != quote:
             raise ValueError("pick quote must match all the timed cues exactly")
-        if pick["on_screen_context"] not in _labels(candidate, entity):
+        if pick["on_screen_context"] not in _labels(candidate):
             raise ValueError("on-screen context must use a supplied name, show and original month")
         if any(candidate["episode_id"] == item["episode_id"] and start < item["end"] and end > item["start"] for item in out):
             raise ValueError("resurface picks must not overlap")
@@ -194,16 +218,16 @@ def rank(candidates: list[dict], entity: str, headline: str, judge: Judge, n: in
     text = prompt(candidates, entity, headline, n)
     task = "resurface-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:20]
     if not isinstance(judge, Judge):
-        return check(judge.ask(task, text), candidates, entity, n)
+        return check(judge.ask(task, text), candidates, n)
     previous = judge.validate
 
     def validate(ident, answer):
         if ident == task:
-            check(answer, candidates, entity, n)
+            check(answer, candidates, n)
         elif previous:
             previous(ident, answer)
     judge.validate = validate
     try:
-        return check(judge.ask(task, text), candidates, entity, n)
+        return check(judge.ask(task, text), candidates, n)
     finally:
         judge.validate = previous

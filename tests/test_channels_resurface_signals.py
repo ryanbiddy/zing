@@ -556,3 +556,9 @@ def test_corroboration_outage_keeps_trigger(tmp_path, metadata):
     rows = signals.watch(["Maya Stone"], state_dir=tmp_path, now=NOW, fetch=fetch, articles={"Maya Stone": "Maya Stone"})
     assert len(rows) == 2 and rows[0]["signal"] == "google_trends"
     assert rows[1]["signal"] == "wikimedia" and rows[1]["error"]
+
+
+@pytest.mark.parametrize("headline", ["Conan O\u2019Brien returns", "CONAN O'BRIEN returns", "Conan O&#8217;Brien returns"])
+def test_headline_apostrophes_match_the_manifest_name(tmp_path, metadata, headline):
+    metadata.data[TRENDS] = trend(entity=headline)
+    assert len(signals.watch(["Conan O'Brien"], state_dir=tmp_path, fetch=metadata.fetch, now=NOW)) == 1
