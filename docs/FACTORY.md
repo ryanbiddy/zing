@@ -16,6 +16,60 @@ full topic when a formula fits and warn when it must be shortened. Sign captions
 require a confident OCR read clear of the image edges. See [Stills and animated
 memes](MEMES.md) for the text limits and sign checks.
 
+## Resurface
+
+`zing resurface` finds past interview moments that fit a headline. Review the
+brief, then choose a pick to start a factory project. Nothing is posted.
+
+Keep each show in an archive folder with a `manifest.json` list or a
+`manifest.csv` table. Each row needs `id`, `title`, the original `date` as
+`YYYY-MM-DD`, and a `transcript` path inside the archive. Transcripts can be SRT,
+VTT or timed JSON. Optional fields are `guests`, `description`, `url`, `media`
+and `duration` in seconds. JSON guests are a list. CSV guests use semicolons.
+Local media paths are relative to the archive. The folder name is the show name.
+
+```json
+[{"id":"ep1","title":"Engine tests","date":"2020-04-03","guests":["Lee Sample"],"transcript":"ep1.srt","media":"ep1.mp4"}]
+```
+
+Build the index, review a supplied headline, then make one pick.
+
+```bash
+zing resurface build "Test Show"
+zing resurface replay "Test Show" --entity "Lee Sample" --headline "Lee Sample tests a smaller engine" --date 2025-06-07
+zing resurface make "Test Show/.zing/briefs/2025-06-07-lee-sample" --pick 1 --out "engine-short" --shapes 9x16,16x9
+```
+
+`status ARCHIVE` lists counts, bad rows and incomplete episodes.
+`watch ARCHIVE --feeds feeds.txt --geo US --judge host --n 5 --json` checks
+Google Trends and optional publisher RSS feeds. The feed file has one URL per
+line and allows `#` comments. Every manifest guest is watched. An optional
+`aliases.json` adds names and aliases, such as `{"Lee Sample":["Sample"]}`.
+Real feed requests use the channels network checks and `.zing/network.jsonl`.
+
+Briefs live under `.zing/briefs/` with `brief.json` and `brief.html`. Empty
+results still get a brief. Repeated events reuse their brief. Different events
+for the same name and day get a suffix. The host judge saves a pending prompt
+and prints a `zing factory answer` command. Answer it, then rerun the same
+resurface command. Watch also accepts `--judge claude`.
+
+`make` uses the manifest's local media or `--media PATH`. It never downloads a
+media URL. Download it yourself only if you have the rights, then pass the local
+file. The project keeps the original publish date, selected span and news peg.
+Run the printed `zing factory run` command to finish the Short.
+
+The archive label identifies the speaker or mention, show and original month.
+It stays visible through headlines, captions, quote moments and reenactments.
+A full-frame story card hides it until the card ends. The receipt lists those
+intervals, and the review page shows the label alongside the original date.
+
+Rights stay `unknown` unless the manifest row or root `archive.json` says
+`"rights":"public-domain"`, `"rights":"owned"`, or names an existing written
+local grant file. Use `"rights":"grants/episode.txt"` or
+`"grant":"grants/episode.txt"` for a grant. It is recorded as `permission`.
+An episode's rights take precedence over the archive default. The brief and
+project record the status. This does not change the channels posting gate.
+
 ## Playbook cohorts
 
 Use `zing playbook list --scope "Developer channel Shorts"` to label a comparison
@@ -52,6 +106,44 @@ closed, and `--idle-minutes N` to change the 60-minute idle limit. The minimum
 is 1 minute. The same item reuses its project and keeps edits. Uoink's button
 uses `--probe --json` to check support and `--json` to read the dashboard URL.
 See the [hand-off contract](UOINK-MEMORY.md#hand-off-with-uoink).
+
+## Back-catalog archive
+
+Use the resurface archive and matcher from Python. Put `manifest.json` or
+`manifest.csv` in a folder named for the show. JSON is a list of episode objects.
+CSV has one header row and one row per episode.
+
+Each episode needs `id`, `title`, `date` and `transcript`. The date is the original
+publish date in `YYYY-MM-DD`. Transcript paths stay inside the archive and use
+SRT, VTT or the word and segment JSON formats accepted by the factory.
+Optional fields are `url`, `description`, `guests`, `media` and `duration` in
+seconds. Guests can be a JSON list or names separated by semicolons.
+Media paths and URLs are saved without fetching them.
+
+```python
+from myzing.channels import resurface_corpus, resurface_match
+
+index = resurface_corpus.build("Test Show")
+status = resurface_corpus.status("Test Show")
+moments = resurface_match.candidates(index, "Ada Example", aliases=["A. Example"],
+                                    headline="Ada Example announces a new engine")
+```
+
+The index lives in `.zing/index.sqlite` with per-episode JSON cues beside it.
+Search uses SQLite FTS5 when available and scans the JSON cues otherwise.
+`build(..., force_fallback=True)` selects the JSON path. Builds check transcript
+size, modification time and SHA-256. Unchanged transcripts reuse their cues.
+`index.report` lists bad rows and build counts. `status` reports dates, cue counts
+and incomplete episodes. A transcript is complete when it has timed cues covering
+at least 80% of a supplied duration, or has timed cues with no stated duration.
+
+Candidates label metadata matches as `appearance` and speech-only matches as
+`mention`. They contain 30 to 90 seconds of whole cues, the exact normalized
+quote and about 90 seconds of context on each side. `rank(moments, entity,
+headline, judge, n=5)` uses the factory's host or Claude `Judge`. The host writes
+a pending prompt and raises `NeedsAnswer`. Save its answer with `Judge.save`,
+then call `rank` again. Picks include a reason, an original-month context line
+and a risk note. Zero picks is valid. Uoink timed-cue access is not available yet.
 
 ## Hermes Agent
 

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
 
-from . import campaign, color, cutout, depth, scenes, tools, upscale
+from . import campaign, color, cutout, depth, provenance, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, run, sidecar_env
 
@@ -538,7 +538,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
                if story and not speaker_only else {}),
             **({"disclosure": overlay} if overlay else {}),
             "sourceTag": json.loads(source.read_text(encoding="utf-8")).get("tag", "") if source.is_file() else "",
-            "W": W, "H": H, "aspect": shape, "theme": theme, **assets}
+            "W": W, "H": H, "aspect": shape, "theme": theme, **assets, **provenance.scene(d.parent)}
 
 
 def check_brief(d: Path, data: dict | None = None, *, stop: bool = True) -> dict | None:
