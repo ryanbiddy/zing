@@ -31,6 +31,54 @@ def without_protect(tool):
     return tool
 
 
+def split_titles(schema):
+    """Return a JSON Schema without its titles, and how many it had. A property
+    that is itself named "title" is data, so it stays."""
+    if isinstance(schema, list):
+        parts = [split_titles(item) for item in schema]
+        return [part for part, _ in parts], sum(count for _, count in parts)
+    if not isinstance(schema, dict):
+        return schema, 0
+    kept, count = {}, 0
+    for key, value in schema.items():
+        if key == "title" and isinstance(value, str):
+            count += 1
+        elif key in {"properties", "$defs"}:
+            kept[key] = {}
+            for name, item in value.items():
+                kept[key][name], found = split_titles(item)
+                count += found
+        elif key in {"default", "enum", "const", "examples", "required"}:
+            kept[key] = value
+        else:
+            kept[key], found = split_titles(value)
+            count += found
+    return kept, count
+
+
+def match_generated_titles(actual_tools, expected_tools):
+    """SDK 2.4 stopped generating schema titles ("Slug" for slug). Compare them
+    byte for byte when the SDK sends them, and accept only their complete absence."""
+    schemas = [(tool, key) for tool in actual_tools for key in ("inputSchema", "outputSchema") if key in tool]
+    if any(split_titles(tool[key])[1] for tool, key in schemas):
+        return
+    for tool in expected_tools:
+        for key in ("inputSchema", "outputSchema"):
+            if key in tool:
+                tool[key] = split_titles(tool[key])[0]
+
+
+def match_compact_text(actual_content, expected_content):
+    """SDK 2.4 writes a tool's JSON text without indentation. Accept that one
+    form of the same values in the same order; any other text still differs."""
+    for got, want in zip(actual_content, expected_content):
+        if want.get("type") != "text" or not want["text"].startswith(("{", "[")):
+            continue
+        compact = json.dumps(json.loads(want["text"]), separators=(",", ":"), ensure_ascii=False)
+        if got.get("text") == compact:
+            want["text"] = compact
+
+
 def assert_wire(actual, expected):
     # The SDK1 capture is immutable historical evidence. MUSIC1/CARD1 add tools;
     # FACTORY1 adds the factory_* tools the same way (tests/test_factory.py).
@@ -97,12 +145,16 @@ def assert_wire(actual, expected):
         for tool in result.get("tools", []):
             if tool["name"] in COPY1["tool_descriptions"]:
                 tool["description"] = COPY1["tool_descriptions"][tool["name"]]
+        if "tools" in result:
+            match_generated_titles(actual["result"]["tools"], result["tools"])
         payload = result.get("structuredContent", {})
         if payload.get("state") == "absent" and "missing-wire-fixture" in payload.get("error", ""):
             payload["error"] = COPY1["missing_breakdown_error"]
             text_payload = json.loads(result["content"][0]["text"])
             text_payload["error"] = COPY1["missing_breakdown_error"]
             result["content"][0]["text"] = json.dumps(text_payload, indent=2)
+        if "content" in result:
+            match_compact_text(actual["result"]["content"], result["content"])
     actual, expected = canonical(actual), canonical(expected)
     assert actual == expected, "".join(difflib.unified_diff(
         expected.splitlines(True), actual.splitlines(True),
@@ -133,6 +185,36 @@ def test_sdk1_fixture_provenance():
                                                                  "lesson_new", "lesson_check", "lesson_build", "lesson_status",
                                                          "cover_new", "cover_check", "cover_render"}
     assert len(GOLDEN[3]["response"]["result"]["prompts"]) == 5
+
+
+def test_only_a_complete_absence_of_generated_titles_is_accepted():
+    expected = copy.deepcopy(GOLDEN[2]["response"]["result"]["tools"])
+    untitled = copy.deepcopy(expected)
+    for tool in untitled:
+        for key in ("inputSchema", "outputSchema"):
+            if key in tool:
+                tool[key], count = split_titles(tool[key])
+                assert count
+    match_generated_titles(untitled, reviewed := copy.deepcopy(expected))
+    assert canonical(reviewed) == canonical(untitled)
+
+    partial = copy.deepcopy(expected)
+    del partial[0]["inputSchema"]["title"]
+    match_generated_titles(partial, reviewed := copy.deepcopy(expected))
+    assert reviewed == expected and canonical(reviewed) != canonical(partial)
+
+    schema = {"title": "Args", "properties": {"title": {"title": "Title", "type": "string"}}}
+    assert split_titles(schema) == ({"properties": {"title": {"type": "string"}}}, 2)
+
+
+def test_compact_text_must_carry_the_same_values_in_order():
+    def expected():
+        return [{"type": "text", "text": '{\n  "a": 1,\n  "b": "\u00e9"\n}'}]
+
+    for text, same in (('{"a":1,"b":"\u00e9"}', True), ('{"b":"\u00e9","a":1}', False), ('{"a":2,"b":"\u00e9"}', False)):
+        actual, want = [{"type": "text", "text": text}], expected()
+        match_compact_text(actual, want)
+        assert (actual == want) is same
 
 
 @pytest.mark.parametrize("version", LEGACY_VERSIONS)
