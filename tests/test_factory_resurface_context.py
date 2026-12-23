@@ -175,3 +175,102 @@ def test_archive_label_and_generated_scene_disclosure_clear_pop(shape):
     """)
     assert display == ["", "block"]
     assert bottom < top < top + height < caption
+
+
+CLOSE = {"cy": .3, "fh": .45}   # a close-up whose brows reach the label when the speaker fills the frame
+LISTS = {"kind": "list", "title": "Parts", "items": [{"text": f"Part {i}"} for i in range(6)]}
+FUNNEL = {"kind": "funnel", "title": "Parts", "rows": [{"value": 90 - i, "label": "Part"} for i in range(6)]}
+TALL = {"v1": {"src": "page.jpg", "w": 900, "h": 1600, "fit": "contain", "page": True}}
+
+
+def label_layout(value, times, run=scene):
+    """The label and everything drawn near the top of the frame, in frame pixels."""
+    return run(value, r"""
+      const out = [];
+      for (const t of TIMES) {
+        await window.seek(t);
+        const tag = $('srctag'), px = (el, k) => parseFloat(el.style[k]) || 0;
+        const {shot, layout} = captionState(t), G = geometry(layout), cam = camAt(t), items = {};
+        if (+$('hook').style.opacity && G.hook === 'header') items.hook = [px($('hook'), 'top'), px($('hook'), 'top')+240];
+        if (+$('pill').style.opacity) items.pill = [px($('pill'), 'top')-3, px($('pill'), 'top')+63];
+        if (STYLE && +$('hook').style.opacity) items.headline = [headlineLayout().top, headlineLayout().bottom];
+        if ($('label').style.display === 'block') items.name = [px($('label'), 'top'), px($('label'), 'top')+60];
+        const cap = $('cap');
+        if (+cap.style.opacity) items.caption = [px(cap, 'top')-(cap.style.transform.includes('-50%') ? 60 : 0), px(cap, 'top')+60];
+        if (G.gfx && !STYLE) {
+          const [, y, s] = $('gfxIn').style.transform.match(/-?[\d.]+/g).map(Number);
+          const tops = [...$('gfxIn').innerHTML.matchAll(/class="(?:g-title|g-item|g-num|g-lab|row)" style="top:([\d.]+)px/g)].map(m => +m[1]);
+          if (shot.graphic.kind === 'counter') tops.push(120);   // the title's place in the stylesheet
+          items.graphic = [G.gfx.y+y+s*Math.min(...tops), G.gfx.y+y+s*(Math.max(...tops)+40)];
+        }
+        const page = visualBox(G, shot, true);
+        if (page) { const [, y, s] = $('topImg').style.transform.match(/-?[\d.]+/g).map(Number);
+          items.page = [G.top.y+px($('topWin'), 'top')+y, G.top.y+px($('topWin'), 'top')+y+1600*s]; }
+        if (G.spk && !G.front && cam.fh) {
+          const [, y, s] = $('spkImg').style.transform.match(/-?[\d.]+/g).map(Number), ih = D.srcSize[1];
+          items.face = [G.spk.y+y+(cam.cy-.6*cam.fh)*ih*s, G.spk.y+y+(cam.cy+.6*cam.fh)*ih*s];
+        }
+        out.push({t, top:px(tag, 'top'), bottom:px(tag, 'top')+tag.offsetHeight, display:tag.style.display, items});
+      }
+      console.log(JSON.stringify(out));
+    """.replace("TIMES", str(times)))
+
+
+@pytest.mark.parametrize("shape,size,top", [("9x16", (1080, 1920), 150), ("9x16", (720, 1280), 100),
+    ("9x16", (2160, 3840), 300), ("16x9", (1920, 1080), 18), ("1x1", (1080, 1080), 18)])
+def test_the_label_starts_at_the_caption_safe_line_in_9x16_only(shape, size, top):
+    value = data(shape=shape, onScreenContext=LABEL, sourceTag=LABEL)
+    value["W"], value["H"] = size
+    assert label_layout(value, [0, 2])[0]["top"] == top
+    value["onScreenContext"] = ""   # an ordinary source credit stays where it was
+    assert scene(value, "await window.seek(0); console.log($('srctag').style.top.slice(0, -2));") == (20 if shape == "9x16" else 18)
+
+
+SOLO = {"layout": "solo", "label": {"name": "Lee Sample", "role": "Engineer"}}
+SPLIT = {"layout": "split", "visual": "v1"}
+
+
+@pytest.mark.parametrize("need,shot,theme,extra", [
+    ("hook", SOLO, {}, {}), ("name", SOLO, {"cap_y": .15}, {}), ("caption", SOLO, {"cap_y": .02}, {}),
+    ("face", SOLO, {"solo_fill": True}, {}), ("face", SOLO, {"panel": {"size": .2}}, {}),
+    ("pill", SPLIT, {"split": "speaker-top"}, {}), ("face", SPLIT, {"split": "speaker-top"}, {}),
+    ("page", SPLIT, {}, {"visuals": TALL}), ("page", SPLIT, {"cutaway": "full"}, {"visuals": TALL}),
+    ("face", SOLO, {}, {"quotes": [{"from": 0, "to": 3, "a": 0, "b": 2, "marks": []}]}),
+    ("graphic", {"layout": "graphic", "graphic": LISTS}, {}, {}),
+    ("graphic", {"layout": "graphic", "graphic": FUNNEL}, {}, {}),
+    ("graphic", {"layout": "graphic", "graphic": {"kind": "counter", "title": "Parts", "value": 9}}, {}, {}),
+])
+def test_nothing_else_is_drawn_over_the_9x16_label(need, shot, theme, extra):
+    value = data(theme=theme, cam=CLOSE, onScreenContext=LABEL, sourceTag=LABEL, hookUntil=3,
+                 shots=[{"from": 0, "to": 4, **shot}], **extra)
+    seen = set()
+    for state in label_layout(value, [0, .5, 1, 2, 2.9, 3.5]):
+        assert state["top"] == 150 and state["display"] != "none"
+        for name, (top, bottom) in state["items"].items():
+            seen.add(name)
+            assert top >= state["bottom"] or bottom <= state["top"], (name, state)
+        items = state["items"]
+        if "hook" in items and "face" in items:
+            assert items["face"][0] >= items["hook"][1]
+        if "graphic" in items:
+            assert items["graphic"][1] <= 960
+    assert need in seen
+
+
+@pytest.mark.parametrize("pack", ["desk", "editorial", "newsroom", "pop", "story"])
+@pytest.mark.parametrize("cam", [CLOSE, {"cy": .5, "fh": .7}])
+def test_look_packs_keep_the_9x16_label_off_the_headline_and_face(pack, cam):
+    value = data(theme=render.theme(pack), cam=cam, onScreenContext=LABEL, sourceTag=LABEL, headlineUntil=2,
+                 shots=[{"from": 0, "to": 4, "layout": "solo", "label": SOLO["label"]}])
+    states = label_layout(value, [0, 1, 1.9, 2.5, 3.5], look_scene)
+    for state in states:
+        assert state["top"] == 150
+        for name, (top, bottom) in state["items"].items():
+            assert top >= state["bottom"] or bottom <= state["top"], (name, state)
+    assert "headline" in states[0]["items"] and "face" in states[0]["items"]
+
+
+def test_a_face_clear_of_the_label_keeps_the_full_frame():
+    boxes = scene(data(theme={"solo_fill": True}, cam={"cy": .5, "fh": .3}, onScreenContext=LABEL, sourceTag=LABEL),
+                  "await window.seek(0); console.log(JSON.stringify(geometry('solo').spk));")
+    assert boxes == {"x": 0, "y": 0, "w": 1080, "h": 1920}

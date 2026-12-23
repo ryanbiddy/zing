@@ -70,9 +70,12 @@ The pick follows its transcript if the sync check or a later `--offset` moves it
 Run the printed `zing factory run` command to finish the Short.
 
 The archive label identifies the speaker or mention, show and original month.
-It stays visible through headlines, captions, quote moments and reenactments.
-A full-frame story card hides it until the card ends. The receipt lists those
-intervals, and the review page shows the label alongside the original date.
+In 9:16 it starts 150 px from the top of a 1920 px frame, below the space where
+apps draw their controls. Hooks, captions, name tags, graphics and faces stay
+clear of it. It stays visible through headlines, captions, quote moments and
+reenactments. A full-frame story card hides it until the card ends. The receipt
+lists those intervals, and the review page shows the label alongside the
+original date.
 
 Rights stay `unknown` unless the manifest row or root `archive.json` says
 `"rights":"public-domain"`, `"rights":"owned"`, or names an existing written

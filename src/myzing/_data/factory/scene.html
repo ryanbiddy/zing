@@ -170,6 +170,7 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
 const SOURCE_CONTEXT = D.onScreenContext || '';
+let tagBottom;
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
@@ -224,6 +225,7 @@ window.exportLayer(D.overlay ? 'overlay' : D.speakerLayer ? 'speaker' : '');
 const LOOK = {grade: TH0.grade || '', grain: TH0.grain || 0, vignette: !!TH0.vignette, transition: TH0.transition || null};
 const KIN = TH0.cap_style === 'kinetic', CIRCLE = TH0.quote_mark === 'circle';
 const FULLCUT = TH0.cutaway === 'full';   // in 9x16 too, visuals and graphics take the whole frame
+if (SOURCE_CONTEXT) document.fonts.load('700 32px Inter');   // the layout is measured from the date label
 // the quote face is hidden until its moment, so ask for it now: the capture waits for fonts before the first frame
 if ((D.quotes || []).length) document.fonts.load(`${TH0.quote_weight || 400} 40px ${JSON.stringify(TH0.quote_font || 'Anton')}`);
 if (KIN) { document.fonts.load(`40px ${JSON.stringify(TH0.cap_font)}`); document.fonts.load(`italic 40px ${JSON.stringify(TH0.cap_font)}`); }
@@ -453,6 +455,14 @@ function funnelLayout(n) {
     h = Math.max(0,n-1)*step + bar + gap + label, top = (960-h)/2;
   return {bar, label, gap, title: Math.min(120, top-96), rows: Array.from({length:n}, (_, i) => top+i*step)};
 }
+function graphicRows(g) {   // the first and last design row a graphic draws on
+  if (g?.kind === 'counter') return [g.title ? 120 : 300, 670];
+  if (g?.kind === 'title') return [300, 580];
+  if (g?.kind === 'endcard') return [D.logo ? 260-Math.min(D.logo.h,200) : 300, 790];
+  if (g?.kind === 'list') { const p = listLayout(g.items.length); return [p.title, p.items[p.items.length-1]+p.badge]; }
+  if (g?.kind === 'funnel') { const p = funnelLayout(g.rows.length); return [p.title, p.rows[p.rows.length-1]+p.bar+p.gap+p.label]; }
+  return [0, 960];
+}
 function drawGraphic(g, t, el) {
   if (STILL) t = Math.max(g.from+1000, ...(g.items || g.rows || []).map(r => (r.at || 0)+1000));
   const k = g.kind;
@@ -550,7 +560,49 @@ function fitCaption(box, gi) {
   }
   box.style.fontSize = capSizes.get(gi) + 'px';
 }
+function sourceTagBottom() {   // the first row free of a resurfaced clip's date label, also while a story card hides it
+  if (!SOURCE_CONTEXT) return 0;
+  if (tagBottom === undefined) drawSourceTag();
+  return tagBottom;
+}
+function drawSourceTag() {
+  const tag = $('srctag'), credit = D.sourceTag || '';
+  let text = credit;
+  if (SOURCE_CONTEXT && !credit.includes(SOURCE_CONTEXT))
+    text = SOURCE_CONTEXT.includes(credit) ? SOURCE_CONTEXT : `${credit} · ${SOURCE_CONTEXT}`;
+  else if (!SOURCE_CONTEXT && (STYLE || PANEL && PANEL.brand !== false)) text = '';
+  tag.textContent = text;
+  tag.classList.toggle('required', !!SOURCE_CONTEXT);
+  tag.style.display = tag.textContent ? '' : 'none';
+  // apps draw their controls over the top of a vertical video: the date label starts at the caption safe line
+  const y = ASPECT === '9x16' ? SOURCE_CONTEXT ? 150*SH9/1920 : 20 : 18;
+  tag.style.top = y + 'px';
+  if (SOURCE_CONTEXT) tagBottom = y + tag.offsetHeight + 12;
+}
+// A resurfaced clip's date label keeps its place, so a full-frame speaker starts below it for the whole clip when
+// any shot would otherwise put a face behind it.
+let labelInset;
+function faceUnderLabel() {
+  if (labelInset !== undefined) return labelInset;
+  const bottom = sourceTagBottom(), views = [...(D.shots || []).filter(s => !isStoryShot(s)),
+    ...(STYLE ? [] : D.quotes || []).map(q => ({from:q.from, to:q.to, layout:'quote'}))];
+  labelInset = views.some(v => { const S = baseGeometry(v.layout).spk;
+    return S && S.y < bottom && (D.cams || []).some(cam => {
+      if (!cam.fh || cam.from >= v.to || cam.to <= v.from) return false;
+      bandSpans.clear();
+      return faceSpan(cam, S).top < bottom + S.h*.04; }); });
+  bandSpans.clear();
+  return labelInset;
+}
 function geometry(layout) {
+  const G = baseGeometry(layout), S = G.spk;
+  if (!SOURCE_CONTEXT || ASPECT !== '9x16' || !S || S.y >= sourceTagBottom() || !faceUnderLabel()) return G;
+  const y = sourceTagBottom(), spk = {...S, y, h:S.y+S.h-y};
+  return {...G, spk, ...(G.top === S ? {top:spk} : {})};
+}
+// the header hook sits under the label, and the speaker moves down by the same amount
+const headerShift = () => ASPECT === '9x16' ? Math.max(0, sourceTagBottom()-150) : 0;
+function baseGeometry(layout) {
   if (layout === 'scene') layout = 'solo';
   if (STYLE) {
     const strip = STYLE === 'newsroom' && ASPECT !== '16x9';
@@ -579,7 +631,8 @@ function geometry(layout) {
     const L = D.theme || {}, seam = Math.round((L.seam || .5) * SH9), hook = L.hook_header === false || L.solo_fill ? 'pill' : 'header';  // a full-bleed speaker leaves no room for a header
     const cap = CAP.y != null ? Math.round(CAP.y*SH9) : 1340;
     if (FULLCUT && layout !== 'solo') return {[layout==='split'?'top':'gfx']: full, cap, hook, pill:790};
-    if (layout === 'solo') return {spk: L.solo_fill ? full : {x:0,y:400,w:SW,h:SH9-400}, cap, hook, pill:790};
+    const under = 400 + (hook === 'header' ? headerShift() : 0);
+    if (layout === 'solo') return {spk: L.solo_fill ? full : {x:0,y:under,w:SW,h:SH9-under}, cap, hook, pill:790};
     const upper = {x:0,y:0,w:1080,h:seam}, lower = {x:0,y:seam,w:1080,h:SH9-seam}, vis = layout==='split'?'top':'gfx';
     return L.split === 'speaker-top' ? {spk:upper, [vis]:lower, cap:seam, hook:'pill', pill:790}
                                      : {spk:lower, [vis]:upper, cap:seam, hook:'pill', pill:790};
@@ -588,11 +641,18 @@ function geometry(layout) {
   if (layout === 'solo') return {spk:full, cap, hook:'pill', pill};
   return {[layout==='split'?'top':'gfx']:full, cap, hook:'pill', pill};
 }
+// a page or picture shown whole starts below the label when it would reach it; its own blur fills the space above
+function visualWindow(G, v) {
+  const W = G.win || G.top, [, , w, h] = v.crop || [0, 0, v.w, v.h], bottom = sourceTagBottom();
+  const y0 = G.top.y + (W.h - h*Math.min(W.w/w, W.h/h))/2;
+  const y = ASPECT === '9x16' && v.fit === 'contain' && y0 < bottom ? Math.max(0, bottom-G.top.y) : 0;
+  return {y, w:W.w, h:W.h-y};
+}
 function visualBox(G, shot, page=false) {
   const v = G.top && D.visuals[shot.visual];
   if (!v || v.fit !== 'contain' || (page ? !v.page : ASPECT !== '9x16')) return null;
-  const W = G.win || G.top, [x, y, w, h] = v.crop || [0, 0, v.w, v.h];
-  const s = Math.min(W.w/w, W.h/h), x0 = G.top.x + (W.w-w*s)/2, y0 = G.top.y + (W.h-h*s)/2;
+  const W = visualWindow(G, v), [x, y, w, h] = v.crop || [0, 0, v.w, v.h];
+  const s = Math.min(W.w/w, W.h/h), x0 = G.top.x + (W.w-w*s)/2, y0 = G.top.y + W.y + (W.h-h*s)/2;
   return page ? {x0, x1:x0+w*s, y0, y1:y0+h*s} : {y0, y1:y0+h*s};
 }
 function captionBase(G, cbox, h, centered) {
@@ -611,7 +671,7 @@ function captionY(gi, cy, cap, box, centered) {
   const h = (cap.offsetHeight + stroke*2)*scale, w = (box.offsetWidth + stroke*2)*scale;
   const offset = centered ? 0 : cap.offsetHeight/2, gap = 12*SW/1080;
   let low = ASPECT === '9x16' ? 150 : 0, high = ASPECT === '9x16' ? 1440 : SH9;
-  if (SOURCE_CONTEXT) low = Math.max(low, parseFloat($('srctag').style.top) + $('srctag').offsetHeight + gap);
+  low = Math.max(low, sourceTagBottom());
   for (const shot of D.shots) {
     if (shot.from >= b || shot.to <= a) continue;
     const G = geometry(shot.layout), S = G.spk;
@@ -625,7 +685,7 @@ function captionY(gi, cy, cap, box, centered) {
       else if (page.y1+gap+h <= high) low = Math.max(low, page.y1+gap);
     }
     if (!S) continue;
-    if (G.hook === 'header') low = Math.max(low, 390);
+    if (G.hook === 'header') low = Math.max(low, 390 + headerShift());
     for (const cam of D.cams) {
       const from = Math.max(a, shot.from, cam.from), to = Math.min(b, shot.to, cam.to);
       if (cam.mode !== 'face' || from >= to) continue;
@@ -689,8 +749,8 @@ function placeLogo(hookOn, hook) {
   }
   const x = left ? gap : SW-gap-w;
   let y = bottom ? SH9-gap-h : gap;
-  const tag = left && !bottom && inked($('srctag')), panel = bottom && PANEL && $('panel').getBoundingClientRect();
-  if (tag) y = tag.bottom + gap/2;
+  const tag = !bottom && inked($('srctag')), panel = bottom && PANEL && $('panel').getBoundingClientRect();
+  if (tag && x < tag.right+gap/2 && x+w > tag.left-gap/2 && y+h+gap/2 > tag.top) y = tag.bottom + gap/2;   // unless it fits above the tag
   if (panel && panel.height) y = Math.min(y, panel.top - gap - h);
   place(el, {x, y, w, h});
   const hit = [inked($('hook'), hookOn && hook === 'header'), inked($('pill'), hookOn && hook === 'pill'),
@@ -830,7 +890,10 @@ function tightBox() {
     if (faceSpan(cam, full).chin+room > 1500*k) close += seen;   // the captions would cover the chin
   }
   bandSpans.clear();
-  if (close > 0 && close >= faces*(POP ? .1 : .25)) tight = {x:0, y:Math.round(180*k), w:SW, h:Math.round(1150*k)};
+  if (close > 0 && close >= faces*(POP ? .1 : .25)) {   // below the date label, with the captions where they were
+    const y = Math.max(Math.round(180*k), sourceTagBottom());
+    tight = {x:0, y, w:SW, h:Math.round(180*k)+Math.round(1150*k)-y};
+  }
   return tight;
 }
 function captionBand(t=0) {
@@ -891,7 +954,7 @@ function preparePop() {
     popPages.push(pair ? [a, b] : [a]); i += pair ? 2 : 1;
   }
   const {wide, scale, lead} = popSpec(), k = SH9/1920;
-  if (GLOW) popTop = SH9*(ASPECT === '9x16' ? TH0.cap_center ?? .52 : TH0.cap_center_other ?? .76)-lead;
+  if (GLOW) popTop = Math.max(sourceTagBottom(), SH9*(ASPECT === '9x16' ? TH0.cap_center ?? .52 : TH0.cap_center_other ?? .76)-lead);
   else if (wide) popTop = SH9*.93-lead*2;
   else if (tightBox()) popTop = tight.y+tight.h+24*k;
   else {   // on the chest: under the lowest chin of the clip, never over a face
@@ -969,21 +1032,6 @@ function svg(lines) { return `<svg xmlns="http://www.w3.org/2000/svg" width="${S
 function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, SH9/1920); }
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
-function sourceTagBottom() {
-  const tag = $('srctag');
-  return SOURCE_CONTEXT ? parseFloat(tag.style.top) + tag.offsetHeight + 12 : 0;
-}
-function drawSourceTag() {
-  const tag = $('srctag'), credit = D.sourceTag || '';
-  let text = credit;
-  if (SOURCE_CONTEXT && !credit.includes(SOURCE_CONTEXT))
-    text = SOURCE_CONTEXT.includes(credit) ? SOURCE_CONTEXT : `${credit} · ${SOURCE_CONTEXT}`;
-  else if (!SOURCE_CONTEXT && (STYLE || PANEL && PANEL.brand !== false)) text = '';
-  tag.textContent = text;
-  tag.classList.toggle('required', !!SOURCE_CONTEXT);
-  tag.style.display = tag.textContent ? '' : 'none';
-  tag.style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
-}
 function headlineLayout() {
   const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
@@ -1064,7 +1112,7 @@ function drawTakeaway(g, end=false) {
       if (px === sizes[sizes.length-1] || lines.every(ls => ls.length && ls.length <= 2)
           && heights.reduce((a,b) => a+b,0)+(title ? head*2 : 0) <= SH9*(wide ? .72 : .56)) break;
     }
-    let y = Math.max(wide ? 0 : 300*sy,(SH9-heights.reduce((a,b) => a+b,0)-(title ? head*2 : 0))/2);
+    let y = Math.max(wide ? 0 : 300*sy,sourceTagBottom(),(SH9-heights.reduce((a,b) => a+b,0)-(title ? head*2 : 0))/2);
     if (title) { ink += svgText(title,72*sx,y+head,head,family,700,'#FFFFFF','start','opacity=".8"'); y += head*2; }
     const nums = (g.rows || []).map(r => r.value), scale = Math.min(...nums)>0 ? Math.log : v => v;
     const lo = scale(Math.min(...nums)), hi = scale(Math.max(...nums));
@@ -1288,7 +1336,7 @@ async function seekLook(t) {
   if (shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
     let b = G.top;
-    if (flat) { const y = Math.max(330*SH9/1920,t<HEADLINE_UNTIL ? headlineLayout().bottom+24*s : 0);
+    if (flat) { const y = Math.max(330*SH9/1920,sourceTagBottom(),t<HEADLINE_UNTIL ? headlineLayout().bottom+24*s : 0);
       const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
       b = {x:90*SW/1080,y,w:900*SW/1080,h}; }
     place(top,b); top.style.border = STYLE === 'editorial' && flat ? `${2*s}px solid #F2F0EB` : '0';
@@ -1324,7 +1372,7 @@ async function seekLook(t) {
   const lab = $('label'), name = shot.label;
   lab.style.display = name?.name && name.role && t-shot.from<3 && !card && !end && t>=HEADLINE_UNTIL ? 'block' : 'none';
   if (name?.name && name.role) { lab.querySelector('.n').textContent = name.name; lab.querySelector('.r').textContent = name.role;
-    lab.style.left = 72*SW/1080+'px'; lab.style.top = (news ? G.spk.y+G.spk.h-160*s : 300*SH9/1920)+'px';
+    lab.style.left = 72*SW/1080+'px'; lab.style.top = (news ? G.spk.y+G.spk.h-160*s : Math.max(300*SH9/1920,sourceTagBottom()))+'px';
     lab.style.background = news ? 'rgba(17,17,17,.85)' : 'transparent'; lab.style.transform = 'none'; lab.style.opacity = 1; }
   $('vig').style.display = 'none'; $('prog').style.display = 'none';
   const grain = $('grain'), fr = Math.floor(t*FPS); grain.style.display = LOOK.grain ? 'block' : 'none';
@@ -1388,8 +1436,8 @@ window.seek = async function(t) {
   // visual (top half in 9x16, full frame otherwise)
   $('credit').textContent = '';
   if (G.top) {
-    const v = D.visuals[shot.visual], W = G.win || G.top, BW = W.w, BH = W.h, tw = $('topWin');
-    tw.style.width = BW + 'px'; tw.style.height = BH + 'px'; tw.classList.toggle('cut', !!G.win);
+    const v = D.visuals[shot.visual], W = visualWindow(G, v), BW = W.w, BH = W.h, tw = $('topWin');
+    tw.style.top = W.y + 'px'; tw.style.width = BW + 'px'; tw.style.height = BH + 'px'; tw.classList.toggle('cut', !!G.win);
     let vsrc = v.src;
     const d = shot.to-shot.from;
     // a depth move plays once across the shot; stock video loops
@@ -1411,9 +1459,12 @@ window.seek = async function(t) {
     $('credit').style.top = (SOURCE_CONTEXT ? Math.max(sourceTagBottom(), creditY) : creditY) + 'px';
   }
   if (G.gfx) {
-    const half = ASPECT==='9x16' && G.gfx.h < SH9*.75, s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
-    const inner = $('gfxIn'), y = shot.graphic?.kind === 'funnel' ? (G.gfx.h-960*s)/2
+    const half = ASPECT==='9x16' && G.gfx.h < SH9*.75; let s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
+    const inner = $('gfxIn'); let y = shot.graphic?.kind === 'funnel' ? (G.gfx.h-960*s)/2
       : half ? 0 : Math.max(0,(G.gfx.h-150-960*s)/2);
+    const [first, last] = graphicRows(shot.graphic), clear = sourceTagBottom() - G.gfx.y;
+    if (SOURCE_CONTEXT && y + first*s < clear) {   // start below the date label, smaller only when the panel is too short
+      s = Math.min(s, (G.gfx.h - 48 - clear)/(last-first)); y = clear - first*s; }
     inner.style.transform = `translate(${(G.gfx.w-1080*s)/2}px,${y}px) scale(${s})`;
     drawGraphic({...shot.graphic, id: 'g'+shot.idx, from: shot.from}, t, inner);
     if (D.logo && shot.graphic.kind === 'endcard') await inner.querySelector('.g-logo').decode().catch(() => {});
@@ -1445,7 +1496,7 @@ window.seek = async function(t) {
     hook.style.opacity = D.hookUntil > 0 ? easeOut(lin(t, 0, .35)) : 0; pill.style.opacity = 0; }
   else { hook.style.opacity = 0; pill.firstChild.innerHTML = D.hookHtml; pill.style.opacity = hookOn ? hp : 0;
          let py = G.pill; const h = pill.offsetHeight;
-         if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= 100 ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
+         if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= Math.max(100, sourceTagBottom() + h*.05) ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
          if (ASPECT === '9x16') py = clamp(py, 150 + h*.02, 1440 - h*1.02);
          if (SOURCE_CONTEXT) py = Math.max(py, sourceTagBottom() + h*.05);
          pill.style.top = py+'px';
@@ -1497,7 +1548,7 @@ window.seek = async function(t) {
     lab.style.display = 'block'; lab.querySelector('.n').textContent = LB.name; lab.querySelector('.r').textContent = LB.role || '';
     lab.querySelector('.r').style.display = LB.role ? '' : 'none';
     lab.style.left = (ASPECT === '1x1' || ASPECT === '4x5' ? 60 : 90) + 'px';
-    lab.style.top = (ASPECT === '9x16' ? clamp(G.cap-230, 150, 1416-lab.offsetHeight) : G.cap-190) + 'px';
+    lab.style.top = (ASPECT === '9x16' ? clamp(G.cap-230, Math.max(150, sourceTagBottom()), 1416-lab.offsetHeight) : G.cap-190) + 'px';
     lab.style.opacity = x; lab.style.transform = ASPECT === '9x16' ? `translateY(${(1-x)*24}px)` : `translateX(${(1-x)*-30}px)`; }
   else lab.style.display = 'none';
 
