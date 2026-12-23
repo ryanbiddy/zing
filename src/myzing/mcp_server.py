@@ -1995,29 +1995,21 @@ def h_factory_run(project: str, no_sync_check: bool = False, offset: float | Non
 
 
 def h_factory_status(project: str) -> dict[str, Any]:
-    from myzing.factory import jobs, pipeline
+    from myzing.factory import pipeline
     from myzing.factory.tools import FactoryError
     root = Path(project).expanduser().resolve()
     if not (root / "factory.json").is_file():
         return _err(f"{root} is not a factory project")
-    # A worker can publish its final report and unregister during the read.
-    # Rebuild the report once on a mismatch, without holding the lock over I/O.
-    for _ in range(2):
-        try:
-            result = pipeline.status(root)
-            with _JOBS_LOCK:
-                running = str(root) in _FACTORY_JOBS
-            if not running and result.get("state") == "running":
-                running = jobs.active(root)
-        except (FactoryError, OSError, ValueError) as exc:
-            return _err(str(exc))
-        if running or result.get("state") != "running":
-            break
-    else:
-        result["state"] = "interrupted"
-        result["hint"] = "The run stopped without finishing; factory_run resumes where it left off."
-    result["running"] = running
-    if not running and (error := pipeline.run_error(result)):
+
+    def here():
+        with _JOBS_LOCK:
+            return str(root) in _FACTORY_JOBS
+
+    try:
+        result = pipeline.live_status(root, here)
+    except (FactoryError, OSError, ValueError) as exc:
+        return _err(str(exc))
+    if not result["running"] and (error := pipeline.run_error(result)):
         return {**result, **_err(error)}
     return _ok(**result)
 
