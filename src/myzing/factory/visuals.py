@@ -49,7 +49,7 @@ from PIL import Image, ImageDraw, ImageFont
 from . import tools
 from .network import Network
 from .plan import visual_id
-from .tools import KEY_NAMES, FactoryError, run
+from .tools import KEY_NAMES, FactoryError, numbered, run
 
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
@@ -1049,7 +1049,7 @@ def _capture_site(ctx, url: str, folder: Path, rel: float, why: str, scroll: boo
     if scroll and res.get("ok") and res.get("frames") and not res.get("blocked"):
         mp4 = folder / f"scroll_{hid}.mp4"
         try:
-            run(str(FFMPEG), "-v", "error", "-y", "-framerate", "30", "-i", str(frames / "f%04d.jpg"),
+            run(str(FFMPEG), "-v", "error", "-y", "-framerate", "30", "-i", numbered(frames, "f%04d.jpg"),
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
                             "-movflags", "+faststart", str(mp4), capture_output=True, timeout=180)
             info = probe_video(mp4)

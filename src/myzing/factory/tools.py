@@ -197,6 +197,11 @@ def process(argv, **kwargs):
                 raise Stopped
 
 
+def numbered(folder: Path, name: str) -> str:
+    """A frame pattern for FFmpeg, which also reads a % in the folder's own path as a number field."""
+    return str(Path(folder)).replace("%", "%%") + os.sep + name
+
+
 def run(*argv, **kwargs) -> subprocess.CompletedProcess:
     argv = [str(a) for a in argv]
     kwargs.setdefault("check", True)

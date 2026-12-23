@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import render
-from .tools import FactoryError, ffmpeg, run
+from .tools import FactoryError, ffmpeg, numbered, run
 
 
 def srt(path: Path, cues: list[dict]):
@@ -131,7 +131,7 @@ def export(clipdir: Path, shape: str = "9x16", pack: str = "desk", *, out: Path 
                 render.capture(data, work / f"{layer}.json", images, layer=layer)
                 codec = ("-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16") \
                     if layer == "overlay" else ("-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart")
-                run(ffmpeg(), "-v", "error", "-y", "-framerate", fps, "-i", images / "%05d.png", "-frames:v", frames,
+                run(ffmpeg(), "-v", "error", "-y", "-framerate", fps, "-i", numbered(images, "%05d.png"), "-frames:v", frames,
                     "-an", *codec, out / file)
             run(ffmpeg(), "-v", "error", "-y", "-i", d / "cut.mp4", "-map", "0:a:0", "-vn", "-af",
                 render.audio_filter(data), "-t", duration,
