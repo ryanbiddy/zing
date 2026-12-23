@@ -62,7 +62,7 @@ def new(directory: Path, *, frame=None, video=None, at=None, style=None) -> dict
             image = Path(temp) / "frame.png"
             try:
                 run(ffmpeg(), "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
-                    "-ss", at, "-i", source, "-map", "0:v:0", "-frames:v", 1, image,
+                    "-ss", at, "-i", source, "-map", "0:v:0", "-frames:v", 1, "-update", 1, image,
                     capture_output=True, timeout=120)
             except subprocess.CalledProcessError as exc:
                 raise CoverError("Cannot extract frame. Check the video and timestamp. " +

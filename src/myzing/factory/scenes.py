@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-from myzing.project.locking import project_lock
+from myzing.match.process import run_lock
 
 STYLE = "cinematic still, shallow depth of field, moody, 9:16, the subject fills the frame from top to bottom"
 FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
@@ -143,7 +143,8 @@ def attach(d: Path, rid: str, file: Path, *, kind: str, made_with: str, source="
     entry = {"file": name, "kind": kind, "made_with": made_with.strip(), "source": source.strip(),
              "license": license.strip(), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
              "width": width, "height": height, "request_sha256": _signature(req)}
-    with project_lock(folder):
+    with run_lock(folder, folder=".scene-job",
+                  busy_message="Another image is being attached to this clip. Try again in a moment."):
         manifest = _read(folder / "manifest.json", {})
         tmp = NamedTemporaryFile(dir=folder, delete=False)
         try:

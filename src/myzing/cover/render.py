@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from myzing.factory.tools import node_sidecar, run, sidecar_env
-from myzing.project.locking import project_lock
+from myzing.match.process import run_lock
 from myzing.render.hyperframes_publish import atomic_publish
 
 from . import CoverError, data_path
@@ -114,7 +114,8 @@ def render(directory: Path, *, style="all", size="all", scale=1, format="jpg") -
         publish = [*filenames, "sheet.jpg", "receipt.json"]
         if any(source == (directory / "out" / name).resolve() for name in publish):
             raise CoverError("Move the source frame outside the output filenames before rendering.")
-        with project_lock(directory):
+        with run_lock(directory, folder=".cover-job",
+                      busy_message="Another cover render is saving to this directory. Try again in a moment."):
             _publish(directory, scratch, publish)
     out = directory / "out"
     return {"files": [str(out / name) for name in filenames], "sheet": str(out / "sheet.jpg"),
