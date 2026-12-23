@@ -1437,6 +1437,8 @@ def story_record(clipdir: Path, vid: str, value: dict) -> dict:
                           and (visdir / c["path"]).resolve() == selected), {})
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         candidate = {}
+    if candidate and "rights" not in candidate:          # the pick's "unknown" stands in for a missing label
+        value = {k: v for k, v in value.items() if k != "rights"}
     return {**value, **candidate}
 
 
@@ -1452,9 +1454,12 @@ def story_asset(clipdir: Path, vid: str, value: dict) -> bool:
     if re.search(r"\b(nc|nd)\b|non[- ]?commercial|no[- ]?deriv",
                  f"{record.get('license') or ''} {record.get('license_url') or ''}", re.I):
         return False
+    # The search saw the item's description, which the manifest does not keep, so its doubt stands.
+    if record.get("rights") not in (None, "cleared", "attribution"):
+        return False
     if record.get("source") or record.get("license") or record.get("license_url"):
-        try:
-            rights = rights_for({"source": "", "title": "", **record})[0]
+        try:                                             # a loc license is the item's rights advisory
+            rights = rights_for({"source": "", "title": "", "rights_advisory": record.get("license"), **record})[0]
         except (KeyError, TypeError, AttributeError, ValueError):
             return False
     else:
