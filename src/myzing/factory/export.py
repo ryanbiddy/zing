@@ -94,7 +94,7 @@ def compare(out: Path, reference: Path, samples: list[int], fps: int) -> list[di
         dest = reference / f"composite-{f}.png"
         run(ffmpeg(), "-v", "error", "-y", "-ss", at, "-i", out / "speaker.mp4", "-ss", at,
             "-i", out / "overlay.mov", "-filter_complex", "[0:v][1:v]overlay=format=rgb:alpha=straight",
-            "-frames:v", 1, "-threads", 1, dest)
+            "-frames:v", 1, "-threads", 1, "-update", 1, dest)
         with Image.open(dest) as a, Image.open(reference / f"{f + 1:05d}.png") as b:
             diff = np.asarray(a.convert("RGB"), dtype=np.float32) - np.asarray(b.convert("RGB"), dtype=np.float32)
         mse = float(np.mean(diff * diff))

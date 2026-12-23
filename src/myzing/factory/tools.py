@@ -198,7 +198,9 @@ def process(argv, **kwargs):
 
 
 def numbered(folder: Path, name: str) -> str:
-    """A frame pattern for FFmpeg, which also reads a % in the folder's own path as a number field."""
+    """A frame pattern for FFmpeg, which also reads a % in the folder's own path as a number field.
+
+    A single picture needs ``-update 1`` instead, which takes its path literally."""
     return str(Path(folder)).replace("%", "%%") + os.sep + name
 
 

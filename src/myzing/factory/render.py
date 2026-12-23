@@ -653,7 +653,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     tall = shape == "9x16"
     tools.run(ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf",
         f"fps=1/2.5,scale={180 if tall else 240}:-1,tile={10 if tall else 6}x{2 if tall else 4}",
-        "-frames:v", "1", str(sheet), check=False)
+        "-frames:v", "1", "-update", "1", str(sheet), check=False)
     for f in frames.glob("*.jpg"):                     # the mp4 is the product; 2k JPEGs per clip are not
         f.unlink()
     frames.rmdir()

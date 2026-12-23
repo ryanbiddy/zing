@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from myzing.factory import cut, export, render
 
@@ -59,3 +60,55 @@ def test_export_reads_captured_layers_inside_a_percent_folder(folder, monkeypatc
     monkeypatch.setattr(export, "run", run)
     with pytest.raises(Stop):
         export.export(folder)
+
+
+def written(argv):
+    """The path FFmpeg writes one picture to: the image writer expands %d unless -update makes the name literal."""
+    literal = ("-update", "1") in zip(map(str, argv), map(str, argv[1:]))
+    return Path(str(argv[-1]) if literal else str(argv[-1]) % 1)
+
+
+@pytest.fixture
+def numbered_folder(tmp_path):
+    """50%done holds %d, which FFmpeg fills in even where the file name has no number."""
+    d = tmp_path / "50%done" / "clip01"
+    d.mkdir(parents=True)
+    return d
+
+
+def test_cover_frame_is_extracted_into_its_own_folder(numbered_folder, monkeypatch):
+    from myzing.cover import CoverError, starter
+    video = numbered_folder / "episode.mp4"
+    video.write_bytes(b"video")
+    seen = []
+    monkeypatch.setattr(starter, "ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(starter, "run", lambda *a, **k: seen.append((Path(str(a[-1])), written(a))))
+    with pytest.raises(CoverError, match="No frame at that time"):
+        starter.new(numbered_folder / "cover", video=video, at=1)
+    (asked, got), = seen
+    assert got == asked
+
+
+def test_pick_thumbnail_and_contact_sheet_stay_in_their_folder(numbered_folder, monkeypatch):
+    from myzing.factory import pick, tools
+    seen = []
+
+    def still(*argv, **kwargs):
+        seen.append(written(argv))
+        Image.new("RGB", (64, 64)).save(numbered_folder / "option.pick.jpg")
+    monkeypatch.setattr(pick, "ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(pick, "run", still)
+    pick._thumb(numbered_folder / "option.mp4")
+    assert seen == [numbered_folder / "option.pick.jpg"]
+
+    def sheet(*argv, **kwargs):
+        assert written(argv).parent == numbered_folder and "sheet" in written(argv).name
+        raise Stop
+    monkeypatch.setattr(render, "scene_data", lambda *a, **k: {"duration": 1, "shots": []})
+    monkeypatch.setattr(render, "check_brief", lambda *a: None)
+    monkeypatch.setattr(render, "capture", lambda *a, **k: None)
+    monkeypatch.setattr(render, "ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(render, "run", lambda *a, **k: Path(a[-1]).write_bytes(b"video"))
+    monkeypatch.setattr(tools, "run", sheet)
+    with pytest.raises(Stop):
+        render.render(numbered_folder)
