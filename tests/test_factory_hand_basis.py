@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from myzing.factory import pipeline, transcript_sync
+from myzing.factory import pipeline, scout, transcript_sync
 from myzing.factory.tools import FactoryError
 
 
@@ -80,3 +80,77 @@ def test_a_full_run_keeps_the_moved_pick(project, monkeypatch):
     moments = pipeline._moments(project, None, project / "ep.mp4", cfg, lambda m: None)
     assert 1690 <= moments[0]["start"] <= 1700 and moments[0]["end"] > 1770
     assert pipeline.load_moments(project)["moments"][0]["start"] == moments[0]["start"]
+
+
+def test_a_later_manual_offset_moves_the_pick_and_rebuilds_its_clip(project, monkeypatch):
+    """Without a speech model the check is skipped; the person sees the wrong words and gives the offset."""
+    pipeline.add_clip(project, 100, 140, basis="transcript")
+    pipeline.add_clip(project, 300, 340)
+    monkeypatch.setattr(transcript_sync, "check", lambda *a, **k: {"status": "skipped", "method": "no_cached_model"})
+    monkeypatch.setattr(pipeline, "_shift_transcript", lambda *args: None)
+    cfg = pipeline._read(project / "factory.json")
+    pipeline._sync_transcript(project, project / "ep.mp4", cfg, [], lambda m: None)
+    data = pipeline.load_moments(project)
+    data["moments"] = [{**m, "snapped": True, "start": m["start"] + 2} for m in data["moments"]]     # a finished run snapped both
+    pipeline._write(project / "moments.json", data)
+    for clip in ("clip01", "clip02"):
+        pipeline._write(project / clip / "plan.json", {})
+        pipeline._write(project / "answers" / f"{clip}-plan.json", {})
+    for offset in (300.0, 300.0, 322.5):                       # repeating an offset changes nothing; a new one replaces it
+        pipeline.configure_sync(project, offset=offset)
+        first, second = pipeline.load_moments(project)["moments"]
+        assert (first["start"], first["end"]) == (100 + offset, 140 + offset) and "snapped" not in first
+        assert (second["start"], second["end"], second["snapped"]) == (302, 340, True)
+    assert not (project / "clip01").exists() and not (project / "answers" / "clip01-plan.json").exists()
+    assert (project / "clip02" / "plan.json").is_file() and (project / "answers" / "clip02-plan.json").is_file()
+    pipeline.trim(project, "clip01", 500, 540)                 # moved by hand on the video, so it stops following
+    pipeline.configure_sync(project, offset=10.0)
+    assert pipeline.load_moments(project)["moments"][0]["start"] == 500
+
+
+def test_turning_the_check_off_keeps_an_offset_already_applied(project):
+    cfg = pipeline._read(project / "factory.json")
+    pipeline._write(project / "factory.json", {**cfg, "transcript_sync": {"status": "matched"}, "transcript_offset": 30.0})
+    pipeline.add_clip(project, 100, 140, basis="transcript")
+    pipeline.configure_sync(project, no_sync_check=True)
+    m = pipeline.load_moments(project)["moments"][0]
+    assert (m["start"], m["end"]) == (130, 170)
+
+
+def test_an_offset_before_the_video_starts_is_clamped_or_refused(project, monkeypatch):
+    monkeypatch.setattr(pipeline, "_shift_transcript", lambda *args: None)
+    pipeline.add_clip(project, 0, 60, basis="transcript")
+    pipeline.add_clip(project, 10, 50, basis="transcript")
+    pipeline.configure_sync(project, offset=-50.0)
+    first, second = pipeline.load_moments(project)["moments"]
+    assert (first["start"], first["end"]) == (0, 10) and "timing_error" not in first
+    assert "before the start" in second["timing_error"]
+    pipeline.configure_sync(project, offset=-5.0)
+    first, second = pipeline.load_moments(project)["moments"]
+    assert (first["start"], first["end"], second["start"], second["end"]) == (0, 55, 5, 45) and "timing_error" not in second
+
+
+def test_an_offset_leaves_words_heard_from_the_video_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(transcript_sync, "duration", lambda media: 1000.0)
+    media, captions = tmp_path / "ep.mp4", tmp_path / "ep.json"
+    media.write_bytes(b"x")
+    pipeline._write(captions, [{"s": 0.0, "e": 60.0, "text": "One long cue."}])
+    root = tmp_path / "captions only"
+    pipeline.init(root, media, transcript=captions)
+    heard = [{"w": "One", "s": 300.0, "e": 301.0}]
+    pipeline._write(root / "words.json", heard)                  # what a run transcribes for its picks
+    pipeline.configure_sync(root, offset=300.0)
+    assert pipeline._read(root / "transcript.json")[0]["s"] == 300 and pipeline._read(root / "words.json") == heard
+    pipeline._write(captions, [{"w": "One", "s": 0.0, "e": 1.0}])
+    root = tmp_path / "word transcript"
+    pipeline.init(root, media, transcript=captions)
+    pipeline.configure_sync(root, offset=300.0)
+    assert pipeline._read(root / "words.json") == heard          # supplied words follow the supplied transcript
+
+
+def test_snapping_never_drops_the_end_of_a_reviewed_quote():
+    words = [{"w": "done." if i == 45 else f"w{i}", "s": float(i), "e": i + .9} for i in range(100)]
+    pick = {"start": 0.0, "end": 60.0}
+    assert scout.snap(pick, words)["end"] == 45.95                       # a hand pick on the video backs up to a sentence
+    kept = scout.snap({**pick, "transcript": {"start": 0.0, "end": 60.0, "offset": 0.0}}, words)
+    assert kept["end"] == 59.95

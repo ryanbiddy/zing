@@ -152,6 +152,7 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     if transcript:
         segments, words = source.load_transcript(Path(transcript))
         settings["transcript_offset"] = offset or 0.0
+        settings["transcript_words"] = words is not None
         settings["transcript_sync"] = ({"status": "skipped", "method": "offset"} if offset is not None else
                                        {"status": "skipped", "method": "disabled"} if settings.get("no_sync_check") else
                                        {"status": "pending"})
@@ -225,7 +226,8 @@ def _transcript(project: Path, media: Path, say, vocab: list[str] | None = None)
 def _shift_transcript(project: Path, media: Path, offset: float) -> list[dict]:
     duration = transcript_sync.duration(media)
     originals = {}
-    for name in ("transcript", "words"):
+    heard = _read(project / "factory.json", {}).get("transcript_words") is False   # words a run heard are already in video time
+    for name in ("transcript",) if heard else ("transcript", "words"):
         path = project / f"{name}.unsynced.json"
         rows = _read(path) if path.is_file() else _read(project / f"{name}.json")
         if rows is not None:
@@ -263,7 +265,9 @@ def configure_sync(project: Path, *, no_sync_check: bool = False, offset: float 
         Judge(project).forget("scout")
     elif cfg["transcript_sync"].get("status") == "pending":
         _restore_transcript(project)
-    _rebase_moments(project, offset or 0.0)
+    # Turning the check off keeps an offset already applied to the transcript, so the picks keep it too.
+    pending = cfg["transcript_sync"].get("status") == "pending"
+    _rebase_moments(project, offset if offset is not None else 0.0 if pending else cfg.get("transcript_offset") or 0.0)
     cfg.update(no_sync_check=no_sync_check,
                transcript_sync={"status": "skipped", "method": "offset" if offset is not None else "disabled"})
     _write(project / "factory.json", cfg)
@@ -461,6 +465,7 @@ def add_clip(project: Path, start, end, hook: str = "", *, basis: str = "video")
     elif basis == "transcript":
         offset = _read(project / "factory.json", {}).get("transcript_offset") or 0.0
         moment["start"], moment["end"] = check_range(project, a + offset, b + offset)
+        moment["transcript"] = {"start": a, "end": b, "offset": offset}
     data = {"moments": [], "bench": [], **load_moments(project)}
     data["moments"] = data.get("moments", []) + [moment]
     _write(project / "moments.json", data)
@@ -468,16 +473,38 @@ def add_clip(project: Path, start, end, hook: str = "", *, basis: str = "video")
 
 
 def _rebase_moments(project: Path, offset: float) -> None:
-    """Hand picks timed against the transcript move by the offset the sync check found (once)."""
+    """Hand picks timed against the transcript follow it: always its own times plus the offset in use, never a sum."""
     data = load_moments(project)
-    moved = False
-    for m in data.get("moments", []):
+    changed = []
+    for i, m in enumerate(data.get("moments", []), 1):
         if m.get("basis") == "transcript":
-            m["start"], m["end"] = round(m["start"] + offset, 3), round(m["end"] + offset, 3)
+            m["transcript"] = {"start": m["start"], "end": m["end"], "offset": None}
             del m["basis"]
-            moved = True
-    if moved:
+        own = m.get("transcript")
+        if not own or own["offset"] == offset:
+            continue
+        for key in ("snapped", "scout_start", "scout_end", "timing_error"):
+            m.pop(key, None)
+        m["start"], m["end"] = max(0.0, round(own["start"] + offset, 3)), round(own["end"] + offset, 3)
+        if m["end"] - m["start"] < HAND[0]:
+            m["timing_error"] = "The transcript offset puts this pick before the start of the video."
+        own["offset"] = offset
+        changed.append(f"clip{i:02d}")
+    if changed:
         _write(project / "moments.json", data)
+    for clip in changed:
+        _forget_clip(project, clip)
+
+
+def _forget_clip(project: Path, clip: str) -> None:
+    """The words changed, so every judgment on them goes, with the clip built from them."""
+    judge = Judge(project)
+    for kind in ("plan", "copy", "pick", "context"):
+        judge.forget(f"{clip}-{kind}")
+    shutil.rmtree(project / clip, ignore_errors=True)
+    ratings = _read(project / "ratings.json", {})
+    if ratings.pop(clip, None) is not None:
+        _write(project / "ratings.json", ratings)
 
 
 def make_bench(project: Path, index: int) -> str:
@@ -502,16 +529,10 @@ def trim(project: Path, clip: str, start, end) -> str:
     if m.get("spans"):
         raise FactoryError(f"{clip} is a film made of several parts; trim it with redo scout instead")
     a, b = check_range(project, start, end)
-    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error")},
+    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error", "transcript")},
                               "start": a, "end": b}
     _write(project / "moments.json", data)
-    judge = Judge(project)
-    for kind in ("plan", "copy", "pick", "context"):         # the words changed, so every judgment on them goes
-        judge.forget(f"{clip}-{kind}")
-    shutil.rmtree(project / clip, ignore_errors=True)
-    ratings = _read(project / "ratings.json", {})
-    if ratings.pop(clip, None) is not None:
-        _write(project / "ratings.json", ratings)
+    _forget_clip(project, clip)
     return clip
 
 
