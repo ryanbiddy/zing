@@ -286,7 +286,7 @@ def run(argv: list[str]) -> int:
             result = pipeline.live_status(args.project)
         elif args.command == "answer":
             text = sys.stdin.read() if args.answer == "-" else Path(args.answer).read_text(encoding="utf-8")
-            with jobs.claim(args.project):
+            with jobs.claim(args.project, brief=True):
                 result = pipeline.answer(args.project, args.task, text)
         elif args.command == "clip":
             if args.bench is not None:

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from myzing.storage import _replace, _write_atomic
 
-from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
+from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, provenance, render, review, scenes, scout, source, transcript_sync, visuals
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
 
@@ -91,8 +91,8 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     project, media = Path(project).resolve(), Path(media).resolve()
     if not media.is_file():
         raise FactoryError(f"media not found: {media}")
-    if not isinstance(rights, str) or rights not in campaign.RIGHTS:
-        raise FactoryError(f"rights must be one of {', '.join(campaign.RIGHTS)}")
+    if not isinstance(rights, str) or rights not in {**campaign.RIGHTS, **provenance.RIGHTS}:
+        raise FactoryError(f"rights must be one of {', '.join({**campaign.RIGHTS, **provenance.RIGHTS})}")
     rules = None
     if brief is not None:
         rules = campaign.validate(dict(brief)) if isinstance(brief, dict) else campaign.load(Path(brief).expanduser())
@@ -152,6 +152,7 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     if transcript:
         segments, words = source.load_transcript(Path(transcript))
         settings["transcript_offset"] = offset or 0.0
+        settings["transcript_words"] = words is not None
         settings["transcript_sync"] = ({"status": "skipped", "method": "offset"} if offset is not None else
                                        {"status": "skipped", "method": "disabled"} if settings.get("no_sync_check") else
                                        {"status": "pending"})
@@ -225,7 +226,8 @@ def _transcript(project: Path, media: Path, say, vocab: list[str] | None = None)
 def _shift_transcript(project: Path, media: Path, offset: float) -> list[dict]:
     duration = transcript_sync.duration(media)
     originals = {}
-    for name in ("transcript", "words"):
+    heard = _read(project / "factory.json", {}).get("transcript_words") is False   # words a run heard are already in video time
+    for name in ("transcript",) if heard else ("transcript", "words"):
         path = project / f"{name}.unsynced.json"
         rows = _read(path) if path.is_file() else _read(project / f"{name}.json")
         if rows is not None:
@@ -263,6 +265,9 @@ def configure_sync(project: Path, *, no_sync_check: bool = False, offset: float 
         Judge(project).forget("scout")
     elif cfg["transcript_sync"].get("status") == "pending":
         _restore_transcript(project)
+    # Turning the check off keeps an offset already applied to the transcript, so the picks keep it too.
+    pending = cfg["transcript_sync"].get("status") == "pending"
+    _rebase_moments(project, offset if offset is not None else 0.0 if pending else cfg.get("transcript_offset") or 0.0)
     cfg.update(no_sync_check=no_sync_check,
                transcript_sync={"status": "skipped", "method": "offset" if offset is not None else "disabled"})
     _write(project / "factory.json", cfg)
@@ -287,6 +292,8 @@ def _sync_transcript(project: Path, media: Path, cfg: dict, segments: list[dict]
             say(f"Zing skipped the transcript sync check because {why[saved['method']]}.")
             if saved.get("error"):
                 say(saved["error"])
+        if saved.get("status") != "failed":  # a manual --offset can still resolve a mismatch
+            _rebase_moments(project, offset)
         cfg.update(transcript_offset=offset, transcript_sync=saved)
         _write(project / "factory.json", cfg)
     if saved.get("status") == "failed":
@@ -303,6 +310,8 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
     if not data.get("scouted"):
         segments = _transcript(project, media, say, cfg.get("vocab"))     # also what clips are picked from by hand
         segments = _sync_transcript(project, media, cfg, segments, say)
+        data = load_moments(project)                # the sync check may have moved hand picks timed to the transcript
+        moments = data.get("moments", [])
     if not data.get("scouted") and cfg["moments"]:
         _checkpoint(stop)
         n = cfg["moments"]
@@ -439,15 +448,63 @@ def check_range(project: Path, start, end) -> tuple[float, float]:
     return round(a, 2), round(min(b, last + 1) if last is not None else b, 2)
 
 
-def add_clip(project: Path, start, end, hook: str = "") -> str:
-    """Add a clip picked by hand; the next run snaps it to sentences, cuts and plans it. Returns its clip id."""
+def add_clip(project: Path, start, end, hook: str = "", *, basis: str = "video") -> str:
+    """Add a clip picked by hand; the next run snaps it to sentences, cuts and plans it. Returns its clip id.
+
+    basis "transcript" means the times come from the supplied transcript, not the video: they move with the
+    transcript when the sync check (or an explicit offset) shifts it."""
     project = Path(project).resolve()
+    if basis not in ("video", "transcript"):
+        raise FactoryError("basis must be video or transcript")
     a, b = check_range(project, start, end)
+    sync = _read(project / "factory.json", {}).get("transcript_sync") or {}
+    moment = {"hook": str(hook or "").strip()[:120], "why": "picked by hand", "topic": "", "score": "",
+              "start": a, "end": b, "by": "hand"}
+    if basis == "transcript" and sync.get("status") in {"pending", "failed"}:
+        moment["basis"] = "transcript"
+    elif basis == "transcript":
+        offset = _read(project / "factory.json", {}).get("transcript_offset") or 0.0
+        moment["start"], moment["end"] = check_range(project, a + offset, b + offset)
+        moment["transcript"] = {"start": a, "end": b, "offset": offset}
     data = {"moments": [], "bench": [], **load_moments(project)}
-    data["moments"] = data.get("moments", []) + [{"hook": str(hook or "").strip()[:120], "why": "picked by hand",
-                                                  "topic": "", "score": "", "start": a, "end": b, "by": "hand"}]
+    data["moments"] = data.get("moments", []) + [moment]
     _write(project / "moments.json", data)
     return f"clip{len(data['moments']):02d}"
+
+
+def _rebase_moments(project: Path, offset: float) -> None:
+    """Hand picks timed against the transcript follow it: always its own times plus the offset in use, never a sum."""
+    data = load_moments(project)
+    changed = []
+    for i, m in enumerate(data.get("moments", []), 1):
+        if m.get("basis") == "transcript":
+            m["transcript"] = {"start": m["start"], "end": m["end"], "offset": None}
+            del m["basis"]
+        own = m.get("transcript")
+        if not own or own["offset"] == offset:
+            continue
+        for key in ("snapped", "scout_start", "scout_end", "timing_error"):
+            m.pop(key, None)
+        m["start"], m["end"] = max(0.0, round(own["start"] + offset, 3)), round(own["end"] + offset, 3)
+        if m["end"] - m["start"] < HAND[0]:
+            m["timing_error"] = "The transcript offset puts this pick before the start of the video."
+        own["offset"] = offset
+        changed.append(f"clip{i:02d}")
+    if changed:
+        _write(project / "moments.json", data)
+    for clip in changed:
+        _forget_clip(project, clip)
+
+
+def _forget_clip(project: Path, clip: str) -> None:
+    """The words changed, so every judgment on them goes, with the clip built from them."""
+    judge = Judge(project)
+    for kind in ("plan", "copy", "pick", "context"):
+        judge.forget(f"{clip}-{kind}")
+    shutil.rmtree(project / clip, ignore_errors=True)
+    ratings = _read(project / "ratings.json", {})
+    if ratings.pop(clip, None) is not None:
+        _write(project / "ratings.json", ratings)
 
 
 def make_bench(project: Path, index: int) -> str:
@@ -472,16 +529,10 @@ def trim(project: Path, clip: str, start, end) -> str:
     if m.get("spans"):
         raise FactoryError(f"{clip} is a film made of several parts; trim it with redo scout instead")
     a, b = check_range(project, start, end)
-    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error")},
+    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error", "transcript")},
                               "start": a, "end": b}
     _write(project / "moments.json", data)
-    judge = Judge(project)
-    for kind in ("plan", "copy", "pick", "context"):         # the words changed, so every judgment on them goes
-        judge.forget(f"{clip}-{kind}")
-    shutil.rmtree(project / clip, ignore_errors=True)
-    ratings = _read(project / "ratings.json", {})
-    if ratings.pop(clip, None) is not None:
-        _write(project / "ratings.json", ratings)
+    _forget_clip(project, clip)
     return clip
 
 

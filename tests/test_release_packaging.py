@@ -23,7 +23,7 @@ def test_release_versions_match_every_surface():
     from myzing import __version__
     assert version == __version__
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert load("release_notes").notes(version, text)
+    assert load("release_notes").notes(version, text[text.index(f"\n## {version}\n"):])
 
 
 @pytest.mark.parametrize("surface", ["runtime", "registry", "package", "mcpb", "prompt", "lock", "pin"])
@@ -53,12 +53,17 @@ def test_release_notes_cli_creates_destination_and_appends_version(tmp_path, mon
     destination = tmp_path / "new" / "reports" / "release.md"
     output = tmp_path / "github-output"
     output.write_text("previous=value\n", encoding="utf-8")
+    # Work after this release may sit in Unreleased until it is folded; the CLI refuses that (see notes()).
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    changelog = changelog[changelog.index(f"\n## {module.release_version()}\n"):]
+    (tmp_path / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+    monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.setattr("sys.argv", ["release_notes.py", "--output", str(destination),
                                      "--github-output", str(output)])
     module.main()
 
     version = module.release_version()
-    expected = module.notes(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    expected = module.notes(version, changelog)
     assert destination.read_text(encoding="utf-8") == expected
     assert output.read_text(encoding="utf-8") == f"previous=value\nversion={version}\n"
 

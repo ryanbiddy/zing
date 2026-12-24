@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import scenes
+from . import provenance, scenes
+from .plan import is_story_shot
 from .render import clip_timeline, theme
 
 KINDS = ("picture", "graphic", "quote", "name tag", "title")
@@ -133,8 +134,14 @@ def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
     if any(row["kind"] == "story" for row in items):
         kinds = (*kinds, "story")
     tag = cfg.get("scene_tag", True) if scene_tag is None else scene_tag
+    archive = provenance.receipt(d.parent, duration)
+    if archive:
+        hidden = [{"from": s["from"], "to": min(duration, s["to"])} for s in shots if is_story_shot(s)]
+        if hidden:
+            archive["source_context"]["hidden_during_story"] = hidden
     return {"duration": duration, "added": total, "share": round(total / duration, 2) if duration else 0,
             "by_kind": {k: _seconds([s for s in items if s["kind"] == k]) for k in kinds}, "items": items,
+            **archive,
             **({"scene_tag": "on" if tag else "off",
                 "skipped_scenes": [{"id": r["id"], "reason": r["status"]} for r in scene_rows if r["status"] != "attached"]}
                if scene_rows else {})}
