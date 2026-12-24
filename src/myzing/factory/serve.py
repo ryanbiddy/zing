@@ -110,7 +110,7 @@ class Studio:
             worker.join()
 
     def state(self) -> dict:
-        st = pipeline.status(self.project)
+        st = pipeline.live_status(self.project)
         if self.local_error:
             st.setdefault("error", self.local_error)
             self.local_error = ""

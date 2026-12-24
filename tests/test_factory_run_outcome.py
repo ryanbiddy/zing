@@ -84,6 +84,17 @@ def test_factory_without_a_worker_still_reports_interruption(project):
     assert pipeline.status(project)["state"] == "running"
 
 
+def test_cli_and_dashboard_report_a_stopped_run_as_interrupted(project, capsys):
+    """A run killed mid-way must not read as running, which also keeps the dashboard's Run button disabled."""
+    pipeline._write(project / "status.json", {"state": "running"})
+    with jobs.claim(project):
+        assert serve.Studio(project).state()["state"] == "running"
+    assert serve.Studio(project).state()["state"] == "interrupted"
+    assert command.run(["status", str(project)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["state"] == "interrupted" and result["running"] is False and result["hint"]
+
+
 def test_cli_run_is_visible_without_an_mcp_worker(project, monkeypatch):
     from myzing.factory.judge import Judge
 

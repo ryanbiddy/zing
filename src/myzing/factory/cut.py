@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
-from .tools import FactoryError, ffmpeg, ffprobe, run
+from .tools import FactoryError, ffmpeg, ffprobe, numbered, run
 
 FPS = 30
 SILENCE_DB, SILENCE_S, KEEP_S = -32, 0.3, 0.06
@@ -115,7 +115,7 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
     (d / "frames").mkdir(exist_ok=True)
     for f in (d / "frames").glob("*.jpg"):
         f.unlink()
-    run(ff, "-v", "error", "-y", "-i", d / "cut.mp4", "-q:v", "2", d / "frames" / "%05d.jpg")
+    run(ff, "-v", "error", "-y", "-i", d / "cut.mp4", "-q:v", "2", numbered(d / "frames", "%05d.jpg"))
     seg.unlink(missing_ok=True)
     (d / "seg.wav").unlink(missing_ok=True)
     def src(r):                                          # a kept range back in episode time
