@@ -342,6 +342,30 @@ def test_story_rechecks_restricted_licenses(clip, license, source):
     assert visuals.story_asset(clip, "person", value) is False
 
 
+@pytest.mark.parametrize("found, rights", [
+    ({"source": "nasa", "license": visuals.NASA_LICENSE, "creator": "NASA/JSC",
+      "desc": "Photo copyright Example Agency, used with permission."}, "unknown"),
+    ({"source": "nasa", "license": visuals.NASA_LICENSE, "creator": "NASA/JSC", "desc": "A crew."}, "cleared"),
+    ({"source": "loc", "license": "No known restrictions on publication.",
+      "rights_advisory": "No known restrictions on publication."}, "cleared"),
+    ({"source": "loc", "license": "see source page", "rights_advisory": ""}, "unknown"),
+])
+def test_story_uses_a_photo_only_when_its_search_cleared_it(clip, found, rights):
+    """The manifest drops the description and advisory that decided the rights, so both must still hold."""
+    folder = clip / "visuals" / "person"
+    folder.mkdir(exist_ok=True)
+    Image.new("RGB", (1600, 1000), "#446688").save(folder / "found.jpg")
+    c = visuals.cand(media_type="image", title="Example speaker", path=folder / "found.jpg", width=1600, height=1000,
+                     score=1, **found)
+    c["rights"], c["credit_text"] = visuals.rights_for(c)
+    assert c["rights"] == rights
+    query = visuals.Query({"query": "Example speaker"}, "photo", "context")
+    record, = visuals.finalize([c], query, folder, 1)
+    pipeline._write(clip / "visuals" / "manifest.json", {"person": [record]})
+    value = {"path": str(folder / "found.jpg"), "credit": record["credit_text"], "rights": record["rights"]}
+    assert visuals.story_asset(clip, "person", value) is (rights == "cleared")
+
+
 def test_selected_story_assets_survive_finalize_to_scene_and_receipt(clip):
     raw = read(clip / "plan.json")
     raw["visual_requests"] = read(clip / "visuals" / "requests.json")

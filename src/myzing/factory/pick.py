@@ -30,7 +30,7 @@ def _thumb(path: Path):
         still = p.with_suffix(".pick.jpg")
         for seek in (["-ss", "1.5"], []):
             if not still.exists():
-                run(ffmpeg(), "-v", "error", "-y", *seek, "-i", str(p), "-frames:v", "1", str(still), check=False)
+                run(ffmpeg(), "-v", "error", "-y", *seek, "-i", str(p), "-frames:v", "1", "-update", "1", str(still), check=False)
         p = still
     im = Image.open(p).convert("RGB")
     im.thumbnail((TW, TH))

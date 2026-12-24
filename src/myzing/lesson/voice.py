@@ -61,6 +61,8 @@ def _generate(
     if take:
         from .align import align
 
+        if Path(take).resolve() in [(directory / name).resolve() for name in ("narration.wav", "lesson.mp4")]:
+            raise LessonError(f"Rename {Path(take).name} first: Zing writes its own file with that name here")
         if music is not None and not Path(music).is_file():
             raise LessonError(f"Music file is missing: {music}")
         return align(directory, lesson, take, human)

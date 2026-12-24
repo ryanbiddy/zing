@@ -311,8 +311,7 @@ def test_mcp_frame_timestamp_schema_stays_numeric():
         tool.input_schema for tool in tools if tool.name == "get_frames"
     )
 
-    assert schema["properties"]["timestamps"] == {
-        "items": {"type": "number"},
-        "title": "Timestamps",
-        "type": "array",
-    }
+    timestamps = dict(schema["properties"]["timestamps"])
+    # The SDK generated this title until 2.4.
+    assert timestamps.pop("title", "Timestamps") == "Timestamps"
+    assert timestamps == {"items": {"type": "number"}, "type": "array"}

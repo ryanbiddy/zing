@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 
 from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
-from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, run, sidecar_env
+from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
 
 SHAPES = {"9x16": (1080, 1920), "4x5": (1080, 1350), "1x1": (1080, 1080), "16x9": (1920, 1080)}
 VIDEO = (".mp4", ".mov", ".webm", ".gif")
@@ -497,7 +497,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             for f in fd.glob("*.jpg"):
                 f.unlink()
             run(ffmpeg(), "-v", "error", "-y", "-i", moved or p, "-t", "20", "-vf", "fps=30" if moved or uhd else "fps=30,scale=1280:-2",
-                "-q:v", "3", fd / "%05d.jpg")
+                "-q:v", "3", numbered(fd, "%05d.jpg"))
             w, h = Image.open(fd / "00001.jpg").size
             visuals[vid] = {"dir": fd.resolve().as_uri(), "frames": len(list(fd.glob("*.jpg"))), "w": w, "h": h,
                             "credit": credit, "fit": v.get("fit"), **({"move": True} if moved else {})}
@@ -640,7 +640,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     uhd = data.get("scale", 1) == 2
     part = out.with_name(f"_{out.stem}.part{out.suffix}")
     try:
-        run(ffmpeg(), "-v", "error", "-y", "-framerate", 30, "-i", frames / "%05d.jpg", "-i", d / "cut.mp4",
+        run(ffmpeg(), "-v", "error", "-y", "-framerate", 30, "-i", numbered(frames, "%05d.jpg"), "-i", d / "cut.mp4",
             "-map", "0:v", "-map", "1:a", "-af", audio_filter(data), "-t", duration,
             "-c:v", "libx264", "-crf", 20, "-preset", "medium" if uhd else "slow",
             *(["-profile:v", "high", "-level:v", "5.1", "-maxrate", "40M", "-bufsize", "80M",
@@ -653,7 +653,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     tall = shape == "9x16"
     tools.run(ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf",
         f"fps=1/2.5,scale={180 if tall else 240}:-1,tile={10 if tall else 6}x{2 if tall else 4}",
-        "-frames:v", "1", str(sheet), check=False)
+        "-frames:v", "1", "-update", "1", str(sheet), check=False)
     for f in frames.glob("*.jpg"):                     # the mp4 is the product; 2k JPEGs per clip are not
         f.unlink()
     frames.rmdir()
