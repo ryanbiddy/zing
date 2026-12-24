@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   UOINK_URL: http://127.0.0.1:1
 jobs:
@@ -26,6 +30,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: pip install -e .[dev,color,audio,memes] "OpenTimelineIO>=0.18,<0.19"
       - run: pytest -q -m "not ffmpeg"
 
@@ -49,6 +55,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - name: Install ffmpeg (apt)
         timeout-minutes: 15
         uses: ./.github/actions/apt-ffmpeg
@@ -105,6 +115,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - name: Install ffmpeg (apt)
         timeout-minutes: 15
         uses: ./.github/actions/apt-ffmpeg
@@ -160,6 +174,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - name: Install ffmpeg (chocolatey)
         timeout-minutes: 10
         run: pwsh -NoProfile -File packaging/install_ffmpeg_windows.ps1
@@ -201,6 +219,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - name: Install ffmpeg (Homebrew bottle with libass)
         timeout-minutes: 10
         run: |
