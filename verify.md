@@ -4,9 +4,10 @@ How anyone changing Zing, person or model, proves the change works before
 saying "done". You start with a branch. You finish with output you can paste
 into the pull request. Reviewers hold you to [REVIEW.md](REVIEW.md).
 
-Every step here was run on Windows 11 at commit `a2861a02` on 2026-12-24.
-Results from that run are quoted. If a step stops working, fix this file in
-the same pull request.
+The steps in sections 1 and 2 were run on Windows 11 at commit `a2861a02` on
+2026-12-24, and the results quoted are from that run. Section 3 lists what
+failed and what was not run. If a step stops working, fix this file in the
+same pull request.
 
 ## Ground rules
 
@@ -108,30 +109,51 @@ sha256sum "$T"/ws2/breakdowns/*/media.mp4
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws2/breakdowns/*/media.mp4
 ```
 
-### A long source keeps its whole transcript
+### A long source, to the last word
 
-Use a talk of an hour or more that you may use, with its subtitle file. The
-run quoted here used a 65-minute public-domain NASA podcast episode.
+Use a talk of an hour or more that you may use. The run quoted here used a
+65-minute public-domain NASA podcast episode. Transcription ran on the CPU and
+took 5 minutes 17 seconds.
 
 ```bash
 LONG=/path/to/talk.mp4
-SUBS=/path/to/talk.srt
-uv run --frozen zing factory new "$T/long" --media "$LONG" --transcript "$SUBS" --offset 323 --moments 0 --offline > "$T/new.json"
-ffprobe -v error -show_entries format=duration -of csv=p=0 "$LONG"     # 3901.419000
-grep -c -- "-->" "$SUBS"                                               # 1654 cues
-tail -n 4 "$SUBS"                                                      # last cue ends 00:57:03,400
-uv run --frozen python -c "import json,sys; t=json.load(open(sys.argv[1],encoding='utf-8')); print(len(t), t[-1])" "$T/long/transcript.json"
-# 1654 {'s': 3745.4, 'e': 3746.4, 'text': 'SUBSCRIBE TO HOUSTON PODCAST.'}
+uv run --frozen zing factory new "$T/long" --media "$LONG" --name "Show, Ep. 12" \
+  --url https://example.org/ep12 --rights permission --moments 2 --offline --no-upscale
+uv run --frozen zing factory run "$T/long"        # transcribes, then stops at pending/scout.md
+ffprobe -v error -show_entries format=duration -of csv=p=0 "$LONG"                    # 3901.419000
+uv run --frozen python -c "import json,sys; t=json.load(open(sys.argv[1],encoding='utf-8')); print(len(t), t[0]['s'], t[-1]['e'], t[-1]['text'][-40:])" "$T/long/transcript.json"
+# 848 324.11 3747.35 n we have a podcast thanks for listening
 ```
 
-`--offset` is the shift for this file's subtitles (323 seconds). Use your
-own, or leave it out. Pass: every cue arrives, and the last segment ends where
-the last cue ends plus the offset. Do not judge by share of the running time.
-Speech can stop well before the file does. Here the subtitles end 155 seconds
-before the video, and that is correct.
+Pass: the last segment is the last thing said. Check it against a subtitle
+file or by playing the end. Here the published subtitles end at 3746.4, one
+second from the transcript. Do not judge by share of the running time. Speech
+can stop well before the file does. This file runs 154 seconds past the last
+word, and that is correct.
 
-This is only the first half of the long-source case. Cutting clips from late
-in the episode and checking the burned captions is unverified, see below.
+If you have subtitles, `--transcript talk.srt` skips the transcription
+(`--offset SECONDS` shifts them). That run loaded 1654 of 1654 cues.
+
+Then cut from the end of the episode. Answer the scout with two moments, one
+of them ending on the last sentence, and add one clip just under the
+three-minute limit by hand. The answer format is in each `pending/*.md` file.
+
+```bash
+uv run --frozen zing factory answer "$T/long" scout scout.json
+uv run --frozen zing factory run "$T/long"        # cuts, then stops at clipNN-plan and clipNN-copy
+uv run --frozen zing factory clip "$T/long" --start 3532.16 --end 3711.09 --hook "How astronauts train for the *moon*"
+uv run --frozen zing factory run "$T/long"
+uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/clip02/words.json"
+# 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
+```
+
+Pass: each clip's caption words start on the first word of its first sentence
+and end on the last word of its last one. The clip that ends the episode ends
+on the episode's last word. Clip 2 above passes. Clips 1 and 3 do not, see
+"Known failing".
+
+Answering the plan and copy prompts and running again renders the clips. That
+half is unverified, see below.
 
 ## 3. Known failing or unverified
 
@@ -167,29 +189,44 @@ In both, the earlier `breakdown.json` is still there, so the study looks
 intact until something asks for the video. A second model reran these steps
 and saw the same hashes and exit codes.
 
+### Failing: cuts that start late and end on a stray word
+
+From "A long source, to the last word", two of three cuts:
+
+```text
+clip01  37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
+clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
+```
+
+Clip 1 was asked to start on "I really love the spacewalk training" and starts
+on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
+Both end with the first word of the next sentence, given no length. Clip 3 was
+also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
+Whether the stray word shows in the burned captions is not known until a
+render.
+
 ### Unverified: everything that renders
 
-Not run. The test machine was holding renders and transcription for another
-program all session. The queued run waited two hours and was stopped without
-starting. The hold read:
+Not run. The test machine was holding renders for another program all
+session. A queued render waited two hours and was stopped without starting,
+and a second was still waiting when this was written. The hold read:
 
 ```text
 Hold renders, transcription and local models. Everything else can run.
 ```
 
-A change that touches cutting, captions, rendering, credits or
-re-runs is unverified until someone runs these on a real long episode
-([docs/FACTORY.md](docs/FACTORY.md), "Quick start") and adds the steps here:
+A change that touches captions, rendering, credits or re-runs is unverified
+until someone takes the long-source case through its render and adds what
+they saw here:
 
-- **Captions to the last word.** Cut one clip from the final minutes of an
-  hour-long source and one clip near three minutes long. In each rendered
-  file, burned captions run to the last word in `clipNN/words.json`.
-- **Captions clear of faces.** Looked at on the contact sheet and in the
-  playing clip, in every shape rendered.
+- **Captions to the last word.** In each rendered file from the long-source
+  case, the burned captions run to the last word spoken.
+- **Captions clear of faces.** Looked at in frames from every shape rendered
+  and in the playing clip.
 - **A re-run keeps finished work.** Hash a finished project, run it again, and
   compare. Cuts, clips, ratings and edits are unchanged.
-- **Credits survive.** The rights label, source link and visual credits reach
-  each clip's `post.json` and `receipt.json`.
+- **Credits survive.** The rights label, source link and visual credits the
+  project was given reach what ships with each clip.
 - **Would you post it.** Played at phone size with sound.
 
 ### Unverified: other
