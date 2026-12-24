@@ -182,7 +182,7 @@ def test_normalize_rejects_non_string_choices(key, value):
     (os.getpid(), socket.gethostname(), True, False),
     (987655, socket.gethostname(), False, False),
     (987654, "another-host", False, False),
-])
+], ids=["dead-owner", "live-owner", "this-process", "other-owner", "other-host"])
 def test_worker_removes_only_its_own_dead_local_locks(tmp_path, monkeypatch, ending, owner, host, alive, removed):
     paths = [tmp_path / ".project.lock", tmp_path / "drafts" / ".project.lock"]
     data = {"pid": owner, "host": host, "token": "worker-lock"}
