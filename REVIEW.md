@@ -32,7 +32,7 @@ machine. All of these are failures, including when every check is green.
 | A render nobody would post | Checks pass but the clip is dull, misframed, gray, unreadable on a phone, or the hook is not what the speaker said | Play the exported file at phone size with sound |
 | Rights or credit dropped | The source name or link, the rights label, a picture or music credit, or an AI voice or AI scene label that the project was given or added is missing from what ships with the clip | [verify.md](verify.md), the credits case. For story and lesson builds, the voice credit in [docs/STORY.md](docs/STORY.md) and [docs/LESSON.md](docs/LESSON.md). |
 | Meaning changed | A cut or hook makes the speaker say something they did not | Read the words before and after each cut against the clip and its hook. A context check that was skipped or errored is not a clean check ([docs/FACTORY.md](docs/FACTORY.md), "Check the context"). |
-| Half a run reported as done | A run says it finished while some clips failed or never rendered | Count the rendered files against the clips the run was asked for |
+| Half a run reported as done | A run says it finished while some clips failed or never rendered | Count the rendered files for each clip, one per shape it was asked for |
 | Work replaced | A re-run overwrites an edit, a rating or a finished clip the user did not ask to change | Hash the project before and after the re-run |
 | Private data in the tree | A machine path, token or unlicensed media file is committed | `python -m tools.eval.public_tree` |
 
@@ -47,7 +47,7 @@ A pull request takes the highest tier of anything it touches.
 |---|---|---|
 | Docs | Markdown and comments that change no behavior | Required CI checks green. Every command the doc adds was run by the author, with the output in the pull request. Reviewer runs a sample of them. |
 | Dependency bump | Version-only changes, wherever the file lives: `uv.lock`, version pins, the Node sidecars' `package.json` and lockfiles, workflow action pins | Required checks, `suite-smoke` and CodeQL green on the head commit. Upstream release notes read for breaking changes. If the package touches media, speech, captions, download or MCP, the matching case in [verify.md](verify.md) run locally. Where verify.md lists that case as unverified, the pull request says so. |
-| Code | Any other change under `src/`, `tools/`, `tests/`, `packaging/` or the workflows | Everything above, plus the full local suite and the FFmpeg gate. Every [verify.md](verify.md) case the change can reach, run on the head commit. A bug fix shows the failure on the base and the pass on the head, with a regression test. Visual changes are judged on the real render. |
+| Code | Anything else that can change what Zing or its checks do: `src/`, `tools/`, `tests/`, `packaging/`, the workflows, and scripts, plugins, presets, prompts or config wherever they live | Everything above, plus the full local suite and the FFmpeg gate. Every [verify.md](verify.md) case the change can reach, run on the head commit. A bug fix shows the failure on the base and the pass on the head, with a regression test. Visual changes are judged on the real render. |
 | Release | Version bump, tag, upload, store or registry listing | The code tier on the exact release commit, then [docs/RELEASING.md](docs/RELEASING.md). The maintainer starts and approves every publication. No agent publishes. |
 
 The checks branch protection requires are `test` on Ubuntu, Windows and macOS,

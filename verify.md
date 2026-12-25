@@ -125,31 +125,59 @@ uv run --frozen python -c "import json,sys; t=json.load(open(sys.argv[1],encodin
 # 848 324.11 3747.35 n we have a podcast thanks for listening
 ```
 
-Pass: the last segment is the last thing said. Check it against a subtitle
-file or by playing the end. Here the published subtitles end at 3746.4, one
-second from the transcript. Do not judge by share of the running time. Speech
-can stop well before the file does. This file runs 154 seconds past the last
-word, and that is correct.
+Pass: the last segment is the last thing said, speech over music included.
+Check it by playing the end of the file. A subtitle file is a second opinion,
+not proof. Do not judge by share of the running time, because speech can stop
+well before the file does. To see where sound stops, scan from just before the
+last segment:
+
+```bash
+ffmpeg -hide_banner -nostats -ss 3745 -i "$LONG" -vn -af silencedetect=noise=-35dB:d=2 -f null - 2>&1 | grep silence_
+# silence_start: 2.403521
+# silence_end: 47.124021 | silence_duration: 44.7205
+# silence_start: 75.239312
+# silence_end: 77.964729 | silence_duration: 2.725417
+# silence_start: 126.989688
+# silence_end: 156.418667 | silence_duration: 29.428979
+```
+
+Here the transcript ends on the host's sign-off, one second from where the
+published subtitles end (3746.4). The scan shows 45 seconds of silence and
+then 80 seconds of outro. That outro has a spoken line that the transcript and
+the subtitles both miss, so this file does not pass, see "Known failing".
 
 If you have subtitles, `--transcript talk.srt` skips the transcription
 (`--offset SECONDS` shifts them). That run loaded 1654 of 1654 cues.
 
-Then cut from the end of the episode. Answer the scout with two moments, one
-of them ending on the last sentence, and add one clip just under the
-three-minute limit by hand. The answer format is in each `pending/*.md` file.
+Then cut from the end of the episode. Cutting needs the face model, and a new
+`ZING_HOME` does not have it. Without it the first cut exits 2 with
+`YuNet model missing or corrupt`. Fetch it once:
 
 ```bash
-uv run --frozen zing factory answer "$T/long" scout scout.json
+uv run --frozen zing layout fetch-model           # "verified": true
+```
+
+The scout normally picks the moments. For this case, write its answer by hand
+on purpose: two moments, one of them ending on the episode's last sentence.
+Then add one clip just under the three-minute limit. The answer format is in
+each `pending/*.md` file. Save the answer as `$T/scout.json`.
+
+```bash
+uv run --frozen zing factory answer "$T/long" scout "$T/scout.json"
 uv run --frozen zing factory run "$T/long"        # cuts, then stops at clipNN-plan and clipNN-copy
 uv run --frozen zing factory clip "$T/long" --start 3532.16 --end 3711.09 --hook "How astronauts train for the *moon*"
 uv run --frozen zing factory run "$T/long"
-uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/clip02/words.json"
-# 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
+for c in clip01 clip02 clip03; do
+  uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(sys.argv[2], w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/$c/words.json" $c
+done
+# clip01 37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
+# clip02 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
+# clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
 ```
 
-Pass: each clip's caption words start on the first word of its first sentence
-and end on the last word of its last one. The clip that ends the episode ends
-on the episode's last word. Clip 2 above passes. Clips 1 and 3 do not, see
+Pass: every clip's caption words start on the first word of its first
+sentence and end on the last word of its last one. The clip that ends the
+episode ends on the host's last word. Clip 2 passes. Clips 1 and 3 do not, see
 "Known failing".
 
 Answering the plan and copy prompts and running again renders the clips. That
@@ -189,16 +217,33 @@ In both, the earlier `breakdown.json` is still there, so the study looks
 intact until something asks for the video. A second model reran these steps
 and saw the same hashes and exit codes.
 
-### Failing: cuts that start late and end on a stray word
+### Failing: a line spoken over the outro music is not in the transcript
 
-From "A long source, to the last word", two of three cuts:
+From "A long source, to the last word". Zing's transcript of the last 156
+seconds of the file (from 3745) stops at the sign-off, 2.36 seconds in:
 
 ```text
-clip01  37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
-clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
+Subscribe to Houston. We have a podcast. Thanks for listening.
 ```
 
-Clip 1 was asked to start on "I really love the spacewalk training" and starts
+The same audio through the same speech model with Zing's voice filter turned
+off gives a line 72 seconds in (near 3817), inside the outro the silence scan
+found:
+
+```text
+70.0 72.0 0.78  But because they are home, never used to.
+72.0 74.0 0.78  Welcome to space.
+100.0 128.0 0.75  Welcome to space.
+```
+
+The third column is the model's own no-speech score, so read these lines as
+"a voice is there", not as exact words. A second model family found the same
+line. Nobody has played it by ear yet. Zing gave no warning that it skipped
+sound after the last segment.
+
+### Failing: cuts that start late and end on a stray word
+
+From "A long source, to the last word", two of three cuts. Clip 1 was asked to start on "I really love the spacewalk training" and starts
 on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
 Both end with the first word of the next sentence, given no length. Clip 3 was
 also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
@@ -208,8 +253,8 @@ render.
 ### Unverified: everything that renders
 
 Not run. The test machine was holding renders for another program all
-session. A queued render waited two hours and was stopped without starting,
-and a second was still waiting when this was written. The hold read:
+session. Two queued renders each waited two hours and were stopped without
+starting. The hold read:
 
 ```text
 Hold renders, transcription and local models. Everything else can run.
@@ -231,7 +276,11 @@ they saw here:
 
 ### Unverified: other
 
-- `suite-smoke` was not run locally. Its guide says a local run cannot give a
-  passing verdict. CI's run on `a2861a02` passed.
+- `suite-smoke` was not run locally. CI's run on `a2861a02` passed. Its guide
+  says the local `--isolated-ports` mode ends in an expected rejection that is
+  not a pass.
+- The long-source run used a speech model that was already downloaded
+  (`large-v2`; `zing doctor` lists the cached ones). A machine with no cached
+  speech model was not tested.
 - Steps were run on Windows 11 in Git Bash only. macOS and Linux are covered
   by CI for the suites, not for the real cases.
