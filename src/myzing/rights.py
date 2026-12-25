@@ -14,13 +14,40 @@ NAMED = ("cleared", "attribution")                  # license text that allows r
 RECORD = "Record who gave permission and when, for example \"Jane Doe, email, 2026-12-01\""
 SAY_RIGHTS = ("Say who holds the rights to this source. Add {} own, licensed, permission or unknown. "
               "Unknown is allowed, and every receipt will show it.")
-_RESTRICTED = re.compile(r"(?<![^\W_])(?:nc|nd)(?![^\W_])|\b(?:non|no|not[\s_-]+for)[\s_-]*commercial"
-                         r"|no[\s_-]*deriv", re.I)
+# NC and ND also spell places and names ("Charlotte, NC"), so a code counts only inside a license code.
+_CODE = re.compile(r"(?<![^\W_])(?:(?:cc|by|nc|nd|sa)[\s_./:-]*)+(?=\d|[^\w]|_|$)", re.I)
+_WORDS = re.compile(
+    r"\bno[\s_]+commercial(?![\s_-]+(?:restriction|limit))|\bnon[\s_-]*commerci|\bnocomm?ercial|\bno[\s_-]comercial"
+    r"|\bnot[\s_-]+for[\s_-]+commerc|\b(?:n[aã]o)[\s_-]*comercial|\bpas[\s_-]+d.[\s_-]*utilisation[\s_-]+commerc"
+    r"|\bnicht[\s_-]*kommerz|\bniet[\s_-]*commerc"
+    r"|\bnon?[\s_-]*(?:opere[\s_-]+)?deriv|\bs(?:in|em)[\s_-]*(?:obras?[\s_-]*)?deriv|\bpas[\s_-]+de[\s_-]+modif"
+    r"|\bkeine[\s_-]+bearbeit|\bgeen[\s_-]+afgeleid", re.I)
 
 
 def restricted(*texts) -> bool:
     """True when any license text or license URL names NC or ND terms."""
-    return any(isinstance(text, str) and _RESTRICTED.search(text) for text in texts)
+    for text in texts:
+        if not isinstance(text, str):
+            continue
+        text = text.replace("_", " ")
+        if _WORDS.search(text):
+            return True
+        for run in _CODE.finditer(text):
+            codes = re.findall(r"cc|by|nc|nd|sa", run[0].lower())
+            if not {"nc", "nd"} & set(codes):
+                continue
+            joined = re.search(r"by[./-]?(?:nc|nd)|(?:nc|nd)[./-]?(?:sa|nc|nd)", run[0], re.I)
+            if "cc" in codes or joined or run[0].strip(" ./:-") == text.strip(" ./:-0123456789"):
+                return True
+    return False
+
+
+def recheck(record) -> str:
+    """Apply the rule to a saved project, which may be older than the rule or edited by hand."""
+    record = record if isinstance(record, dict) else {}
+    permission = record.get("permission") or ""
+    return settle(record.get("license") or "", rights=record.get("rights") or (None if permission else "unknown"),
+                  permission=permission, record="permission")
 
 
 def settle(license="", *, named="unknown", rights=None, permission="", say="rights", record="permission") -> str:

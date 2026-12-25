@@ -217,6 +217,8 @@ def _source(value, v):
             and not re.match(r"\s*(own|self[- ]shot|filmed by (me|us))\b", rights, re.I)):
         v.problem("source.rights", "An NC or ND license does not let you put this frame on a cover. " + RECORD +
                   " in source.permission, or use another frame.")
+    if source.get("permission") and re.search(r"\bunknown\b", rights, re.I):
+        v.problem("source.rights", "source.permission says who agreed, so the rights cannot be unknown. Write permission.")
     v.checks["source_rights"] = "failed" if any(p["path"] == "source.rights" for p in v.problems) else "passed"
     for key in ("url", "date"):
         if key in source:

@@ -222,6 +222,8 @@ the `reused` and `downloaded` flags. Errors print a JSON envelope and exit 1.
 video. Without it, a known source URL returns `error="download_needed"`. Downloads
 go in `<project>/source/` and time out after one hour. Failures return
 `error="download_failed"`. Rights are `unknown` unless you pass `--rights`, so the posting gate still applies.
+A video saved with an NC or ND license returns `error="failed"` with the reason. Ask the user, then
+pass `--rights own` or `--permission "who, how, when"`.
 Progress goes to stderr as JSON lines with `--json`, or `Downloading 42%`
 in plain mode. The first stdout line arrives after the download. Kept media
 and reused projects report `downloaded` as `false`.
@@ -588,7 +590,8 @@ Ask the user. `unknown` is allowed when they say it, and every receipt shows it.
 permission the user did not give you. The same rule covers `scenes attach`
 (`--license`, `--rights`, `--permission`), story photos, images and music (`rights`,
 `permission`), covers (`source.rights`, `source.permission`) and lesson music
-(`--music-permission`). The label does not grant rights. `--brief FILE` validates and
+(`--music-rights` for a track that names no license, `--music-permission` for NC or ND).
+Without `--license`, Zing reads the license a downloader saved in the video's `.info.json`. The label does not grant rights. `--brief FILE` validates and
 copies a JSON campaign brief to `brief.json`. Both flags also work with `batch`.
 The brief can set length bounds, tags, banned terms, a disclosure and scout notes.
 Length violations and missing required disclosure stop rendering that clip.

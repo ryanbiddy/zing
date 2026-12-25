@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("PIL", reason="factory extra not installed")
+pytest.importorskip("PIL.Image", reason="factory extra not installed")
 from PIL import Image
 
 from myzing import mcp_server, rights
@@ -26,13 +26,20 @@ REFUSED = "NC, ND and unknown licenses are refused"
 @pytest.mark.parametrize("text", [
     NCND, "CC BY-NC 4.0", "CC BY-ND 4.0", "CC-BY-NC-SA", "cc_by_nc_nd", "by-nc-nd", "Attribution-NonCommercial",
     "Attribution No Derivatives", "NoDerivs", "Non commercial use only", "No commercial use", "not for commercial use",
-    "https://creativecommons.org/licenses/by-nc-nd/4.0/"])
+    "https://creativecommons.org/licenses/by-nc-nd/4.0/", "Non-derivative", "Attribution-Non-Derivative 4.0",
+    "https://creativecommons.org/licenses/by-ncnd/4.0/", "CC BY-NC4", "ccbyncnd", "NC", "ND 4.0", "cc-nc", "BY NC ND",
+    "CC BY-NoComercial-SinDerivadas", "Reconocimiento-No comercial-Sin obra derivada", "Atribuição-NãoComercial-SemDerivações",
+    "Pas d'Utilisation Commerciale", "Pas de Modification", "Nicht kommerziell", "Namensnennung-Keine Bearbeitungen",
+    "Non commerciale - Non opere derivate", "Niet-commercieel", "Non-commercial restrictions apply",
+    "Calm, Jane Doe, CC BY-NC 4.0, Raleigh"])
 def test_restricted_licenses(text):
     assert rights.restricted(text)
 
 
 @pytest.mark.parametrize("text", ["", None, "CC BY 4.0", "CC BY-SA 4.0", "CC0", "Public domain", "Licensed for commercial use",
-                                  "Granted by Andrew Hand, 2nd unit", "own"])
+                                  "Granted by Andrew Hand, 2nd unit", "own",
+                                  "Charlotte, NC", "Bismarck, ND", "Photo by ND Smith", "Song by NC Band, CC BY 4.0",
+                                  "No commercial restrictions", "CC BY 4.0, Durham, NC", "Sync license 2201"])
 def test_licenses_the_rule_leaves_alone(text):
     assert not rights.restricted(text)
 
@@ -277,7 +284,10 @@ def test_lesson_music_follows_the_rule(tmp_path, monkeypatch):
     tags = {}
     monkeypatch.setattr(lesson, "ffprobe", lambda: "ffprobe")
     monkeypatch.setattr(lesson, "run", lambda *a, **k: SimpleNamespace(stdout=json.dumps({"format": {"tags": tags}})))
-    assert lesson._music_record(track, None)["rights"] == "unknown"
+    with pytest.raises(LessonError, match="--music-rights"):          # nobody said it, so nobody assumed it
+        lesson._music_record(track, None)
+    assert lesson._music_record(track, None, rights="unknown")["rights"] == "unknown"
+    assert lesson._music_record(track, "Recorded at home", rights="own")["rights"] == "own"
     assert lesson._music_record(track, "Calm, Jane Doe, CC BY 4.0")["rights"] == "attribution"
     for credit in (f"Calm, Jane Doe, {NCND}", None):
         if credit is None:
@@ -286,3 +296,85 @@ def test_lesson_music_follows_the_rule(tmp_path, monkeypatch):
             lesson._music_record(track, credit)
     record = lesson._music_record(track, None, GRANT)
     assert record["rights"] == "permission" and record["permission"] == GRANT
+
+
+# --- projects that are older than the rule, or edited by hand ------------------------------------------------------
+@pytest.mark.parametrize("make", ["new", "mcp", "studio"])
+def test_every_way_in_reads_the_license_a_downloader_saved(tmp_path, media, make):
+    from myzing.studio import episode
+    media.with_suffix(".info.json").write_text(json.dumps({"license": NCND}), encoding="utf-8")
+    root = tmp_path / "p"
+    if make == "new":
+        assert command.run(["new", str(root), "--media", str(media), "--rights", "licensed"]) == 2
+        assert command.run(["new", str(root), "--media", str(media), "--permission", GRANT]) == 0
+    elif make == "mcp":
+        assert REFUSED in mcp_server.h_factory_new(str(root), str(media), rights="unknown")["error"]
+        assert mcp_server.h_factory_new(str(root), str(media), permission=GRANT)["ok"]
+    else:
+        answers = {"project": str(root), "transcript": "none", "rights": "permission", "clips": 1, "shapes": ["9x16"],
+                   "episode": str(media)}
+        with pytest.raises(FactoryError, match=REFUSED):
+            episode.create(answers, {"episode": str(media)})
+        episode.create({**answers, "permission": GRANT}, {"episode": str(media)})
+    assert (config(root)["license"], config(root)["permission"]) == (NCND, GRANT)
+
+
+def test_a_hand_edited_project_is_checked_again_before_it_runs_or_renders(tmp_path, media):
+    root = tmp_path / "p"
+    pipeline.init(root, media, rights="licensed")
+    (root / "clip01").mkdir()
+    saved = {**config(root), "license": NCND}
+    (root / "factory.json").write_text(json.dumps(saved), encoding="utf-8")
+    from myzing.factory import render
+    from myzing.factory.judge import Judge
+    with pytest.raises(FactoryError, match="factory.json"):
+        pipeline.run(root, Judge(root))
+    with pytest.raises(FactoryError, match=REFUSED):
+        render.scene_data(root / "clip01", "9x16", "zing")
+    assert rights.recheck({}) == "unknown" and rights.recheck({**saved, "permission": GRANT, "rights": None}) == "permission"
+
+
+def old_split(tmp_path, license=NCND):
+    from test_factory_receipt import clip as make, finalize, read, write
+    d = make(tmp_path, [{"from": 0, "layout": "split", "visual": "v1"}, {"from": 4, "layout": "solo"}],
+             visual_requests=[{"id": "v1", "kind": "photo", "query": "ship"}])
+    vis = d / "visuals"
+    vis.mkdir()
+    Image.new("RGB", (640, 480), "navy").save(vis / "v1.jpg")
+    write(vis / "manifest.json", {"v1": [{"path": "v1.jpg", "license": license, "rights": "cleared"}]})
+    finalize(d, {"v1": {"path": str(vis / "v1.jpg"), "credit": "Archive", "rights": "cleared"}})
+    return d, read
+
+
+def test_an_older_plan_cannot_keep_showing_a_restricted_picture(tmp_path, monkeypatch):
+    from myzing.factory import render
+    d, read = old_split(tmp_path)
+    (d / "cams.json").write_text(json.dumps({"cams": [], "frames": 300}), encoding="utf-8")
+    with pytest.raises(FactoryError, match=f"v1 is {NCND}.*--visual v1"):
+        render.scene_data(d, "9x16", "zing")
+    monkeypatch.setattr(edit, "_context", lambda d: None)
+    monkeypatch.setattr(edit, "_rerender", lambda d: None)
+    edit.text(d.parent, "clip01", "hook", "New hook")
+    assert "v1" not in read(d / "plan.json")["visuals"]
+    assert all(s["layout"] != "split" for s in read(d / "plan.json")["shots"])
+
+
+def test_an_older_plan_keeps_a_picture_that_may_be_used(tmp_path, monkeypatch):
+    d, read = old_split(tmp_path, "CC BY 4.0")
+    monkeypatch.setattr(edit, "_context", lambda d: None)
+    monkeypatch.setattr(edit, "_rerender", lambda d: None)
+    edit.text(d.parent, "clip01", "hook", "New hook")
+    assert "v1" in read(d / "plan.json")["visuals"]
+
+
+def test_a_receipt_from_before_the_rule_gains_rights(tmp_path):
+    d, read = old_split(tmp_path, "CC BY 4.0")
+    old = {k: v for k, v in read(d / "receipt.json").items() if k != "rights"}
+    (d / "receipt.json").write_text(json.dumps(old), encoding="utf-8")
+    receipt.refresh(d)
+    assert read(d / "receipt.json") == {**old, "rights": "unknown"}
+
+
+def test_cover_cannot_be_both_permitted_and_unknown(tmp_path):
+    report = json.dumps(cover(tmp_path, rights="unknown", permission=GRANT))
+    assert "cannot be unknown" in report

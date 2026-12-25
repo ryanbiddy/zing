@@ -16,7 +16,9 @@ factory needs word times for captions. For English, run
 Studio recommends a sibling transcript with the same stem, checking `.srt`,
 `.vtt`, then `.json`. Enter accepts it. Type `none` to let the factory
 transcribe when you press Run. Studio then asks who holds the rights: `own`,
-`licensed`, `permission` or `unknown`. Enter cannot answer that one. The first run recommends 3 moments and `9x16`.
+`licensed`, `permission` or `unknown`. Enter cannot answer that one.
+If you answer `permission`, Studio asks who gave it and when. A video saved with an NC or ND
+license needs `own` or `permission`. The first run recommends 3 moments and `9x16`.
 Choose 1–12 moments and any of `9x16`, `1x1`, `4x5` and `16x9`.
 
 New Studio episode projects are online. When you press **Run**, Zing can
@@ -434,7 +436,7 @@ accepted in JSON:
 | d | `source` (local video) |
 | e | `tracks` (array), `context` (composition plan JSON or `none`); with `none`, also `length` and boolean `speech` |
 | f | `source` (video, v1 EDL or v2 composition JSON), `platform`, `aspects` |
-| g | `episode`, `transcript` (path or `none`), `rights` (`own`, `licensed`, `permission` or `unknown`), `clips` (1–12), `shapes`, `judge` (`host` or `claude`); optional `no_open` |
+| g | `episode`, `transcript` (path or `none`), `rights` (`own`, `licensed`, `permission` or `unknown`), `permission` (who and when, only with `rights` set to `permission`), `clips` (1–12), `shapes`, `judge` (`host` or `claude`); optional `no_open` |
 
 A URL containing a username or password is refused with a credential-specific
 message. Download it yourself or remove the credentials.

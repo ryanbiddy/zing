@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from myzing.doctor import _zing_command
-from myzing.rights import RIGHTS
+from myzing.rights import RIGHTS, restricted
 
 from . import evidence
 from .models import read_json, write_json
@@ -51,6 +51,10 @@ def normalize(key, value):
     elif key == "rights":
         if value not in RIGHTS:
             raise ValueError("Choose own, licensed, permission or unknown. Unknown is allowed, and each receipt will show it.")
+    elif key == "permission":
+        if not isinstance(value, str) or not value.strip() or len(value) > 300:
+            raise ValueError("Say who gave permission and when, in up to 300 characters.")
+        value = value.strip()
     elif key in {"no_open", "no_sync_check"}:
         if isinstance(value, str) and value.lower() in {"yes", "no", "true", "false"}:
             value = value.lower() in {"yes", "true"}
@@ -124,6 +128,15 @@ def next_step(a, cache):
                  ("host",) if offline else ("claude", "host")),
         question("project", "Where should I save the project?", str(root), "Keep this episode in its own project folder.", facts),
     ]
+    from myzing.factory.pipeline import source_license
+    license = source_license(media) if media and not cfg else ""
+    if restricted(license) and a.get("rights") in {"licensed", "unknown"}:
+        raise ValueError(f"This episode's saved license is {license[:80]!r}, which does not let you edit it. "
+                         "Answer permission and say who agreed, or choose another episode.")
+    if a.get("rights") == "permission" and not cfg:
+        queue.insert(3, question("permission", "Who gave permission, and when?", None,
+                                 'For example "Jane Doe, email, 2026-12-01". It stays on each receipt and is never posted.',
+                                 facts, required=True))
     for q in queue:
         if q.id == "rights" and cfg:                     # an existing project already says
             continue
@@ -186,6 +199,7 @@ def create(a, plan):
             raise ValueError("This folder holds other work. Choose a fresh project folder.")
         pipeline.init(root, media, transcript=None if a["transcript"] == "none" else Path(a["transcript"]),
                       name=media.stem, rights=a["rights"], moments=a["clips"], shapes=a["shapes"],
+                      **({"permission": a["permission"]} if a["rights"] == "permission" and a.get("permission") else {}),
                       **({"uoink_ref": a["episode"]} if a["episode"].startswith("uoink:") else {}))
     result = {"version": 1, "ok": True, "status": "ready", "path": "g", "project": str(root), "reused": reused,
               "next_actions": [f'zing factory status "{root}"'],

@@ -86,6 +86,15 @@ def _stage(path: Path):
         return None
 
 
+def source_license(media: Path) -> str:
+    """The license a downloader saved beside the video, or an empty string."""
+    try:
+        info = json.loads(Path(media).with_suffix(".info.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    return str(info.get("license") or "")[:300] if isinstance(info, dict) else ""
+
+
 def init(project: Path, media: Path, *, transcript: Path | None = None, offset: float | None = None, name: str | None = None,
          url: str = "", date: str = "", tag: str = "", rights: str = "unknown", brief: Path | dict | None = None, **settings) -> dict:
     """Create a factory project. The media stays where it is; nothing is downloaded or uploaded."""
@@ -99,7 +108,8 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     rules = None
     if brief is not None:
         rules = campaign.validate(dict(brief)) if isinstance(brief, dict) else campaign.load(Path(brief).expanduser())
-    license = settings.get("license", "")
+    license = settings.get("license", "") or source_license(media)
+    settings["license"] = license
     if not isinstance(license, str) or len(license) > 300:
         raise FactoryError("license must be text of up to 300 characters")
     try:
@@ -680,6 +690,7 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
     src, cfg = _read(project / "source.json"), _read(project / "factory.json")
     if not src or not cfg:
         raise FactoryError(f"{project} is not a factory project; start one with 'zing factory new'")
+    render.check_rights(cfg)
     media = Path(src["media"])
     _write(project / "status.json", {"state": "running", "at": _now()})
     failed = {}

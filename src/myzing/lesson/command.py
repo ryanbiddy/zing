@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from myzing.factory.tools import FactoryError
+from myzing.rights import RIGHTS
 from . import LessonError, TightError, contract, data_path, jobs
 from .models import LessonPlan, LessonScript
 
@@ -81,6 +82,7 @@ def run(argv):
             cmd.add_argument("--music", type=Path)
         if name in ("render", "build"):
             cmd.add_argument("--music-credit")
+            cmd.add_argument("--music-rights", choices=RIGHTS, help="who holds the rights when no license is named")
             cmd.add_argument("--music-permission", metavar="TEXT", help="who let you use an NC or ND track, and when")
             cmd.add_argument("--out", type=Path)
         if name in ("tight", "render", "build"):

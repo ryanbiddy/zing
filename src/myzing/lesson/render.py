@@ -43,7 +43,7 @@ def tight(directory, *, look=None, sheet=False):
         return result
 
 
-def _music_record(file, credit, permission=None):
+def _music_record(file, credit, permission=None, rights=None):
     path = Path(file).expanduser().resolve()
     if not path.is_file():
         raise LessonError(f"Music file is missing: {path}")
@@ -67,16 +67,15 @@ def _music_record(file, credit, permission=None):
     stated = next((text for text in terms if restricted(text)), tags.get("license") or credit or "")
     named = rights_for({"source": "music", "title": title, "license": stated})[0]
     try:
-        # A track that names no license is marked unknown. NC and ND need recorded permission.
-        rights = settle(stated, named=named, rights="unknown" if named == "unknown" and not permission else None,
-                        permission=permission or "", record="--music-permission")
+        rights = settle(stated, named=named, rights=rights, permission=permission or "", say="--music-rights",
+                        record="--music-permission")
     except ValueError as exc:
         raise LessonError(f"Music: {exc}") from None
     return {"path": str(path), **tags, "credit": credit or attribution, "rights": rights,
             **({"permission": permission.strip()} if permission and permission.strip() else {})}
 
 
-def render(directory, *, look=None, music=None, music_credit=None, music_permission=None, sheet=False, out=None):
+def render(directory, *, look=None, music=None, music_credit=None, music_permission=None, music_rights=None, sheet=False, out=None):
     directory = Path(directory).resolve()
     data = _payload(directory, look)
     timings = data["timings"]
@@ -84,7 +83,7 @@ def render(directory, *, look=None, music=None, music_credit=None, music_permiss
     output = Path(out).resolve() if out else directory / "lesson.mp4"
     if output.suffix.lower() != ".mp4":
         raise LessonError("Use a .mp4 output path")
-    music_record = _music_record(music, music_credit, music_permission) if music else None
+    music_record = _music_record(music, music_credit, music_permission, music_rights) if music else None
     if music_record and Path(music_record["path"]) == output:
         raise LessonError("Choose an output different from the music file")
     output.parent.mkdir(parents=True, exist_ok=True)

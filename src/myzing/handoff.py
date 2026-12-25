@@ -9,7 +9,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from myzing.rights import RIGHTS
+from myzing.rights import RIGHTS, settle
 
 CONTRACT = "ryan.suite.handoff"
 ERRORS = {
@@ -61,7 +61,7 @@ def _kept_media(ref: str) -> tuple[Path | None, dict]:
 
 
 def _project(ref: str, folder: Path | None, *, allow_download: bool = False, progress=None,
-             rights: str = "unknown") -> tuple[Path, bool, bool]:
+             rights: str | None = "unknown", permission: str = "") -> tuple[Path, bool, bool]:
     from myzing import storage, uoink_bridge
     from myzing.factory import pipeline
     from myzing.study import ingest
@@ -120,7 +120,16 @@ def _project(ref: str, folder: Path | None, *, allow_download: bool = False, pro
             if created:
                 shutil.rmtree(folder)
             raise HandoffError("download_failed") from None
-    pipeline.init(folder, path, name=title or None, url=url, rights=rights, uoink_ref=ref)
+    try:
+        settle(pipeline.source_license(path), rights=rights, permission=permission, record="--permission")
+    except ValueError as exc:
+        if downloaded and created:
+            shutil.rmtree(folder)
+        refused = HandoffError("failed")
+        refused.args = (f"{exc}.",)
+        raise refused from None
+    pipeline.init(folder, path, name=title or None, url=url, rights=rights, uoink_ref=ref,
+                  **({"permission": permission} if permission else {}))
     return folder, False, downloaded
 
 
@@ -132,8 +141,9 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--no-open", action="store_true", help="leave the browser closed")
     parser.add_argument("--project", type=Path, metavar="DIR", help="the factory project folder")
     parser.add_argument("--allow-download", action="store_true", help="download the source video if Uoink did not keep it")
-    parser.add_argument("--rights", choices=RIGHTS, default="unknown",
+    parser.add_argument("--rights", choices=RIGHTS,
                         help="who holds the rights to a new project's video (default unknown, said on screen and on each receipt)")
+    parser.add_argument("--permission", default="", metavar="TEXT", help="who gave permission, and when")
     parser.add_argument("--judge", choices=("host", "claude"), default="host", help="who answers the dashboard's prompts")
     parser.add_argument("--idle-minutes", type=int, default=60, help="stop after this many minutes without an HTTP request, at least 1")
     try:
@@ -167,8 +177,9 @@ def run(argv: list[str]) -> int:
             print(line, file=sys.stderr, flush=True)
 
         project, reused, downloaded = _project(ref, args.project, allow_download=args.allow_download, progress=progress,
-                                               rights=args.rights)
-        if not args.json and not reused and args.rights == "unknown":    # Uoink's button cannot ask, so say it
+                                               rights=args.rights or ("permission" if args.permission else "unknown"),
+                                               permission=args.permission)
+        if not args.json and not reused and not args.permission and args.rights in (None, "unknown"):    # Uoink's button cannot ask, so say it
             print("The rights to this video are unknown. The review page and each receipt will say so.",
                   file=sys.stderr, flush=True)
 

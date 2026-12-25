@@ -11,6 +11,7 @@ from . import color, pick, pipeline, plan, render
 from .judge import Judge, NeedsAnswer
 from .pipeline import _read, _write
 from .tools import FactoryError
+from .visuals import nc_or_nd
 
 CLIP = re.compile(r"^clip\d{2}$")
 TEXT_FIELDS = {"x", "instagram", "tiktok", "youtube_title", "first_comment"}
@@ -48,6 +49,7 @@ def _context(d: Path, judge: Judge | None = None) -> None:
 
 def _finalize(d: Path, raw: dict, found: dict) -> None:
     cfg = _read(d.parent / "factory.json", {})
+    found = {rid: v for rid, v in found.items() if not nc_or_nd(d / "visuals", rid, v)}     # kept by an older plan
     plan.finalize(d, raw, found, cfg.get("brand"), cfg.get("news"))
 
 
@@ -62,8 +64,7 @@ def _check_visual(project: Path, clip: str, request: str, index: int) -> tuple:
     if raw is None or request not in manifest or type(index) is not int or not 0 <= index < len(manifest[request]):
         raise FactoryError("no such visual candidate")
     if restricted(manifest[request][index].get("license"), manifest[request][index].get("license_url")):
-        raise FactoryError("this picture has an NC or ND license, so a clip cannot use it. If you have permission, save "
-                           "the file yourself and start the project with --visuals DIR")
+        raise FactoryError("this picture has an NC or ND license, so a clip cannot use it. Choose another picture")
     return d, raw, manifest
 
 

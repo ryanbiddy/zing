@@ -57,6 +57,11 @@ def record_render(d: Path, output: Path, pack: str | dict, data: dict) -> None:
             _write(d / "post.json", post)
 
 
+def refresh(d: Path) -> None:
+    from .pipeline import _write
+    _write(d / "receipt.json", added(d))
+
+
 def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
     d = Path(clipdir)
     plan = _read(d / "plan.json", {"shots": []})

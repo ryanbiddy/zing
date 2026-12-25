@@ -94,11 +94,13 @@ def build(directory, *, background=False, **options):
                 if k in ("provider", "voice", "speed", "take", "lines_dir", "human", "music")
             }
             if options.get("music"):       # refuse a track before voicing the whole lesson
-                _music_record(options["music"], options.get("music_credit"), options.get("music_permission"))
+                _music_record(options["music"], options.get("music_credit"), options.get("music_permission"),
+                              options.get("music_rights"))
             timings = generate(directory, **audio)
             _write(directory, "running", pid=os.getpid(), step="tight")
             picture = {
-                k: v for k, v in options.items() if k in ("look", "sheet", "out", "music", "music_credit", "music_permission")
+                k: v for k, v in options.items() if k in ("look", "sheet", "out", "music", "music_credit", "music_permission",
+                                                       "music_rights")
             }
             result = render(directory, **picture)
             if timings.get("notes"):

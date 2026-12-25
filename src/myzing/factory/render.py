@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
 
+from myzing.rights import recheck
+
 from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
@@ -398,6 +400,13 @@ def picture_face(path: Path) -> list[float] | None:
     return None
 
 
+def check_rights(cfg: dict) -> None:
+    try:
+        recheck(cfg)
+    except ValueError as exc:
+        raise FactoryError(f"{exc}. This project's rights are in factory.json") from None
+
+
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -410,6 +419,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     """
     cfg_file = d.parent / "factory.json"
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.is_file() else {}
+    check_rights(cfg)
     color_settings = color.normalize({**cfg, **{k: v for k, v in {
         "color_look": color_look, "color_strength": color_strength, "color_exposure": color_exposure,
         "color_temperature": color_temperature, "color_tint": color_tint,
@@ -433,10 +443,16 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if story and type(cfg.get("scene_tag", True)) is not bool:
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
-    from .visuals import story_asset
+    from .visuals import nc_or_nd, story_asset
     story_graphics = [s["graphic"] for s in plan["shots"] if is_story_shot(s)]
     story_ids = {g[key] for g in story_graphics for key in ("photo", "logo") if g.get(key)}
     usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
+    for s in plan.get("shots", []):
+        vid = s.get("visual")
+        blocked = nc_or_nd(d / "visuals", vid, plan.get("visuals", {}).get(vid) or {}) if s.get("layout") == "split" else ""
+        if blocked:
+            raise FactoryError(f"picture {vid} is {blocked[:80]}, which does not let a clip use it. Choose another with "
+                               f"'zing factory edit PROJECT {d.name} --visual {vid} INDEX'")
     for s in shots:
         if is_story_shot(s):
             s["graphic"] = {k: v for k, v in s["graphic"].items() if k not in ("photo", "logo") or v in usable}
@@ -665,4 +681,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     if not speaker_only and (has_cards or "scenes" in data or (d / "scenes/requests.json").is_file()):
         from .receipt import record_render
         record_render(d, out, pack, data)
+    elif not speaker_only and out.parent == d and (d / "receipt.json").is_file():
+        from .receipt import refresh                    # a receipt from an older Zing has no rights
+        refresh(d)
     return out

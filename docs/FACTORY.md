@@ -36,7 +36,8 @@ breakdown.md or JSON backup is replaced, not written through.
 
 If Uoink did not keep the video, add `--allow-download` to fetch its source
 into the project's `source/` folder. Rights are `unknown` unless you pass `--rights`,
-so the posting gate still applies. Progress goes to stderr. With `--json`, stdout has one
+so the posting gate still applies. If the saved video names an NC or ND license, the hand-off
+stops until you pass `--rights own` or `--permission "who, how, when"`. Progress goes to stderr. With `--json`, stdout has one
 readiness line after the download, including a `downloaded` flag. Reusing
 the same project does not download again.
 
@@ -290,6 +291,8 @@ One rule covers footage, pictures and music in the factory, stories, covers and 
 - You can use it if the file is your own, or if you record who gave you permission
   and when. The receipt keeps that text.
 - Unknown rights need you to say `unknown`. The receipt shows it.
+- Rendering checks again, so a project made before this rule stops too. An older clip
+  that uses an NC or ND picture names the picture to replace.
 
 ```bash
 zing factory new talk --media talk.mp4 --license "CC BY-NC-ND 4.0" --permission "Jane Doe, email, 2026-12-01"

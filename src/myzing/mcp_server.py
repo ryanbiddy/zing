@@ -2258,13 +2258,15 @@ def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "li
                    voice: str | None = None, speed: float = 1.0, lines_dir: str | None = None,
                    take: str | None = None, human: bool = False, look: str | None = None,
                    music: str | None = None, music_credit: str | None = None,
-                   music_permission: str | None = None, sheet: bool = False,
+                   music_permission: str | None = None,
+                   music_rights: Literal["own", "licensed", "permission", "unknown"] | None = None, sheet: bool = False,
                    out: str | None = None) -> dict[str, Any]:
     """Build in the background. Measures each spoken line before rendering. ElevenLabs sends text to its service.
 
     Relative paths start at the lesson folder. out is a .mp4 inside that folder. look is a theme .json,
     lines_dir a folder of line WAVs, take and music existing audio files. An NC or ND track is refused without
-    music_permission, which records who gave permission and when. The receipt keeps the music's rights.
+    music_permission, which records who gave permission and when. A track that names no license needs music_rights
+    (unknown is allowed). The receipt keeps the music's rights.
     """
     from myzing.lesson import jobs
     from myzing.factory.tools import FactoryError
@@ -2274,7 +2276,7 @@ def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "li
                  (("lines_dir", lines_dir), ("take", take), ("look", look), ("music", music), ("out", out)) if v}
         return _ok(**jobs.build(root, background=True, provider=provider, voice=voice,
                                 speed=speed, human=human, sheet=sheet, music_credit=music_credit,
-                                music_permission=music_permission, **paths),
+                                music_permission=music_permission, music_rights=music_rights, **paths),
                    hint="Poll lesson_status(directory) for the video and receipt.")
     except (FactoryError, OSError, ValueError) as exc:
         return _err(str(exc))

@@ -19,6 +19,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Ask who holds the source rights before starting a factory project, a batch or a
   Studio episode. `unknown` still works when you say it. **Scripts that call
   `zing factory new`, `zing factory batch` or `factory_new` must now pass rights.**
+  A lesson track that names no license needs `--music-rights`.
+- Read the source license from a downloaded video's `.info.json`, and check saved
+  projects again before they render. `zing from-uoink` takes `--permission`.
 - Add `rights` to clip, story and lesson receipts, for the source and for each
   picture, still and track.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
