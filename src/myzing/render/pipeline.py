@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 from myzing.ffmpeg_capabilities import FFmpegCapabilityError, caption_filter
 from myzing.schemas import EDL
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from .captions import CaptionDependencyError, generate_ass
 from .graph import GraphPlan, build_graph
@@ -126,6 +127,8 @@ def probe_media(path: Path, ffprobe: str = "ffprobe", *, include_color: bool = F
                 ffprobe,
                 "-v",
                 "error",
+                "-format_whitelist",
+                MEDIA_DEMUXERS,
                 "-show_entries",
                 "format=duration",
                 "-show_entries",

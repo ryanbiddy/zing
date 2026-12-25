@@ -11,6 +11,7 @@ import wave
 from pathlib import Path
 
 from myzing.word_joins import joins_previous
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from .tools import ffmpeg, run
 
@@ -120,7 +121,7 @@ def _speech(media: Path, start: float | None = None, end: float | None = None, m
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "speech.wav"
         window = ([] if start is None else ["-ss", f"{start:.3f}"]) + ([] if end is None else ["-t", f"{end - (start or 0):.3f}"])
-        run(ffmpeg(), "-v", "error", "-y", *window, "-i", media, "-vn", "-ac", "1", "-ar", "16000", wav)
+        run(ffmpeg(), "-v", "error", "-y", *window, "-format_whitelist", MEDIA_DEMUXERS, "-i", media, "-vn", "-ac", "1", "-ar", "16000", wav)
         duration = (end - (start or 0)) if end else 0.0
         if model and start is None and end is None:       # only the scout pass discards its word timestamps
             try:

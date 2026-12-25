@@ -47,7 +47,7 @@ from myzing.schemas import VideoMeta
 from myzing.urls import has_http_scheme, is_http_url, require_public_host
 
 from . import proc
-from .proc import MediaError
+from .proc import MEDIA_DEMUXERS, MediaError
 
 # Prefer H.264 mp4 from yt-dlp: it is the one container/codec combo that
 # every stage (OpenCV on Windows included) decodes with reliable timestamps.
@@ -518,7 +518,8 @@ def _read_info_json(dest: Path) -> dict:
 def probe(path: Path) -> dict:
     try:
         res = proc.run(
-            ["ffprobe", "-v", "error", "-print_format", "json",
+            # The first read of any studied file: a playlist renamed to .mp4 stops here.
+            ["ffprobe", "-v", "error", "-format_whitelist", MEDIA_DEMUXERS, "-print_format", "json",
              "-show_format", "-show_streams", str(path)], timeout=60,
         )
     except subprocess.TimeoutExpired:

@@ -2883,12 +2883,12 @@ def _print_connect_config(target: str) -> int:
     desktop = json.dumps(
         {
             "mcpServers": {
-                "zing": {"command": python, "args": ["-m", "myzing.cli", "serve-mcp"]}
+                "zing": {"command": python, "args": ["-P", "-m", "myzing.cli", "serve-mcp"]}
             }
         },
         indent=2,
     )
-    code_cmd = f'claude mcp add zing -- "{python}" -m myzing.cli serve-mcp'
+    code_cmd = f'claude mcp add zing -- "{python}" -P -m myzing.cli serve-mcp'
     if target in ("desktop", ""):
         print("# Claude Desktop - merge into claude_desktop_config.json")
         print("# (Windows: %APPDATA%\\Claude\\  macOS: ~/Library/Application Support/Claude/)")
