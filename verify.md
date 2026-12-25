@@ -244,8 +244,17 @@ found:
 
 The third column is the model's own no-speech score, so read these lines as
 "a voice is there", not as exact words. A second model family found the same
-line. Nobody has played it by ear yet. Zing gave no warning that it skipped
-sound after the last segment.
+line. Nobody has played it by ear yet.
+
+The line is still missing, but Zing now says where to listen. On the same
+episode `zing factory run` prints, before the scout step:
+
+```text
+There is sound but no words in the transcript at 0:00 to 5:24, 1:03:12 to 1:04:32. It may only be music. If someone speaks there, that line is missing from the transcript.
+```
+
+The second stretch holds the line. A lower threshold on the voice filter does
+not find it: the filter scores that stretch 0.01 out of 1 or less.
 
 ### Failing: cuts that start late and end on a stray word
 
