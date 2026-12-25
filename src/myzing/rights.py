@@ -39,8 +39,9 @@ def settle(license="", *, named="unknown", rights=None, permission="", say="righ
         rights = rights or "permission"
     if restricted(license):
         if rights != "own" and not permission.strip():
-            raise ValueError(f"NC, ND and unknown licenses are refused. {license.strip()[:100]!r} does not let you edit "
-                             f"and publish this. {RECORD} in {record}, or use something else")
+            raise ValueError("NC, ND and unknown licenses are refused without recorded permission. "
+                             f"{license.strip()[:100]!r} does not let you edit and publish this. "
+                             f"{RECORD} in {record}, or use something else")
         return rights
     if rights:
         return rights
