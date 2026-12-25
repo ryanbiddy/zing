@@ -45,7 +45,8 @@ def built(channel, tmp_path, monkeypatch, request):
     pipeline.init(project, media, channel=channel["slug"], source="show", rights="permission", pack=pack,
                   shapes=["9x16", "1x1"], parallax=False, cutout=False, upscale=False, offline=True,
                   brief={"name": "Test", "max_seconds": 40})
-    pipeline._write(project / "transcript.json", [{"s": 0, "e": 40, "text": "A test."}])
+    pipeline._write(project / "transcript.json", [{"s": 10, "e": 30, "text": "A test."}])
+    pipeline._write(project / "words.json", [{"w": "A", "s": 10, "e": 11}, {"w": "test.", "s": 11, "e": 29.55}])
     pipeline._write(project / "moments.json", {"scouted": True, "moments": [
         {"start": 10, "end": 30, "hook": "A test", "snapped": True}]})
     pipeline._write(project / "ratings.json", {"clip01": {"v": "post"}})
