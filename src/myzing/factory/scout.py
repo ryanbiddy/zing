@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 import re
-from difflib import SequenceMatcher
 
 from . import campaign
 from .tools import data_path
@@ -11,6 +10,7 @@ from .tools import data_path
 FILLER = {"and", "so", "yeah", "well", "um", "uh", "like", "okay", "ok"}
 PICK_S, DRIFT_S = 0.15, 2.0     # a pick this close to a line's time means that line; its words lie this close by
 AROUND_S = 15.0                 # how much text on each side of a pick is matched up
+PAD_S = 0.05                    # air left around a clip's first and last word
 STOP = re.compile(r"""[.?!\u3002\uff01\uff1f\u2026]["'\u201d\u2019\u300d)\]]*$""")   # also full-width stops
 ARCHETYPES = ("confession", "conflict", "counterintuitive", "how_it_works", "funny", "origin", "prediction", "other")
 
@@ -110,109 +110,208 @@ def check(answer: dict, duration: float | None = None, brief: dict | None = None
     return out
 
 
+def timed(words: list[dict]) -> list[dict]:
+    """The words that have a start and an end; a word file from elsewhere can lack one."""
+    return [w for w in words if all(isinstance(w.get(k), (int, float)) for k in ("s", "e"))]
+
+
 def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str = "context",
          segments: list[dict] | None = None, bounds: tuple[float, float] | None = None) -> dict:
     """End on a sentence end and start after a leading filler word (And/So/Yeah/Well/Um); each span of a film alike.
 
     ``segments`` is the transcript the moment was picked from. Its times come from another speech pass than ``words``
-    and can sit a second away from them, so a pick on a transcript line is found again by its words, not its time.
-    ``bounds`` is the shortest and longest a clip may run. A snap that breaks a limit the pick kept is not used."""
-    words = [w for w in words if w.get("s") is not None and w.get("e") is not None]
-    if moment.get("spans"):
-        spans = [{**s, **{k: v for k, v in _snap(s, words, segments).items() if k in ("start", "end")}} for s in moment["spans"]]
-        for a in spans:                                   # neighbors in the episode never play the same word twice
-            for b in spans:
-                if a["start"] < b["start"] < a["end"]:
-                    a["end"] = b["start"]
-        snapped = {**moment, "spans": spans, "start": spans[0]["start"], "end": spans[-1]["end"]}
+    and can sit a second away from them, so the two texts are matched up first (``_owners``) and a pick on a line
+    takes that line's own words. A cut is a run of whole words; no word is cut through or played in two spans.
+    ``bounds`` is the shortest and longest a clip may run. A snap that breaks a limit the pick kept is adjusted within
+    the air around its words, and dropped if that is not enough."""
+    words = timed(words)
+    picks = [(s["start"], s["end"]) for s in moment.get("spans") or [moment]]
+    runs = _apart([_run(a, b, words, segments, bool(moment.get("whole"))) for a, b in picks])
+    if not any(runs):
+        return moment
+    picked, limits = sum(b - a for a, b in picks), length_bounds(brief or {}, mode)
+
+    def fits(cuts):
+        length = round(sum(b - a for a, b in cuts), 2)
+        return not campaign.length_errors(limits, length) and not (
+            bounds and bounds[0] <= picked <= bounds[1] and not bounds[0] <= length <= bounds[1])
+
+    def cuts(before, after):
+        return [_cut(run, words, before, after, runs) if run else pick for run, pick in zip(runs, picks)]
+    # the usual air first, then less of it for a clip that runs over; the pick itself if it cuts through no word; then
+    # more air for one that falls short
+    split = any(w["s"] < edge < w["e"] for pick in picks for edge in pick for w in words)
+    for before, after in ((PAD_S, PAD_S), (PAD_S, 0), (0, PAD_S), (0, 0), (None, None), (.5, PAD_S), (PAD_S, .5), (.5, .5), (1, 1)):
+        if before is None:
+            if split:
+                continue
+            return moment
+        found = cuts(before, after)
+        if fits(found):
+            break
     else:
-        snapped = _snap(moment, words, segments)
-    picked, length = (sum(b - a for a, b in parts(m)) for m in (moment, snapped))
-    if campaign.length_errors(length_bounds(brief or {}, mode), length):
         return moment
-    if bounds and bounds[0] <= picked <= bounds[1] and not bounds[0] <= length <= bounds[1]:
-        return moment
-    return snapped
+    kept = {"scout_start": moment.get("start"), "scout_end": moment.get("end")} if not moment.get("spans") else {}
+    if moment.get("spans"):
+        kept["spans"] = [{**s, "start": a, "end": b} for s, (a, b) in zip(moment["spans"], found)]
+    return {**moment, **kept, "start": found[0][0], "end": found[-1][1]}
 
 
 def _token(word: str) -> str:
     return re.sub(r"[^\w]", "", word.lower())
 
 
-def _line_edge(segments: list[dict] | None, words: list[dict], at: float, edge: str) -> int | None:
-    """Index of the word that opens (edge "s") or closes ("e") the transcript line picked at ``at``.
-
-    The lines and the words around the pick are matched up as two texts, so a repeated phrase, a word only one pass
-    heard, or a one-word line lands on the right side of the boundary."""
-    line = min(segments or [], key=lambda seg: abs(seg[edge] - at), default=None)
-    if line is None or abs(line[edge] - at) > PICK_S or (edge == "e" and not STOP.search(line["text"].strip())):
-        return None
-    near = [seg for seg in segments if seg["e"] >= at - AROUND_S and seg["s"] <= at + AROUND_S]
-    said = [(tok, seg) for seg in near for tok in map(_token, seg["text"].split()) if tok]
-    heard = [(i, _token(w["w"])) for i, w in enumerate(words) if at - AROUND_S <= w[edge] <= at + AROUND_S]
-    heard = [(i, tok) for i, tok in heard if tok]
-    if edge == "e":                                       # the same question asked from the other side
-        said, heard = said[::-1], heard[::-1]
-    own = [n for n, (_, seg) in enumerate(said) if seg is line]
-    pairs = [(block.a + n, block.b + n)
-             for block in SequenceMatcher(None, [x[0] for x in said], [x[1] for x in heard], autojunk=False).get_matching_blocks()
-             for n in range(block.size)]
-    pairs = [(a, b) for a, b in pairs
-             if said[a][1]["s"] - DRIFT_S <= _middle(words[heard[b][0]]) <= said[a][1]["e"] + DRIFT_S]
-    mine = [(a, b) for a, b in pairs if own and own[0] <= a <= own[-1]]
-    if not mine or 2 * len(mine) < len(own):
-        return None                                       # the passes heard different things here: go by time
-    first, at_word = mine[0]
-    before = max((b for a, b in pairs if a < own[0]), default=-1)
-    neighbor_whole = any(a == own[0] - 1 for a, _ in pairs)
-    for n in range(first - 1, own[0] - 1, -1):            # the line's outer words were misheard: take as many words back
-        if at_word - 1 <= before:                         # "You know, I... I really" heard with one "I": it opens this line
-            if at_word and edge == "s" and heard[at_word - 1][1] == said[n][0]:
-                at_word -= 1
-            break
-        border = words[heard[at_word - 1 if edge == "s" else at_word][0]]
-        if not neighbor_whole and STOP.search(border["w"]):
-            break
-        at_word -= 1
-    return heard[at_word][0]
-
-
 def _middle(w: dict) -> float:
     return (w["s"] + w["e"]) / 2
 
 
-def _snap(moment: dict, words: list[dict], segments: list[dict] | None = None) -> dict:
-    whole = moment.get("whole")                           # a whole recorded take keeps its end
-    first = None if whole else _line_edge(segments, words, moment["start"], "s")
-    last = None if whole else _line_edge(segments, words, moment["end"], "e")
+def _owners(segments: list[dict], words: list[dict], at: float) -> dict[int, tuple[int, bool]]:
+    """{word index: (line index, same word)} around ``at``: which transcript line each heard word belongs to.
+
+    One left-to-right alignment of the two texts. Order decides first and time settles repeats, so every word gets one
+    line, a chorus stays in step, and a word far from a line can't be taken for it."""
+    near = [n for n, seg in enumerate(segments) if seg["e"] >= at - AROUND_S and seg["s"] <= at + AROUND_S]
+    said = []
+    for n in near:
+        tokens = [tok for tok in map(_token, segments[n]["text"].split()) if tok]
+        step = (segments[n]["e"] - segments[n]["s"]) / max(1, len(tokens))
+        said += [(tok, n, segments[n]["s"] + (k + .5) * step) for k, tok in enumerate(tokens)]
+    heard = [(i, _token(w["w"]), _middle(w)) for i, w in enumerate(words) if abs(_middle(w) - at) <= AROUND_S and _token(w["w"])]
+    gap = -.4
+    rows = [[gap * k for k in range(len(heard) + 1)]]
+    moves = []
+    for j, (tok, n, when) in enumerate(said, 1):
+        prev, row, move = rows[-1], [gap * j], []
+        low, high = segments[n]["s"] - DRIFT_S, segments[n]["e"] + DRIFT_S
+        for k, (_, word, mid) in enumerate(heard, 1):
+            best, how = max((prev[k] + gap, "said"), (row[k - 1] + gap, "heard"))
+            if low <= mid <= high:
+                off = min(abs(mid - when), 3)
+                if word == tok:
+                    pair = prev[k - 1] + 2 - .3 * off
+                elif min(len(word), len(tok)) > 1 and (word.startswith(tok) or tok.startswith(word)):   # "31" for "31st"
+                    pair = prev[k - 1] + 1 - .3 * off
+                else:                                     # misheard: only a word at about the same time
+                    pair = prev[k - 1] - .3 - .5 * off
+                if pair >= best:
+                    best, how = pair, "pair"
+            row.append(best)
+            move.append(how)
+        rows.append(row)
+        moves.append(move)
+    owner, j, k = {}, len(said), len(heard)
+    while j and k:
+        how = moves[j - 1][k - 1]
+        if how == "pair":
+            owner[heard[k - 1][0]] = (said[j - 1][1], heard[k - 1][1] == said[j - 1][0])
+        j, k = j - (how != "heard"), k - (how != "said")
+    # a word only the careful pass heard goes with the words around it, or with the nearer line at a border
+    placed = sorted(owner)
+    for i, _, mid in heard:
+        if i in owner or not placed:
+            continue
+        left = max((p for p in placed if p < i), default=None)
+        right = min((p for p in placed if p > i), default=None)
+        a, b = (owner[p][0] if p is not None else None for p in (left, right))
+        if a is None or b is None:                        # past the last match: only inside that line's own time
+            line, between = (b, range(i, right)) if a is None else (a, range(left, i))
+            if (segments[line]["s"] <= mid <= segments[line]["e"]
+                    and not any(STOP.search(words[p]["w"]) for p in between)):
+                owner[i] = (line, False)
+        elif a != b and any(STOP.search(words[p]["w"]) for p in range(left, i)):
+            owner[i] = (b, False)
+        else:
+            owner[i] = (a if mid <= (segments[a]["e"] + segments[b]["s"]) / 2 else b, False)
+    return owner
+
+
+def _line_words(at: float, edge: str, words: list[dict], segments: list[dict] | None) -> tuple[int, int] | None:
+    """First and last word of the transcript line picked at ``at``, or None when the pick is not on a line's edge or
+    the two passes heard different things there."""
+    n = min(range(len(segments or [])), key=lambda n: abs(segments[n][edge] - at), default=None)
+    if n is None or abs(segments[n][edge] - at) > PICK_S:
+        return None
+    owner = _owners(segments, words, at)
+    mine = sorted(i for i, (line, _) in owner.items() if line == n)
+    tokens = [tok for tok in map(_token, segments[n]["text"].split()) if tok]
+    if not mine or 2 * sum(owner[i][1] for i in mine) < len(tokens):
+        return None
+    first, last = mine[0], mine[-1]
+    # "You know, I... I really love" heard with one "I": the line that goes on with it keeps it
+    if (first and _token(words[first]["w"]) != tokens[0] == _token(words[first - 1]["w"])
+            and words[first]["s"] - words[first - 1]["e"] < .3):
+        first -= 1
+    return first, last
+
+
+def _run(start: float, end: float, words: list[dict], segments: list[dict] | None, whole: bool) -> tuple[int, int] | None:
+    """The first and last word (by index) of the clip picked at start-end."""
+    opening, closing = _line_words(start, "s", words, segments), _line_words(end, "e", words, segments)
     # a pick between lines keeps the word it lands in when most of that word is inside
-    ws = [i for i, w in enumerate(words) if w["s"] <= moment["end"] + 6.5
-          and (i >= first if first is not None else _middle(w) >= moment["start"])]
-    if not ws:
-        return moment
-    k = 0
-    while k < len(ws) - 1 and re.sub(r"[^a-z]", "", words[ws[k]]["w"].lower()) in FILLER:
-        k += 1
-    begin, ws = ws[k], ws[k:]
-    inside = [i for i in ws if _middle(words[i]) <= moment["end"]] or ws[:1]
-    stops = [i for i in ws if STOP.search(words[i]["w"])]
-    # the full stop the pick was aimed at, a moment early or late, unless another whole word was picked after it
-    near = [i for i in stops if abs(words[i]["e"] - moment["end"]) <= .5
-            and not any(j > i and words[j]["e"] <= moment["end"] for j in inside)]
-    final = inside[-1]
-    if last is not None and last >= begin:
-        final = last
-    elif near and not whole:
-        final = min(near, key=lambda i: abs(words[i]["e"] - moment["end"]))
-    elif not whole and final not in stops:
-        after = [i for i in stops if i > final]
-        before = [i for i in stops if i in inside and words[i]["e"] > words[begin]["s"] + 20]
-        final = after[0] if after else (before[-1] if before else final)
-    # a little air on both sides, never as far as the middle of a word next door: that would caption it
-    start, end = max(0.0, words[begin]["s"] - 0.05), words[final]["e"] + 0.05
-    start, end = round(start, 2), round(end, 2)
-    if begin and start <= _middle(words[begin - 1]):
-        start = min(words[begin]["s"], math.floor(_middle(words[begin - 1]) * 100 + 1) / 100)
-    if final + 1 < len(words) and end > _middle(words[final + 1]):
-        end = max(words[final]["e"], math.floor(_middle(words[final + 1]) * 100) / 100)
-    return {**moment, "scout_start": moment["start"], "scout_end": moment["end"], "start": start, "end": end}
+    inside = [i for i, w in enumerate(words) if start <= _middle(w) <= end]
+    ahead = [i for i, w in enumerate(words) if _middle(w) >= start and w["s"] <= end + 6.5]
+    if not (opening or ahead):
+        return None
+    first = opening[0] if opening else ahead[0]
+    if whole and inside:
+        first = min(first, inside[0])
+    reach = [i for i in range(first, len(words)) if words[i]["s"] <= end + 6.5] or [first]
+    stay = closing[1] if closing and closing[1] >= first else reach[-1]          # "And." alone is still a line
+    while first < stay and re.sub(r"[^a-z]", "", words[first]["w"].lower()) in FILLER:
+        first += 1
+    last = max(first, inside[-1] if inside else first)
+    if whole:                                             # a whole recorded take keeps its end
+        return first, max(last, closing[1] if closing else last)
+    stops = [i for i in reach if i >= first and STOP.search(words[i]["w"])]
+    if closing and closing[1] >= first:
+        last = closing[1]
+        if STOP.search(segments[min(range(len(segments)), key=lambda n: abs(segments[n]["e"] - end))]["text"].strip()):
+            return first, last
+    else:                                                 # the full stop the pick was aimed at, a moment early or late
+        near = [i for i in stops if abs(words[i]["e"] - end) <= .5 and i >= last]
+        near += [i for i in stops if i == last - 1 and words[last]["e"] > end and words[i]["e"] >= end - .5]
+        if near:
+            return first, min(near, key=lambda i: abs(words[i]["e"] - end))
+    if last not in stops:
+        after = [i for i in stops if i > last]
+        before = [i for i in stops if i < last and words[i]["e"] > words[first]["s"] + 20]
+        last = after[0] if after else (before[-1] if before else last)
+    return first, last
+
+
+def _apart(runs: list[tuple[int, int] | None]) -> list[tuple[int, int] | None]:
+    """No word in two spans: where two runs share words, the later one in the episode keeps them."""
+    out = list(runs)
+    order = sorted((n for n, run in enumerate(out) if run), key=lambda n: out[n])
+    for n, later in zip(order, order[1:]):
+        if out[n] and out[n][1] >= out[later][0]:
+            if out[n][0] < out[later][0]:
+                out[n] = (out[n][0], out[later][0] - 1)
+            else:                                         # both start on one word: the shorter run keeps it, and a
+                rest = (out[n][1] + 1, out[later][1])     # span left with no words plays exactly as it was picked
+                out[later] = rest if rest[0] <= rest[1] else None
+    return out
+
+
+def _between(a: dict, b: dict) -> float:
+    """Where one span stops and the next starts when they share a border."""
+    return (a["e"] + b["s"]) / 2 if a["e"] < b["s"] else b["s"]
+
+
+def _cut(run: tuple[int, int], words: list[dict], before: float, after: float,
+         runs: list[tuple[int, int] | None]) -> tuple[float, float]:
+    """Times that play the whole run with some air around it, short of the middle of a word next door (that would
+    caption it) and short of another span."""
+    first, last = run
+    start, end = max(0.0, words[first]["s"] - before), words[last]["e"] + after
+    if first:
+        start = max(start, _middle(words[first - 1]) + .01)
+        if any(r and r[1] == first - 1 for r in runs):
+            start = max(start, _between(words[first - 1], words[first]))
+    if last + 1 < len(words):
+        end = min(end, _middle(words[last + 1]))
+        if any(r and r[0] == last + 1 for r in runs):
+            end = min(end, _between(words[last], words[last + 1]))
+    # hundredths are enough for air; at a word's own edge keep its exact time, so rounding never cuts it
+    start, end = math.ceil(start * 100 - 1e-6) / 100, math.floor(end * 100 + 1e-6) / 100
+    return min(start, words[first]["s"]), max(end, words[last]["e"])

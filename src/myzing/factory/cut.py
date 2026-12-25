@@ -50,7 +50,8 @@ def remap(t: float, ranges: list[list[float]]) -> float:
 def moment_words(words: list[dict], start: float, end: float, off: float) -> list[dict]:
     out = []
     for w in words:
-        if start <= (w["s"] + w["e"]) / 2 < end:            # most of the word is heard in the cut
+        middle = (w["s"] + w["e"]) / 2                      # most of the word is heard in the cut
+        if start < middle < end or start == middle < w["e"]:
             w = {**w, "s": w["s"] - off, "e": w["e"] - off}
             if out and w["w"].startswith(",") and re.match(r"^,\d", w["w"]) and out[-1]["w"].rstrip(",").isdigit():
                 out[-1]["w"] += w["w"]                      # "18" ",000" -> "18,000"

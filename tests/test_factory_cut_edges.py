@@ -3,6 +3,8 @@
 The word and line times are a short excerpt of a real run (NASA's public-domain podcast): the lines come from the quick
 whole-episode speech pass, the words from the careful pass over the picked stretch, and the two disagree.
 """
+import random
+
 import pytest
 
 from myzing.factory import cut, pipeline, scout
@@ -119,6 +121,14 @@ NO_WAY_WORDS = "Is|5|5.5 it|6|6.3 over?|8|8.8 No.|9|9.25 No|10.1|10.35 way.|10.3
                  said(("東京 です。", 10, 14), ("終わり。", 14, 15)), (10, 14), "東京 です。", id="full-width stops"),
     pytest.param("a|9.92|10 We|10|11 voted|11|12 no.|13.1|14 I|14|14.08",
                  said(("We voted no.", 10, 14)), (10, 14), "We voted no.", id="short words next door"),
+    pytest.param("Old.|10|10 We|10|11 won.|13|14", said(("We won.", 10, 14)), (10, 14), "We won.", id="one before it"),
+    pytest.param("Never|4.5|5 agree.|11.9|13.8", said(("No.", 4.5, 5), ("I agree.", 10, 14)), (10, 14), "agree.",
+                 id="a word from an earlier line"),
+    pytest.param(" ".join(f"Go.|{n}|{n + .7}" for n in range(50)), said(*[("Go.", n, n + 1) for n in range(50)]),
+                 (20, 26), "Go. Go. Go. Go. Go. Go.", id="a chorus"),
+    pytest.param("We|0|1 are|1|2 done.|3|3.7 This|3.7|4.03 works.|4.1|5",
+                 said(("We are done.", 0, 3.7), ("This", 3.7, 4), ("works.", 4, 5)), (0, 4), "We are done. This works.",
+                 id="caption pieces run on to a full stop"),
     pytest.param("We|10|11 voted|11|12 no.|13.1|14 Next.|14|14",
                  said(("We voted no.", 10, 14)), (10, 14), "We voted no.", id="a word with no length"),
 ])
@@ -127,34 +137,103 @@ def test_the_picked_line_and_nothing_else(words, lines, pick, expected):
     assert words_in(words, scout.snap({"start": pick[0], "end": pick[1]}, words, segments=lines)) == expected
 
 
-def test_a_film_never_plays_a_word_twice():
-    words = spoken(NO_WAY_WORDS)
-    spans = [{"start": 5, "end": 10}, {"start": 10.1, "end": 10.9}]
-    (_, first_end), (second_start, _) = scout.parts(scout.snap({"spans": spans}, words, segments=NO_WAY))
-    assert first_end <= second_start
-    words = spoken("know|9|9.3 I|9.3|9.5 really|9.5|10.4 do.|13|14")      # one "I" that both lines claim
-    lines = said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14))
-    spans = [{"start": 8.9, "end": 9.8}, {"start": 10, "end": 14}]
-    (_, first_end), (second_start, _) = scout.parts(scout.snap({"spans": spans}, words, segments=lines))
-    assert first_end <= second_start
+@pytest.mark.parametrize("words,lines,picks,expected", [
+    (NO_WAY_WORDS, NO_WAY, [(5, 10), (10.1, 10.9)], ["Is it over? No.", "No way."]),
+    # one "I" and one "No" that two lines claim, the second film out of order
+    ("know|9|9.3 I|9.3|9.5 really|9.5|10.4 do.|13|14", said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14)),
+     [(8.9, 9.8), (10, 14)], ["know", "I really do."]),
+    ("No|9.4|9.95 way.|11|14", said(("No.", 9, 9.9), ("No way.", 10, 14)), [(10, 14), (9, 9.9)], ["way.", "No"]),
+    ("We|0|1 did|1|2 it.|3|4 Now|4|5 go.|7|8", said(("We did it.", 0, 4), ("Now go.", 4, 8)),
+     [(4, 8), (0, 4)], ["Now go.", "We did it."]),
+])
+def test_a_film_plays_every_word_once_and_whole(words, lines, picks, expected):
+    words = spoken(words)
+    got = scout.snap({"spans": [{"start": a, "end": b} for a, b in picks]}, words, segments=lines)
+    assert [words_in(words, span) for span in got["spans"]] == expected
+    spans = sorted(scout.parts(got))
+    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))
 
 
-def test_a_whole_take_keeps_its_last_word():
-    words = spoken("We|0|1 did|1|2 it.|3|4.3 finally|4.3|5")
-    got = scout.snap({"start": 0, "end": 5, "whole": True}, words, segments=said(("We did it.", 0, 5)))
-    assert words_in(words, got) == "We did it. finally"
+@pytest.mark.parametrize("words,line,expected", [
+    ("We|0|1 did|1|2 it.|3|4.3 finally|4.3|5", "We did it.", "We did it. finally"),
+    ("We|0|1 did|1|2 it|3|4.3 finally.|5.1|5.4", "We did it finally.", "We did it finally."),
+])
+def test_a_whole_take_keeps_its_last_word(words, line, expected):
+    words = spoken(words)
+    got = scout.snap({"start": 0, "end": 5, "whole": True}, words, segments=said((line, 0, 5)))
+    assert words_in(words, got) == expected
 
 
-def test_a_hand_pick_stays_inside_the_length_limits():
-    words = spoken("Start.|10|11 Wait.|188.5|189.3 Go.|190.1|190.5")
-    lines = said(("Start.", 10, 11), ("Wait.", 188.5, 189.3), ("Go.", 189.4, 189.8))
-    got = scout.snap({"start": 10, "end": 189.8}, words, segments=lines, bounds=pipeline.HAND)
-    assert got["end"] - got["start"] <= 180
-    words = spoken("We|10|11 won.|12.2|12.6 No|12.6|12.9 way!|13.1|13.8")
-    got = scout.snap({"start": 10, "end": 13}, words, segments=said(("We won. No way!", 10, 14)), bounds=pipeline.HAND)
-    assert words_in(words, got) == "We won. No way!"        # "No" was picked, so its sentence is finished
+@pytest.mark.parametrize("words,lines,pick,brief,expected", [
+    ("Start.|10|11 Wait.|188.5|189.3 Go.|190.1|190.5", said(("Start.", 10, 11), ("Wait.", 188.5, 189.3), ("Go.", 189.4, 189.8)),
+     (10, 189.8), None, "Start. Wait."),
+    # "No" was picked, so its sentence is finished
+    ("We|10|11 won.|12.2|12.6 No|12.6|12.9 way!|13.1|13.8", said(("We won. No way!", 10, 14)), (10, 13), None, "We won. No way!"),
+    ("We|10.3|11 won.|12.7|13.1", said(("We won.", 10, 13)), (10, 13), None, "We won."),              # more air
+    ("We|10.3|11 really|188|189 won.|189.7|190.25", said(("We really won.", 10, 190)), (10, 190), None, "We really won."),
+    ("We|10.3|11 won.|15.7|16.1", said(("We won.", 10, 16)), (10, 16), {"min_seconds": 5}, "We won."),
+])
+def test_length_limits_hold_without_cutting_a_word(words, lines, pick, brief, expected):
+    words = spoken(words)
+    got = scout.snap({"start": pick[0], "end": pick[1]}, words, brief, segments=lines, bounds=pipeline.HAND)
+    assert words_in(words, got) == expected
+    assert (brief or {}).get("min_seconds", 2) + 1 <= round(got["end"] - got["start"], 2) <= 180
 
 
 def test_a_word_without_times_is_left_out():
     words = [{"w": "Hi.", "s": 0, "e": 1}, {"w": "bad", "s": 200}, {"w": "worse", "s": 201, "e": None}]
     assert scout.snap({"start": 0, "end": 1}, words, segments=said(("Hi.", 0, 1)))["end"] == 1.05
+
+
+def test_a_word_without_times_does_not_stop_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline.source, "transcribe_moments", lambda *a, **k: pytest.fail("words are already there"))
+    pipeline._write(tmp_path / "transcript.json", said(("Hi there.", 0, 4)))
+    pipeline._write(tmp_path / "words.json", [{"w": "bad", "s": 200}, *spoken("Hi|0|1 there.|3|4")])
+    pipeline._write(tmp_path / "moments.json", {"scouted": True, "moments": [{"hook": "h", "start": 0, "end": 4}]})
+    assert pipeline._moments(tmp_path, None, tmp_path / "talk.mp4", {"moments": 1}, lambda m: None)[0]["end"] == 4.05
+
+
+def made_up_talk(r):
+    """Short lines from a tiny vocabulary, so phrases repeat, with line times up to 0.6 s off and words gone missing."""
+    vocabulary, t, words, lines, spoken_by = "no yes we go it and so i want all back gone the big day".split(), r.random(), [], [], []
+    for n in range(r.randint(2, 9)):
+        row, count = [], r.randint(1, 6)
+        for k in range(count):
+            length = r.uniform(.08, .6)
+            word = r.choice(vocabulary) + ("." if k == count - 1 and r.random() < .9 else "")
+            row.append({"w": word, "s": round(t, 3), "e": round(t + length, 3)})
+            t += length + (r.uniform(0, .2) if r.random() < .3 else 0)
+        floor = lines[-1]["e"] if lines else 0
+        s = max(floor, round(row[0]["s"] + r.uniform(-.6, .6), 2))
+        lines.append({"s": s, "e": max(s + .05, round(row[-1]["e"] + r.uniform(-.4, .4), 2)),
+                      "text": " ".join(w["w"] for w in row)})
+        heard = [w for w in row if r.random() > .03]
+        words += heard
+        spoken_by.append(heard)
+        t += r.uniform(0, .8)
+    return words, lines, spoken_by
+
+
+def test_no_word_is_cut_or_played_twice_in_many_made_up_talks():
+    right = asked = 0
+    for seed in range(400):
+        r = random.Random(seed)
+        words, lines, spoken_by = made_up_talk(r)
+        a, b = r.sample(range(len(lines)), 2)
+        if not (spoken_by[a] and spoken_by[b]):              # a line the careful pass never heard plays as picked
+            continue
+        film = {"spans": [{"start": lines[n]["s"], "end": lines[n]["e"]} for n in (a, b)]}
+        played = []
+        for start, end in scout.parts(scout.snap(film, words, segments=lines)):
+            inside = cut.moment_words(words, start, end, 0)
+            assert all(start <= w["s"] and w["e"] <= end for w in inside), seed
+            played += [(w["s"], w["e"]) for w in inside]
+        assert len(played) == len(set(played)), seed
+        if lines[a]["text"].endswith("."):
+            got = scout.snap({"start": lines[a]["s"], "end": lines[a]["e"]}, words, segments=lines)
+            want = spoken_by[a]
+            while len(want) > 1 and want[0]["w"] in scout.FILLER:
+                want = want[1:]
+            asked += 1
+            right += words_in(words, got) == " ".join(w["w"] for w in want)
+    assert right / asked > .97                               # the old code got half of these

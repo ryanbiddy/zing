@@ -318,7 +318,7 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
     if not todo:
         return moments
     _checkpoint(stop)
-    words = _read(project / "words.json") or []
+    words = scout.timed(_read(project / "words.json") or [])
     pieces = []                                     # films share spans: transcribe each stretch of the episode once
     for a, b in sorted(ab for m in todo for ab in scout.parts(m)):
         if pieces and a <= pieces[-1]["end"] + 2 * source.MARGIN:
@@ -681,7 +681,7 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
             moments = _moments(project, judge, media, cfg, say, **({"stop": stop} if stop else {}))
         except NeedsAnswer:
             return _finish(project, judge, "waiting")
-        words = _read(project / "words.json", [])
+        words = scout.timed(_read(project / "words.json", []))
         for i, m in enumerate(moments, 1):
             _checkpoint(stop)
             if only and i not in only:
