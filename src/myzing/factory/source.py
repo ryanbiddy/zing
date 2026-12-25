@@ -10,7 +10,7 @@ import tempfile
 import wave
 from pathlib import Path
 
-from myzing.word_joins import joins_previous
+from myzing.word_joins import joins_previous, readable
 
 from .tools import ffmpeg, run
 
@@ -37,7 +37,7 @@ def parse_captions(text: str, offset: float = 0.0) -> list[dict]:
         if len(stamps) < 2:
             continue
         body = " ".join(re.sub(r"<[^>]+>|\{[^}]+\}", "", ln) for ln in lines[timing + 1:]).strip()
-        body = re.sub(r"\s+", " ", body)
+        body = readable(re.sub(r"\s+", " ", body))
         if not body:
             continue
         s, e = _seconds(stamps[0]) + offset, _seconds(stamps[1]) + offset
@@ -73,16 +73,19 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
             if "w" in data[0] or "start" in data[0]:     # {w,s,e} words or Zing Words {text,start,end}
                 words = []
                 for x in data:
-                    w = {"w": str(x["w"] if "w" in x else x["text"]).strip(),
+                    w = {"w": readable(str(x["w"] if "w" in x else x["text"])).strip(),
                          "s": round(float(x["s"] if "s" in x else x["start"]) + offset, 3),
                          "e": round(float(x["e"] if "e" in x else x["end"]) + offset, 3)}
+                    if not w["w"]:
+                        continue
                     if words and joins_previous(w["w"]):
                         words[-1]["w"] += w["w"]
                         words[-1]["e"] = w["e"]
                     else:
                         words.append(w)
                 return segments_from_words(words), words
-            return [{"s": float(x["s"]) + offset, "e": float(x["e"]) + offset, "text": x["text"]} for x in data], None
+            return [{"s": float(x["s"]) + offset, "e": float(x["e"]) + offset, "text": readable(x["text"])}
+                    for x in data if readable(x["text"])], None
         except (ValueError, TypeError, KeyError, OverflowError):
             raise ValueError(f"{path.name} is not a transcript Zing can read. Use .srt, .vtt, or JSON words or segments.") from None
     segments = parse_captions(text, offset)

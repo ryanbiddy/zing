@@ -97,3 +97,38 @@ def test_load_transcript_keeps_standalone_marks_and_other_words(tmp_path):
     path = tmp_path / "words.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     assert source.load_transcript(path)[1] == data
+
+
+# large-v2 ended a real 27 s clip on this: one word that is only a character that failed to decode.
+BROKEN_END = (" they", " remember.", " \ufffd")
+
+
+def test_collect_words_drops_a_character_that_failed_to_decode():
+    assert [w.text for w in _collect_words([segment(*BROKEN_END)])] == ["they", "remember."]
+    assert [w.text for w in _collect_words([segment(" caf\ufffd\ufffd", " 20", "\ufffd%", " ok")])] == ["caf", "20%", "ok"]
+
+
+@pytest.mark.parametrize("name,text", [
+    ("t.json", json.dumps([{"w": "remember.", "s": 1, "e": 2}, {"w": "\ufffd", "s": 2, "e": 2.2}])),
+    ("t.json", json.dumps([{"s": 1, "e": 2, "text": "remember. \ufffd"}, {"s": 2, "e": 3, "text": "\ufffd"}])),
+    ("t.srt", "1\n00:00:01,000 --> 00:00:02,000\nremember. \ufffd\n\n2\n00:00:02,000 --> 00:00:03,000\n\ufffd\n"),
+])
+def test_imported_transcripts_drop_broken_characters(tmp_path, name, text):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    segments, words = source.load_transcript(tmp_path / name)
+    assert [s["text"] for s in segments] == ["remember."]
+    assert words is None or [w["w"] for w in words] == ["remember."]
+
+
+def test_a_clip_cut_with_a_broken_character_renders_without_it(tmp_path):
+    from myzing.factory import pipeline, render
+    d = tmp_path / "clip01"
+    words = [{"w": "they", "os": 0, "oe": .9}, {"w": "remember.", "os": 1, "oe": 1.42}, {"w": "\ufffd", "os": 1.42, "oe": 1.47}]
+    pipeline._write(d / "words.json", {"words": words, "duration": 1.5})
+    pipeline._write(d / "cams.json", {"size": [1280, 720], "frames": 45, "cams": [
+        {"from": 0, "to": 1.5, "mode": "face", "cx": .5, "cy": .4, "fh": .3}]})
+    pipeline._write(d / "plan.json", {"hook": "A flight", "shots": [{"from": 0, "layout": "solo"}], "visuals": {}})
+    got = render.scene_data(d, "9x16", "desk", parallax=False, front=False, sharpen=False)
+    assert "\ufffd" not in json.dumps(got, ensure_ascii=False)
+    assert got["words"][-1] == {"w": "remember.", "os": 1, "oe": 1.47}      # nothing else in the clip moves
+    assert got["audioUntil"] == 1.47

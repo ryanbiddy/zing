@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
 
+from myzing.word_joins import readable_words
+
 from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
@@ -423,6 +425,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if speaker_only:                                   # style checks compare captions over the speaker only
         plan = {**plan, "shots": [{"from": 0, "layout": "solo"}], "visuals": {}, "hook_until": 0}
     words = json.loads((d / "words.json").read_text(encoding="utf-8"))
+    words["words"] = readable_words(words["words"])   # clips cut before the transcript dropped broken characters
     cam = json.loads((d / "cams.json").read_text(encoding="utf-8"))
     brief = campaign.read(d.parent)
     if theme.get("look"):
