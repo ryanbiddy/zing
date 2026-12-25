@@ -46,7 +46,7 @@ from myzing import doctor, storage
 from myzing.schemas import VideoMeta
 from myzing.urls import has_http_scheme, is_http_url, require_public_host
 
-from . import proc
+from . import proc, staging
 from .proc import MediaError
 
 # Prefer H.264 mp4 from yt-dlp: it is the one container/codec combo that
@@ -82,6 +82,9 @@ class IngestResult:
     breakdown_dir: Path
     warnings: list[str] = field(default_factory=list)
     provenance: dict[str, Any] = field(default_factory=dict)
+    # Set when an earlier study of this source is saved: ``breakdown_dir`` is
+    # then this run's work folder, and publish() moves it into place.
+    staged: staging.Staged | None = None
 
 
 def is_url(source: str) -> bool:
@@ -127,8 +130,6 @@ def ingest(
     paths never enter provenance (stable-reference rule) — the sha256
     is the anchor.
     """
-    warnings: list[str] = []
-    provenance: dict[str, Any] = {}
     if has_http_scheme(source) and not is_url(source):
         raise MediaError(
             f"invalid source URL {source!r}: expected an absolute HTTP(S) "
@@ -139,6 +140,25 @@ def ingest(
                        analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side)
     dest = storage.breakdown_dir(slug)
     dest.mkdir(parents=True, exist_ok=True)
+    staging.recover(dest)
+    staged = staging.Staged(dest)
+    try:
+        return _ingest(source, slug, dest, staged, kept_media, handoff, ref_start, ref_end, reference_range,
+                       analysis_seconds, analysis_max_side)
+    except BaseException:
+        staged.discard()
+        raise
+
+
+def _ingest(source, slug, dest, staged, kept_media, handoff, ref_start, ref_end, reference_range,
+            analysis_seconds, analysis_max_side) -> IngestResult:
+    from myzing import reference_range as ranges
+    warnings: list[str] = []
+    provenance: dict[str, Any] = {}
+    # Nothing to protect yet: write in place, so a retry finds the download.
+    work = dest
+    if (dest / "breakdown.json").exists() or storage.find_media(slug) is not None:
+        work = staged.folder(dest)
     selecting = any(v is not None for v in (ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side))
     in_place = not is_url(source) and os.environ.get("ZING_LOCAL_MEDIA_IN_PLACE") == "1"
 
@@ -148,9 +168,14 @@ def ingest(
         acquired_slug = slug + "-reference-source" if selecting else slug
         acquired_dir = storage.breakdown_dir(acquired_slug)
         acquired_dir.mkdir(parents=True, exist_ok=True)
+        acquired_work = acquired_dir if storage.find_media(acquired_slug) is None else staged.folder(acquired_dir)
+        rejected: list[Path] = []
         media, info, probed = _acquire_url_media(
-            source, acquired_slug, acquired_dir, kept_media, handoff, warnings, provenance
+            source, acquired_slug, acquired_work, kept_media, handoff, warnings, provenance, rejected
         )
+        if acquired_work != acquired_dir:
+            for path in rejected:
+                staged.replaces(path)
     else:
         if kept_media is not None:
             warnings.append(
@@ -166,23 +191,24 @@ def ingest(
                 raise MediaError(f"no such file: {media}")
             provenance["local_media"] = {"mode": "read-only-in-place", "copied": False}
         elif selecting:
-            selected, selection = ranges.select_local(source, dest, ref_start, ref_end, reference_range,
+            selected, selection = ranges.select_local(source, work, ref_start, ref_end, reference_range,
                                                       analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-            media = _stage_local(str(selected), slug)
+            media = _stage_local(str(selected), slug, work)
             if selection:
                 provenance["reference_range"] = selection
                 if selection["analysis_limited"]:
                     warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
         else:
-            media = _stage_local(source, slug)
+            media = _stage_local(source, slug, work)
         info = {}
         probed = None
 
     if is_url(source) and selecting:
-        selected, selection = ranges.select_local(media, dest, ref_start, ref_end, reference_range,
+        selected, selection = ranges.select_local(media, work, ref_start, ref_end, reference_range,
                                                   analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-        media, probed = _stage_local(str(selected), slug), None
+        original, media, probed = media, _stage_local(str(selected), slug, work), None
         if selection:
+            selection["source"] = str((acquired_dir / original.name).resolve())
             provenance["reference_range"] = selection
             if selection["analysis_limited"]:
                 warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
@@ -201,7 +227,9 @@ def ingest(
                              "Use a separately authorized normalized source or disable in-place mode for media you may copy.")
         warnings.append(why)
         target_fps = _fps(vstream.get("avg_frame_rate", "0/0")) or 30.0
-        media = _normalize(media, target_fps)
+        original, media = media, _normalize(media, target_fps, work)
+        if original.name != media.name:
+            staged.replaces(original)
         probed = probe(media)
         vstream = _video_stream(probed, media)
 
@@ -225,8 +253,8 @@ def ingest(
         media_path=str(media) if in_place else media.name,
     )
     return IngestResult(
-        slug=slug, meta=meta, media_path=media, breakdown_dir=dest,
-        warnings=warnings, provenance=provenance,
+        slug=slug, meta=meta, media_path=media, breakdown_dir=work,
+        warnings=warnings, provenance=provenance, staged=staged,
     )
 
 
@@ -240,18 +268,21 @@ def _acquire_url_media(
     handoff: dict[str, Any] | None,
     warnings: list[str],
     provenance: dict[str, Any],
+    rejected: list[Path] | None = None,
 ) -> tuple[Path, dict, Any | None]:
     """A-S6 acquisition policy for URL sources: kept file first (verified,
     zero fetch), honest fallback to fetch with the reason in warnings AND
     contract provenance. Returns (media, info_json, probed-or-None) —
     probed is non-None when the kept file already passed ffprobe, so
-    ingest never probes twice."""
+    ingest never probes twice. New files go in ``dest``; a saved file is never
+    touched, only named in ``rejected`` when a bad kept copy matches it."""
     media = None
     probed = None
+    bad: str | None = None
     fallback_reason: str | None = None
     if kept_media is not None:
         media, fallback_reason = _stage_kept(
-            kept_media, slug, warnings, provenance, handoff
+            kept_media, slug, warnings, provenance, handoff, dest
         )
     elif handoff is not None and handoff.get("state") in (
         "not_kept", "missing"
@@ -268,14 +299,17 @@ def _acquire_url_media(
             fallback_reason = "integrity_mismatch"
             # The staged copy is the same bad bytes — remove it so the
             # fetch fallback cannot "reuse" it as existing media.
-            try:
-                media.unlink()
-            except OSError:
-                pass
-            media = None
+            if media.parent == dest:
+                try:
+                    media.unlink()
+                except OSError:
+                    pass
+            if rejected is not None:
+                rejected.append(media)
+            bad, media = media.name, None
     if media is None:
-        media = _fetch(source, slug, dest, warnings)
-        info = _read_info_json(dest)
+        media = _fetch(source, slug, dest, warnings, bad)
+        info = _read_info_json(media.parent)
         if handoff is not None and fallback_reason is not None:
             provenance["source_handoff"] = {
                 "contract": "uoink.media.handoff",
@@ -296,6 +330,7 @@ def _stage_kept(
     warnings: list[str],
     provenance: dict[str, Any],
     handoff: dict[str, Any] | None = None,
+    work: Path | None = None,
 ) -> tuple[Path | None, str | None]:
     """A-S6: stage an already-kept media file instead of refetching.
 
@@ -337,6 +372,7 @@ def _stage_kept(
             return None, "integrity_mismatch"
         target = storage.media_target(slug, src.suffix or ".mp4")
         if not (target.exists() and target.stat().st_size == size and _digest(target) == sha):
+            target = _work_target(target, work)
             _copy(src, target)
     except OSError as exc:
         warnings.append(
@@ -372,9 +408,9 @@ def download_category(text: str) -> str | None:
     return None
 
 
-def _fetch(url: str, slug: str, dest: Path, warnings: list[str]) -> Path:
+def _fetch(url: str, slug: str, dest: Path, warnings: list[str], bad: str | None = None) -> Path:
     existing = storage.find_media(slug)
-    if existing is not None:
+    if existing is not None and existing.name != bad:
         warnings.append(f"reusing already-downloaded media: {existing.name}")
         return existing
     return download(url, dest)
@@ -463,13 +499,23 @@ def _download_progress(cmd: list[str], timeout: float, progress) -> subprocess.C
             timer.cancel()
 
 
-def _stage_local(path_str: str, slug: str) -> Path:
+def _work_target(saved: Path, work: Path | None) -> Path:
+    """Where a copy that will become ``saved`` is written first."""
+    if work is None or work == saved.parent:
+        return saved
+    if saved.exists():
+        storage._replace(saved, saved)  # open in another program on Windows: say so now, not after measuring
+    return work / saved.name
+
+
+def _stage_local(path_str: str, slug: str, work: Path | None = None) -> Path:
     src = Path(path_str)
     if not src.is_file():
         raise MediaError(f"no such file: {src}")
     target = storage.media_target(slug, src.suffix)
     if not (target.exists() and target.stat().st_size == src.stat().st_size
             and _digest(target) == _digest(src)):
+        target = _work_target(target, work)
         _copy(src, target)
     return target
 
@@ -643,12 +689,14 @@ def _pts_delta_stats(pts: list[float]) -> tuple[float, float]:
     return cv, drift
 
 
-def _normalize(media: Path, fps: float) -> Path:
+def _normalize(media: Path, fps: float, work: Path | None = None) -> Path:
     """Re-encode to CFR H.264 and replace the staged media in place, so
-    ``media.mp4`` stays the single canonical file storage knows about.
+    ``media.mp4`` stays the single canonical file storage knows about. With
+    ``work``, a saved video outside that folder is left alone.
     The original is refetchable (URL) or still at the user's source path
     (local copy), so nothing irreplaceable is discarded."""
-    tmp = media.with_name("media_normalizing.mp4")
+    work = work or media.parent
+    tmp = work / "media_normalizing.mp4"
     cmd = [
         "ffmpeg", "-nostdin", "-y", "-i", str(media),
         "-fps_mode", "cfr", "-r", f"{fps:.3f}",
@@ -665,9 +713,9 @@ def _normalize(media: Path, fps: float) -> Path:
         )
     if not tmp.is_file():
         raise MediaError("ffmpeg exited 0 but produced no normalized file")
-    final = media.with_name("media.mp4")
+    final = work / "media.mp4"
     tmp.replace(final)
-    if media != final:
+    if media != final and media.parent == work:
         media.unlink()
     return final
 

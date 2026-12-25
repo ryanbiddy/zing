@@ -42,11 +42,13 @@ def test_kept_media_replaces_same_size_content(tmp_path, monkeypatch, handoff):
 
     result = ingest.ingest(url, kept_media=kept, handoff=contract if handoff else None)
 
-    assert result.media_path == target
-    assert result.media_path.read_bytes() == kept.read_bytes()
+    assert target.read_bytes() == b"old-bytes"  # kept until the new study is complete
+    with result.staged.publish():
+        pass
+    assert target.read_bytes() == kept.read_bytes()
     assert fake.commands("yt-dlp") == []
     recorded = result.provenance["source_handoff"]["sha256"] if handoff else result.provenance["kept_media_sha256"]
-    assert recorded == hashlib.sha256(result.media_path.read_bytes()).hexdigest()
+    assert recorded == hashlib.sha256(target.read_bytes()).hexdigest()
 
 
 @pytest.mark.parametrize("kept", [False, True])

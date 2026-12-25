@@ -28,6 +28,9 @@ These notes cover changes from PRs #401 through #611, newest first.
   Studio explains when an episode can send transcript text to Claude Code
   or search public archives for pictures. Speech setup explains that skipping
   speech also affects later projects.
+- Keep the saved video, frames and transcript when a second study of the same
+  source fails, is stopped or runs out of disk space. The second study works in
+  its own folder and replaces the first only once it is complete.
 - Create missing output folders when generating release notes.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).

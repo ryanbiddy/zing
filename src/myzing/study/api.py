@@ -17,7 +17,7 @@ storage. Every skipped or degraded measurement arrives in
 from __future__ import annotations
 
 import os
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -33,6 +33,7 @@ from . import raw as raw_mod
 from . import keyframes as keyframes_mod
 from . import report
 from . import shots as shots_mod
+from . import staging
 from . import transcribe as transcribe_mod
 from . import transitions as transitions_mod
 
@@ -82,7 +83,7 @@ def study(
     """
     if fonts and not caption_geometry:
         raise ValueError("font candidates require caption_geometry=True (CLI: --caption-geometry --fonts)")
-    with _workspace_override(workspace):
+    with _workspace_override(workspace), ExitStack() as cleanup:
         _phase(phase_callback, "ingest")
         source_hash = None
         if not is_http_url(source) and Path(source).expanduser().is_file():
@@ -93,6 +94,8 @@ def study(
             **{k: v for k, v in dict(ref_start=ref_start, ref_end=ref_end, reference_range=reference_range,
                                      analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side).items() if v is not None}
         )
+        staged = ing.staged or staging.Staged(ing.breakdown_dir)
+        cleanup.callback(staged.discard)
         warnings: list[str] = list(ing.warnings)
         # A-S6: ingest provenance (kept-media evidence) merges first so
         # stage provenance never masks how the media was obtained.
@@ -272,11 +275,13 @@ def study(
             warnings=warnings,
             provenance=provenance,
         )
-        storage.save_breakdown(
-            breakdown,
-            slug=ing.slug,
-            markdown=report.render_markdown(breakdown),
-        )
+        markdown = report.render_markdown(breakdown)
+        if staged.root is not None:
+            # Moved in with the rest, so breakdown.json is the last file written.
+            storage._write_atomic(ing.breakdown_dir / "breakdown.md", markdown)
+            markdown = None
+        with staged.publish():
+            storage.save_breakdown(breakdown, slug=ing.slug, markdown=markdown)
         return breakdown
 
 
