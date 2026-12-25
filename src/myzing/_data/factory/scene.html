@@ -656,6 +656,11 @@ function captionY(gi, cy, cap, box, centered) {
     if (G.hook === 'header') low = Math.max(low, 390);
     for (const cam of D.cams) {
       const from = Math.max(a, shot.from, cam.from), to = Math.min(b, shot.to, cam.to);
+      if (cam.mode !== 'face' && cam.text_box && from < to && !(G.top && G.top.h === SH9)) {   // words in the picture are read there
+        const r = speakerCrop(cam, S, from), [l, top, right, bottom] = cam.text_box;
+        const words = {x0:S.x+l*iw*r.s+r.tx, x1:S.x+right*iw*r.s+r.tx, y0:S.y+top*ih*r.s+r.ty, y1:S.y+bottom*ih*r.s+r.ty};
+        if (words.x1 > (SW-w)/2 && words.x0 < (SW+w)/2) faces.push({...words, hair:words.y0});
+      }
       if (cam.mode !== 'face' || from >= to) continue;
       const times = [from, to, ...(D.overlays || []).flatMap(o => [o.from-1e-6, o.from, o.to-1e-6, o.to])
         .filter(t => t > from && t < to)];
@@ -891,7 +896,31 @@ function tightBox() {
   if (close > 0 && close >= faces*(POP ? .1 : .25)) tight = {x:0, y:Math.round(180*k), w:SW, h:Math.round(1150*k)};
   return tight;
 }
+// Words in the picture (a post, a slide, a sign) are read there, so captions keep off their rows. They take the black bar
+// under a picture shown whole, else their usual place when it is free, else just under the words, else just above them.
+function offText(home, h, t) {   // home: the usual top of an h-tall caption block
+  const cam = D.cams && camAt(t), shot = shotAt(t), box = geometry('solo').spk, k = SH9/1920, gap = 20*k;
+  if (!cam || cam.mode === 'face' || !(cam.text || cam.text_box) || pictureUp(shot, t) || shot?.layout === 'graphic') return home;
+  const ih = D.srcSize[1], r = speakerCrop(cam, box, t), y = v => box.y+v*ih*r.s+r.ty;
+  const [, top, , bottom] = cam.text_box || [0, 0, 1, 1], low = ASPECT === '9x16' ? 150*k : 40*k, high = ASPECT === '9x16' ? 1575*k : SH9-24*k;
+  const bar = y(1)+gap, face = cam.fh ? faceSpan(cam, box) : null;
+  const inside = v => v >= low && v+h <= high, clear = v => v >= y(bottom) || v+h <= y(top);
+  const places = [home, y(bottom)+2*gap, y(top)-2*gap-h].filter((v, i) => clear(v) && (!i || inside(v)));
+  if (inside(bar)) return bar;
+  return places.find(v => !face || v >= face.chin || v+h <= face.top) ?? places[0] ?? home;
+}
+const CREDIT_ROOM = 76;   // a picture card's credit line and the gap under it
+const pictureUp = (shot, t) => shot?.layout === 'split' && !!D.visuals?.[shot.visual] && t >= 3;
+const cards = () => STYLE && STYLE !== 'newsroom' ? (D.shots || []).filter(s => s.layout === 'split' && s.to > 3 && D.visuals?.[s.visual]?.card)
+  .map(s => D.visuals[s.visual]) : [];
+const creditFoot = () => Math.max(0, ...cards().map(v => { const b = cardBox(v, 0, Infinity); return b.y+b.h+CREDIT_ROOM*lookScale(); }));
+function captionTop() { if (POP) { preparePop(); return popTop; } return usualBand()-bandSpec().size*2.1; }   // where the usual caption place starts
 function captionBand(t=0) {
+  const home = usualBand(t), size = bandSpec().size;
+  if (STYLE === 'newsroom' && ASPECT !== '16x9' || tightBox()) return home;
+  return offText(home-size*2.1, size*2.4, t)+size*2.1;
+}
+function usualBand(t=null) {   // t: also step aside for the face on screen then
   if (ASPECT === '16x9') return SH9*975/1080;
   if (STYLE === 'newsroom') return SH9*1258/1920;
   if (tightBox()) return tight.y+tight.h+30*SH9/1920;
@@ -899,8 +928,9 @@ function captionBand(t=0) {
     const box = geometry('solo').spk, size = bandSpec().size, k = SH9/1920;
     let chin = 1150*k-size*2.1;
     for (const cam of D.cams || []) chin = Math.max(chin, faceSpan(cam, box).chin);
-    bandY = clamp(chin+size*2.1, 1150*k, 1500*k);
+    bandY = clamp(Math.max(chin, creditFoot())+size*2.1, 1150*k, 1500*k);
   }
+  if (t == null || pictureUp(shotAt(t), t)) return bandY;   // a picture hides or dims the face
   const cam = camAt(t), size = bandSpec().size, k = SH9/1920, span = D.cams && cam ? faceSpan(cam, geometry('solo').spk) : null;
   const clear = y => span.chin <= y-size*2.1+1 || span.top >= y;
   if (!span || clear(bandY)) return bandY;   // one band unless this shot's face sits in it
@@ -959,8 +989,11 @@ function preparePop() {
   else {   // on the chest: under the lowest chin of the clip, never over a face
     let chin = 0;
     for (const cam of D.cams || []) if (cam.mode === 'face') chin = Math.max(chin, faceSpan(cam, geometry('solo').spk).chin);
-    popTop = clamp(chin+12*k, 1000*k, 1500*k-lead*2);
+    popTop = clamp(Math.max(chin+12*k, creditFoot()), 1000*k, 1500*k-lead*2);
   }
+}
+function popPlace(t) {   // the top of the caption page at t
+  return tightBox() ? popTop : offText(popTop, popSpec().lead*2, t);
 }
 function popState(t) {   // the page on screen at t, the lines of it that have landed, and the newest of them
   preparePop();
@@ -976,7 +1009,7 @@ function drawPop(t, visible=true) {
   const {page, pageIndex, shown, active, visible:up} = popState(t);
   cap.style.opacity = visible && up ? 1 : 0;
   if (!page) return;
-  cap.style.left = '0'; cap.style.right = 'auto'; cap.style.width = SW+'px'; cap.style.top = popTop+'px'; cap.style.transform = 'none';
+  cap.style.left = '0'; cap.style.right = 'auto'; cap.style.width = SW+'px'; cap.style.top = popPlace(t)+'px'; cap.style.transform = 'none';
   box.style.fontSize = size+'px'; box.style.background = 'transparent'; box.style.padding = '0';
   const stroke = (TH0.cap_stroke_w ?? 10)*scale;
   box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${lead*2}" style="overflow:visible;display:block;filter:drop-shadow(0 ${4*scale}px ${5*scale}px rgba(0,0,0,.6))">`
@@ -1002,9 +1035,9 @@ function facesAt(t) {   // face boxes in fractions of the source; the camera's o
   const w = cam.fh*.8*D.srcSize[1]/D.srcSize[0];
   return [[cam.cx-w/2, cam.cy-cam.fh/2, cam.cx+w/2, cam.cy+cam.fh/2]];
 }
-function cardBox(v, below=0) {   // a picture framed over the dimmed speaker, under the title when that sits above it
+function cardBox(v, below=0, room=captionTop()) {   // a picture framed over the dimmed speaker, under the title when that sits above it
   const s = lookScale(), y = Math.max(330*SH9/1920, below);
-  const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
+  const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : room-CREDIT_ROOM*s-y);   // its credit ends above the captions
   return {x:90*SW/1080, y, w:900*SW/1080, h};
 }
 const cardTurn = () => 640*SH9/1920;   // a title starting above this pushes a card down; one below it must clear the card
@@ -1045,7 +1078,8 @@ function captionBlock(t) {   // the caption on screen at t, for packs that draw 
     const {page, visible} = popState(t), {lead, size, width, family, weight} = popSpec();
     if (!page || !visible) return null;
     const w = Math.min(width, Math.max(...page.map(l => textWidth(l.text, size, family, weight))))+pad;
-    return [(SW-w)/2-pad, popTop-pad, (SW+w)/2+pad, popTop+page.length*lead+pad];
+    const top = popPlace(t);
+    return [(SW-w)/2-pad, top-pad, (SW+w)/2+pad, top+page.length*lead+pad];
   }
   const cue = bandCue(t);
   if (!cue?.on) return null;
@@ -1504,6 +1538,11 @@ async function seekLook(t) {
       credit.style.left = 'auto'; credit.style.right = (SW-b.x-b.w+30*s)+'px'; credit.style.top = (b.y+b.h-48*s)+'px';
       credit.style.textShadow = '0 3px 6px rgba(0,0,0,.6)'; }
     if (domain && v.credit && !v.credit.toLowerCase().includes(domain.toLowerCase())) credit.textContent += ` · ${v.credit}`;
+    if (!flat && ASPECT === '9x16') {   // the foot of a tall frame is under the app's own buttons: the credit rides under the captions
+      const size = bandSpec().size, foot = 16*s+(POP ? popPlace(t)+popSpec().lead*2 : captionBand(t)+(news || tightBox() ? size*2.6 : size*.28));
+      if (foot < parseFloat(credit.style.top)) { credit.style.top = foot+'px'; credit.style.right = 'auto';
+        credit.style.left = Math.max(30*s, (SW-textWidth(credit.textContent, 29*s))/2)+'px'; }
+    }
   }
   if (!news && (card || picture)) { place(dim,G.spk); dim.style.opacity = card && STYLE === 'editorial' ? .65 : .62; }
   if (graphic) {
