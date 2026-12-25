@@ -30,12 +30,14 @@ def draw(img, box, shirt, lips):
 
 @pytest.fixture
 def cams(tmp_path, monkeypatch):
+    at = {"left": LEFT, "right": RIGHT, "hand": HAND}
+
     def detect(img):
-        boxes = [CLOSE] if img[2, 2, 0] > 128 else [] if img[2, 60, 0] > 128 else [RIGHT]
+        boxes = [CLOSE] if img[2, 2, 0] > 128 else [] if img[2, 60, 0] > 128 else [at["right"]]
         if img[2, 2, 0] <= 128:                          # faces are where the frame's own marks say
-            boxes = [(int(img[4, 200, 0]), *LEFT[1:])] * bool(img[4, 200, 0] > 8) + boxes
+            boxes = [(int(img[4, 200, 0]), *at["left"][1:])] * bool(img[4, 200, 0] > 8) + boxes
         if img[2, 120, 0] > 128:
-            boxes = [*boxes, HAND]
+            boxes = [*boxes, at["hand"]]
         return None, np.array([face_row(*b) for b in boxes], dtype=np.float32)
 
     monkeypatch.setattr(detector, "require_model", lambda: tmp_path / "model")
@@ -46,23 +48,25 @@ def cams(tmp_path, monkeypatch):
     monkeypatch.setattr(cut, "burned_caption_top", lambda d: None)
     (tmp_path / "frames").mkdir()
 
-    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None):
+    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None, talking=None, right=RIGHT, hand_at=HAND):
         """Two seconds close on someone in red, then seven of a wide shot: the left face smiles, the right one talks."""
+        at.update(left=left or LEFT, right=right, hand=hand_at)
+        talking = walk is None if talking is None else talking
         for i in range(270):
             img, beat = np.full((180, 320, 3), 90, dtype=np.uint8), i//2 % 2
             if i < 60:
                 img[:10, :10] = 255
                 draw(img, CLOSE, RED, 80)
             else:
-                place = left if walk is None else (walk(i), *LEFT[1:])
+                place = left if walk is None else (walk(i), *left[1:])
                 if place:
                     draw(img, place, left_shirt, 80 + 40*beat)
                     img[:10, 190:210] = place[0]
                 else:
                     img[:10, 190:210] = 0
-                draw(img, RIGHT, right_shirt, 80 + 56*beat*(walk is None))
+                draw(img, at["right"], right_shirt, 80 + 56*beat*talking)
                 if hand:                                 # it moves all the time, and passes for a face only now and then
-                    draw(img, HAND, (90, 90, 90), 60 + 150*beat)
+                    draw(img, at["hand"], (90, 90, 90), 60 + 150*beat)
                 if i in hand:
                     img[:10, 110:130] = 255
                 if i in turned:
@@ -103,3 +107,20 @@ def test_a_speaker_who_walks_is_followed_from_where_they_start(cams):
     got = cams(RED, BLUE, walk=lambda i: 20 + (i-60)*130//210)
     assert got[0]["cx"] == pytest.approx((20 + 16)/320, abs=.03)
     assert got[-1]["cx"] >= .3 and [c["cx"] for c in got] == sorted(c["cx"] for c in got)
+
+
+def test_a_speaker_who_walks_far_past_a_quiet_guest_is_still_followed(cams):
+    got = cams(RED, BLUE, left=(50, 40, 18, 18), right=(230, 40, 18, 18), walk=lambda i: 20 + (i-60)*160//210)
+    assert got[0]["cx"] < .2 and got[-1]["cx"] > .4
+    assert all(abs(c["cx"] - 239/320) > .05 for c in got)
+
+
+def test_a_hand_beside_a_guest_does_not_borrow_their_place(cams):
+    got = cams(GREEN, BLUE, hand=range(155, 175), hand_at=(94, 75, 31, 31))
+    assert {c["cx"] for c in got} == {(RIGHT[0] + RIGHT[2]/2)/320}
+
+
+def test_a_guest_seen_before_the_talker_does_not_take_the_camera(cams):
+    """The talker is turned away as the shot starts, and the guest then leans back in their chair."""
+    got = cams(GREEN, BLUE, turned=range(60, 75), walk=lambda i: 80 if i < 75 else 50, talking=True)
+    assert {c["cx"] for c in got} == {(RIGHT[0] + RIGHT[2]/2)/320}

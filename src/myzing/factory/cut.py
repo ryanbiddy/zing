@@ -395,9 +395,14 @@ def cams(d: Path) -> dict:
     def apart(f, g):                                # how far two faces are from each other, in heads
         return max(abs(f[0]+f[2]/2 - g[0]-g[2]/2), abs(f[1]+f[3]/2 - g[1]-g[3]/2)) / max(f[3], g[3])
 
-    def same(f, last, others):                      # the followed head a moment later, not a neighbour's
-        return (last is None or apart(f, last) <= 1.5) and not any(
-            apart(f, g) <= .75 and (last is None or apart(f, g) < apart(f, last)) for g in others)
+    def same(f, last, heads):                       # the followed head (first of heads) a moment later, not a neighbour's
+        if last is None:                            # not seen yet in this shot: they may have come from further off
+            return all(apart(f, heads[0]) <= apart(f, g) for g in heads[1:])
+        return apart(f, last) <= 1.5 and not any(apart(f, g) <= .75 and apart(f, g) < apart(f, last) for g in heads[1:])
+
+    def seen_in(f, faces, found):                   # is this face there at another moment, too?
+        return len(found) >= len(faces) or any(     # as many people: someone only moved
+            apart(f, g) <= 1.5 and all(apart(f, g) <= apart(other, g) for other in faces) for g in found)
 
     out, wides, ident = [], [], []
     for a, b in zip(bounds, bounds[1:]):
@@ -444,7 +449,7 @@ def cams(d: Path) -> dict:
             continue
         around = [frame(a + (b-a)*frac) for frac in (.1, .3, .7, .9)]
         seen = [faces_in(other, .04) for other in around]        # a hand taken for a face is gone again a moment later
-        steady = [f for f in faces if sum(any(apart(f, g) <= 1.5 for g in found) for found in seen) >= 2]
+        steady = [f for f in faces if sum(seen_in(f, faces, found) for found in seen) >= 2]
         faces = steady or faces
         tiles = _grid_tiles([frame(a + (b-a)*frac) for frac in (.3, .5, .7)], faces)
         windows, t = [], a
@@ -485,7 +490,7 @@ def cams(d: Path) -> dict:
             x, y, w, h = faces[s["face"]]
             cam = {"from": s["from"], "to": s["to"], "mode": "face", "wide": True,
                    "cx": (x + w / 2) / Wd, "cy": (y + h / 2) / H, "fh": h / H,
-                   "others": [f for q, f in enumerate(faces) if q != s["face"]]}
+                   "heads": [faces[s["face"]]] + [f for q, f in enumerate(faces) if q != s["face"]]}
             for tile in tiles:
                 if tile[0] <= x/Wd and tile[1] <= y/H and tile[2] >= (x+w)/Wd and tile[3] >= (y+h)/H:
                     cam["tile"] = tile
@@ -511,7 +516,7 @@ def cams(d: Path) -> dict:
                 faces = [f for f in faces if tile[0] <= (f[0]+f[2]/2)/Wd <= tile[2]
                          and tile[1] <= (f[1]+f[3]/2)/H <= tile[3]]
                 if cam.get("wide"):                 # with several people in view, the next face over is not the same person
-                    faces = [f for f in faces if same(f, last, cam.get("others", ()))]
+                    faces = [f for f in faces if same(f, last, cam["heads"])]
                 if faces:
                     x, y, w, h = last = min(faces, key=lambda f: ((f[0]+f[2]/2)/Wd-previous[0])**2
                                                                + ((f[1]+f[3]/2)/H-previous[1])**2)
@@ -553,7 +558,7 @@ def cams(d: Path) -> dict:
         tracked.extend(segments)
     out = tracked
     for cam in out:
-        cam.pop("others", None)
+        cam.pop("heads", None)
     info = {"cams": out, "size": [Wd, H], "frames": n, "burn_top": burn_top}
     overlays = _overlays(frame, bounds, out, info["burn_top"])
     if overlays:
