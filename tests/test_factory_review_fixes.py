@@ -10,7 +10,6 @@ import socket
 import subprocess
 import threading
 import wave
-from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -422,9 +421,10 @@ def dashboard(project, monkeypatch):
     monkeypatch.setattr(secrets, "token_urlsafe", lambda n: TOKEN)
     servers, printed = [], []
     ready = threading.Event()
+    original = serve.ThreadingHTTPServer        # the plain class looks its own name up, about 30 s on a macOS runner
 
     def server(*args):
-        result = ThreadingHTTPServer(*args)
+        result = original(*args)
         servers.append(result)
         return result
 
@@ -437,8 +437,7 @@ def dashboard(project, monkeypatch):
         port = sock.getsockname()[1]
     thread = threading.Thread(target=serve.serve, args=(project, port), kwargs={"say": say}, daemon=True)
     thread.start()
-    # Startup budget only: a loaded macOS runner took over 5 s to bring the server up.
-    assert ready.wait(30), "dashboard server did not start within 30 s"
+    assert ready.wait(5), "dashboard server did not start within 5 s"
     yield port, printed
     servers[0].shutdown()
     thread.join(5)
