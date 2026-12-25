@@ -5,7 +5,7 @@
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
-for the pictures and graphics it adds. The release candidate has 78 MCP tools
+for the pictures and graphics it adds. The release candidate has 79 MCP tools
 over stdio. Earlier tool counts below describe the project at the time of
 each change.
 

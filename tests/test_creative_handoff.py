@@ -68,6 +68,70 @@ def test_mcp_takes_the_second_repeated_line_directly_and_recovers_the_desktop_ed
     assert not mcp.h_creative_plan(resume=saved["id"], board=board)["ok"]
 
 
+@pytest.fixture
+def no_browser(monkeypatch):
+    def opened(*a, **kw):
+        pytest.fail("An agent's look at a moment must not start a server or a browser")
+    monkeypatch.setattr(live, "opened", opened)
+    monkeypatch.setattr(live, "run", opened)
+    monkeypatch.setattr("webbrowser.open", opened)
+
+
+def test_agent_opens_a_uoink_moment_without_a_topic_or_browser(peer, no_browser, monkeypatch, tmp_path):
+    lines = [dict(start=38.4, end=40, text="Wrong speaker."), *CUES]
+    monkeypatch.setattr(handoff, "_details", lambda _: dict(DETAILS, transcript=lines))
+    both = mcp.h_creative_open_moment(uoink="uoink:studio00001", at=38.4, until=40)
+    assert both["ok"] and both["created"] and both["title"] == "Two calls" and both["duration"] == 45
+    assert "Wrong speaker." in both["focus"]["quote"] and CUES[3]["text"] in both["focus"]["quote"]
+    chosen = both["matching_lines"][1]
+    pin = {k: chosen[k] for k in ("at", "until", "cue_hash")}
+    one = mcp.h_creative_open_moment(uoink=REF, **pin)
+    assert one["ok"] and not one["created"] and one["focus"]["film"] == both["focus"]["film"]
+    assert one["focus"]["quote"] == CUES[3]["text"] and not one["matching_lines"]
+    assert one == mcp.h_creative_open_moment(uoink=REF, at=38.4, until=40, line=CUES[3]["text"])
+    # Timed text alone never claims a picture, a video or an edit track.
+    assert one["picture"] is one["video"] is one["edit_track"] is None and one["saved_shoots"] == []
+    args = dict(uoink=REF, topic="A coffee break", resources="One person with a cup and a phone", **pin)
+    host = mcp.h_creative_brainstorm(**args)
+    assert host["focus"] == one["focus"]
+    ideas = mcp.h_creative_brainstorm(**args, revision=host["revision"], answer=choices(), out=str(tmp_path / "ideas"))
+    saved = mcp.h_creative_plan(board=evidence.read(Path(ideas["boards"][0])))
+    assert [s["id"] for s in mcp.h_creative_open_moment(uoink=REF, **pin)["saved_shoots"]] == [saved["id"]]
+
+
+def test_agent_opens_a_library_moment_with_its_picture(indexed, no_browser):
+    director.review(indexed["id"], _answer(indexed))
+    note = mcp.h_creative_find("X posts", status="director")["moments"][0]
+    opened = mcp.h_creative_open_moment(film=indexed["id"], moment=note["id"])
+    assert opened["ok"] and opened["focus"]["pick"] == note["id"] and opened["focus"]["checked"]
+    assert opened["focus"] == focus.describe(library.load(indexed["id"]), {"moment": note["id"]})
+    # The fixture has no saved stills. A missing file is reported as absent, never as a path.
+    assert opened["picture"] is None
+    root = library.film_dir(indexed["id"])
+    still = root / "frames" / f"{opened['focus']['frame']}.jpg"
+    still.parent.mkdir(exist_ok=True)
+    still.write_bytes(b"still")
+    opened = mcp.h_creative_open_moment(film=indexed["id"], moment=note["id"])
+    assert Path(opened["picture"]) == still and Path(opened["video"]) == root / "media.mp4"
+    start, stop = opened["edit_track"]["window"]
+    assert start <= note["start"] < stop
+    # A plain time in the same film works without a note.
+    pin = mcp.h_creative_open_moment(film=indexed["id"], at=5)
+    assert pin["focus"]["quote"] == "hello" and not pin["focus"]["checked"]
+
+
+def test_agent_open_refuses_ambiguous_or_stale_selections(peer, no_browser):
+    ref = dict(uoink=REF, at=7.2, until=8.5)
+    for bad in ({}, dict(uoink=REF), dict(film="a"*16), dict(ref, film="a"*16), dict(ref, moment="b"*12),
+                dict(film="a"*16, at=7.2, until=8.5, line="words"), dict(film="a"*16, moment="b"*12),
+                dict(ref, cue_hash="bad"), dict(ref, cue_hash="0"*64), dict(ref, line="Changed words."),
+                dict(ref, line=CUES[1]["text"], cue_hash="0"*64), dict(uoink=REF, at=45),
+                dict(uoink="https://example.com", at=7.2)):
+        reply = mcp.h_creative_open_moment(**bad)
+        assert not reply["ok"] and reply["error"], bad
+    assert not library.films()
+
+
 @pytest.mark.parametrize("timeout", [None, 10])
 def test_model_and_media_child_do_not_inherit_helper_token(monkeypatch, timeout):
     import os

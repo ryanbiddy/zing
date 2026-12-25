@@ -599,6 +599,13 @@ ID and time with a save you can open. Times are seconds.
 {"uoink":"uoink:studio00001","at":38.4,"topic":"A coffee break","resources":"One person, a mug and a phone"}
 ```
 
+To look before you have a topic, pass just `uoink` and `at` to
+`creative_open_moment`. For a film already in the library, pass `film` with
+`at` or a `moment` ID from `creative_find`. You get the focus, the picture and
+video paths when the video was kept, nearby edit evidence and any saved shoots.
+No browser opens and nothing is downloaded. The first look at a Uoink save adds
+it to the local library.
+
 1. Pass those arguments to `creative_brainstorm`. Check the returned
    `focus`. A pin between lines gives you timing. Ask what happens there
    before attributing a sound, gesture or joke to the source.

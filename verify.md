@@ -33,7 +33,7 @@ uv sync --frozen --all-extras
 uv run --frozen zing doctor                                   # prints "Core checks passed. Ready."
 UOINK_URL=http://127.0.0.1:1 uv run --frozen pytest -ra       # full suite
 uv run --frozen python -m tools.eval.public_tree              # "issues": []
-uv run --frozen python packaging/mcp_stdio_smoke.py           # "ok": true, "tool_count": 55
+uv run --frozen python packaging/mcp_stdio_smoke.py           # "ok": true, "tool_count": 79
 ```
 
 `UOINK_URL` points the suite away from a Uoink app that may be running on the

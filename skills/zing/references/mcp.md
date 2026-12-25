@@ -1,6 +1,6 @@
 # MCP surface
 
-The current server has 78 tools. Inspect the connected client's tool schemas for
+The current server has 79 tools. Inspect the connected client's tool schemas for
 arguments and defaults; a client may prefix these names. Do not replace real
 tool calls with invented CLI commands. `zing serve-mcp --print-config` prints
 absolute interpreter paths for setup; launch the server on the media's machine.
@@ -18,6 +18,7 @@ client's SDK to supply them. There is no HTTP MCP endpoint.
 | `zing_studio_run` | Poll a confirmed job by project. Path g creates a factory project. Path h starts Creative. An example or library returns immediately. Poll for a study or pickup report. |
 | `creative_example` | Start with park, mugs or presenter. Adapt the returned script without a reference library. |
 | `creative_library`, `creative_find` | List films and search for precise techniques, spoken words or screen text. Follow the next offset for more. |
+| `creative_open_moment` | Open one chosen moment from a Uoink save or a film without a browser. Returns the focus, picture and video paths, nearby edit evidence and saved shoots. |
 | `creative_catalog`, `creative_study` | Ask before fetching a public listing or downloading a film. A local Uoink item folder needs no peer. |
 | `creative_sync`, `creative_sources` | Scan selected shelves once or manage public follows. Confirm each feed change or check. Mirroring new social URLs to Uoink requires separate permission. |
 | `creative_player`, `creative_status` | Build offline pages or confirm a live session. Poll jobs until done, failed or interrupted. An open player can be stopped with its job ID. |

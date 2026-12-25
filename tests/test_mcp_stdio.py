@@ -145,7 +145,7 @@ CREATIVE_TOOLS = {
     "creative_packet", "creative_review", "creative_suggest", "creative_rescan",
     "creative_sound", "creative_sounds", "creative_rate", "creative_patterns",
     "creative_learn", "creative_outcome", "creative_brainstorm", "creative_plan",
-    "creative_prepare", "creative_assemble", "creative_player",
+    "creative_prepare", "creative_assemble", "creative_player", "creative_open_moment",
 }
 
 EXPECTED_TOOLS = {
@@ -238,7 +238,7 @@ def test_connect_doc_names_every_tool():
     undocumented = {t for t in EXPECTED_TOOLS if f"`{t}`" not in doc}
     assert not undocumented, f"CONNECT.md is missing: {sorted(undocumented)}"
     spelled = {
-        3: "three", 12: "twelve", 17: "seventeen", 18: "eighteen", 33: "thirty-three", 36: "thirty-six", 37: "thirty-seven", 42: "forty-two", 43: "forty-three", 44: "forty-four", 48: "forty-eight", 51: "fifty-one", 55: "fifty-five", 78: "seventy-eight",
+        3: "three", 12: "twelve", 17: "seventeen", 18: "eighteen", 33: "thirty-three", 36: "thirty-six", 37: "thirty-seven", 42: "forty-two", 43: "forty-three", 44: "forty-four", 48: "forty-eight", 51: "fifty-one", 55: "fifty-five", 79: "seventy-nine",
         19: "nineteen", 20: "twenty", 23: "twenty-three", 24: "twenty-four", 26: "twenty-six", 27: "twenty-seven", 28: "twenty-eight", 30: "thirty", 32: "thirty-two",
     }.get(len(EXPECTED_TOOLS))
     assert spelled and spelled in doc, (
@@ -343,7 +343,10 @@ def test_creative_wire_from_empty_library_to_rehearsal(client, tmp_path):
     assert result["state"] == "done"
     film = result["result"]["id"]
     assert call("creative_packet", film=film, section="speech")["items"][0]["text"] == "One large mug."
-    assert call("creative_find", query="mug", kind="dialogue")["moments"][0]["film"] == film
+    found = call("creative_find", query="mug", kind="dialogue")["moments"][0]
+    assert found["film"] == film
+    opened = call("creative_open_moment", film=film, moment=found["id"])
+    assert opened["focus"]["quote"] == "One large mug." and opened["focus"]["start"] == found["start"]
 
 
 def test_tool_error_is_data_not_protocol_error(client):

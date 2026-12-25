@@ -23,7 +23,7 @@ EXPECTED_TOOLS = {
     "creative_packet", "creative_review", "creative_suggest", "creative_rescan",
     "creative_sound", "creative_sounds", "creative_rate", "creative_patterns",
     "creative_learn", "creative_outcome", "creative_brainstorm", "creative_plan",
-    "creative_prepare", "creative_assemble", "creative_player",
+    "creative_prepare", "creative_assemble", "creative_player", "creative_open_moment",
     "cover_new",
     "cover_check",
     "cover_render",

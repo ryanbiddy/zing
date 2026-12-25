@@ -2507,6 +2507,15 @@ def h_creative_outcome(plan: str, actual: float, baseline: float,
 
 
 @_creative
+def h_creative_open_moment(uoink: str | None = None, film: str | None = None, moment: str | None = None,
+                           at: float | None = None, until: float | None = None,
+                           line: str | None = None, cue_hash: str | None = None) -> dict[str, Any]:
+    """Open one chosen moment without the browser player. Pass uoink='uoink:<id>' with at in seconds and optionally until (exclusive), or a film ID with a time or a moment ID from creative_find. For one speaker in a Uoink save add both times and the exact line or cue_hash. Returns the focus (quote, neighbors, why it works, how to adapt it), picture and video paths, nearby edit evidence, matching_lines and saved_shoots. A Uoink save joins the local library on first use. Nothing is downloaded. Continue with creative_brainstorm."""
+    from myzing.creative import agent
+    return agent.open_moment(uoink, film, moment, at, until, line, cue_hash)
+
+
+@_creative
 def h_creative_brainstorm(films: list[str] | None = None, topic: str = "", resources: str = "",
                           format: Literal["sketch", "launch", "presenter"] = "sketch",
                           out: str | None = None, local: bool = False,
@@ -2601,6 +2610,8 @@ def _tool_annotations():
                                           idempotent_hint=False, open_world_hint=False),
         "creative_library": ToolAnnotations(read_only_hint=True, destructive_hint=False,
                                             idempotent_hint=True, open_world_hint=False),
+        "creative_open_moment": ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                                idempotent_hint=True, open_world_hint=False),
         "creative_outcome": ToolAnnotations(read_only_hint=False, destructive_hint=True,
                                             idempotent_hint=True, open_world_hint=False),
         "creative_packet": ToolAnnotations(read_only_hint=True, destructive_hint=False,
@@ -3123,7 +3134,7 @@ def build_server():
                     h_creative_sounds, h_creative_rate, h_creative_patterns,
                     h_creative_learn, h_creative_outcome, h_creative_brainstorm,
                     h_creative_plan, h_creative_prepare, h_creative_assemble,
-                    h_creative_player,):
+                    h_creative_player, h_creative_open_moment):
         for key, value in tuple(handler.__annotations__.items()):
             if isinstance(value, str) and value in strict_types:
                 handler.__annotations__[key] = strict_types[value]
@@ -3152,6 +3163,7 @@ def build_server():
     tool(name="creative_prepare", description=h_creative_prepare.__doc__)(h_creative_prepare)
     tool(name="creative_assemble", description=h_creative_assemble.__doc__)(h_creative_assemble)
     tool(name="creative_player", description=h_creative_player.__doc__)(h_creative_player)
+    tool(name="creative_open_moment", description=h_creative_open_moment.__doc__)(h_creative_open_moment)
 
     tool(name="cover_new", description=h_cover_new.__doc__)(h_cover_new)
     tool(name="cover_check", description=h_cover_check.__doc__)(h_cover_check)

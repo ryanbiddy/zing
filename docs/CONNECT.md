@@ -31,12 +31,12 @@ also get a guide.
 install links for the client's review flow. The command only prints the link.
 `zing serve-mcp --print-config [desktop|code]` keeps its existing output.
 
-The server offers seventy-eight tools. Clients can also show the prompts as slash commands.
+The server offers seventy-nine tools. Clients can also show the prompts as slash commands.
 
 - **Start here.** Call `zing_studio` for questions and a plan, then `zing_studio_run` after confirmation. Choose path `h` for Creative. [Studio](STUDIO.md)
 - **Direct a shoot.** Use `creative_example` for a first run. For your own film, get three pitches with `creative_brainstorm`, turn one into a `creative_plan`, check takes with `creative_prepare` and pass the file from `creative_assemble` to `render_edl`. [Creative](CREATIVE.md)
 - **Build a reference library.** Explore `creative_catalog` or use `creative_study` with a local video or a Uoink save. Check `creative_status` for jobs. Use `creative_sync` for selected shelves, `creative_sources` to manage public feeds and `creative_player` for offline or live review.
-- **Read the evidence.** Browse `creative_library`, search `creative_find`, then open a `creative_packet`. Retry text recognition with `creative_rescan`. Check local drafts from `creative_suggest` before saving notes with `creative_review`.
+- **Read the evidence.** Browse `creative_library`, search `creative_find`, then open a `creative_packet`. Look at one chosen moment, with its picture and nearby evidence, through `creative_open_moment`. Retry text recognition with `creative_rescan`. Check local drafts from `creative_suggest` before saving notes with `creative_review`.
 - **Track sound and results.** Save a verified credit or detect possible effects with `creative_sound`. Find recurring audio with `creative_sounds`. Record choices with `creative_rate` and percentages with `creative_outcome`, or import a player export with `creative_learn`. Compare techniques with `creative_patterns`.
 - **Study:** `study_video`, `study_uoink_item`, `get_breakdown`,
   `list_breakdowns`, `get_frames`, `zing_status`
@@ -69,7 +69,7 @@ if it drifts, CI fails.)
 
 ## Tool hints
 
-All 78 tools declare read-only, destructive, idempotent and open-world hints.
+All 79 tools declare read-only, destructive, idempotent and open-world hints.
 Hints cover every supported argument combination. Hosts decide whether to ask
 for approval.
 
@@ -134,6 +134,7 @@ for approval.
 | `creative_packet` | yes | no | no |
 | `creative_patterns` | yes | no | no |
 | `creative_plan` | no | no | no |
+| `creative_open_moment` | no | no | no |
 | `creative_player` | no | yes | yes |
 | `creative_prepare` | no | no | no |
 | `creative_rate` | no | yes | no |
@@ -198,7 +199,7 @@ online one. Choose ElevenLabs with `--provider elevenlabs` or
 The server uses the official Python MCP SDK 2.3+ over stdio. Existing client
 launch commands still work. It accepts legacy initialization through
 `2025-11-25` and the stateless `2026-07-28` protocol. The current registry has
-78 tools and five prompts. STUDIO1 adds the guided front door; `match_start` gains an optional `studio_options` adapter argument. Existing arguments and defaults stay compatible. See [SDK 2 compatibility](MCP-SDK2.md)
+79 tools and five prompts. STUDIO1 adds the guided front door; `match_start` gains an optional `studio_options` adapter argument. Existing arguments and defaults stay compatible. See [SDK 2 compatibility](MCP-SDK2.md)
 for protocol details and the recorded SDK 1 baseline. Zing exposes no HTTP
 MCP endpoint.
 
