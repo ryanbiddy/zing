@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from email.message import Message
 from http.client import HTTPConnection
+import io
 import json
 import os
 from types import SimpleNamespace
@@ -486,6 +488,34 @@ def test_live_server_origin_token_media_ranges_and_writes(indexed, monkeypatch):
         finally:
             server.shutdown()
             worker.join(5)
+
+
+@pytest.mark.parametrize("size, sent, code, reason", [
+    ("4", b"", 400, "Expecting value"), ("4", TimeoutError("timed out"), 400, "timed out"), ("four", b"", 400, "invalid literal"),
+    ("1", b"{", 400, "Expecting property name"), ("0", b"", 413, "request size"), ("2000001", b"", 413, "request size")])
+def test_live_server_says_why_a_request_failed(size, sent, code, reason):
+    """Reading comes before answering, but a dropped upload is still not called a wrong size."""
+    class Upload(io.BytesIO):
+        def read(self, *args):
+            if isinstance(sent, Exception):
+                raise sent
+            return sent
+
+    def answers(**headers):
+        request = object.__new__(live.handler(live.Session(), 80, "token"))
+        request.headers = Message()
+        for name, value in ({"Host": "127.0.0.1:80", "Cookie": "zing_creative_80=token", "Origin": "http://127.0.0.1:80",
+                             "Content-Type": "application/json", "Content-Length": size} | headers).items():
+            request.headers[name] = value
+        request.rfile, said = Upload(), []
+        request._json = lambda status, value: said.append((status, value["error"]))
+        request.do_POST()
+        return said
+
+    ((status, error),) = answers()
+    assert status == code and reason in error
+    assert [status for status, _ in answers(Origin="https://outside.invalid")] == [403]
+    assert [status for status, _ in answers(**{"Content-Type": "text/plain"})] == [415]
 
 
 def test_live_cli_defaults_are_local_and_new_only(zing_workspace, monkeypatch, tmp_path, capsys):

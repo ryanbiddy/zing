@@ -351,17 +351,21 @@ def handler(session, port, token):
 
         def do_POST(self):
             # Read before answering. Windows resets a socket closed with unread data, and the reason is lost.
+            problem = raw = None
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                raw = self.rfile.read(length) if 1 <= length <= 2_000_000 else b""
-            except (ValueError, OSError):
-                raw = b""
+                if 1 <= length <= 2_000_000:
+                    raw = self.rfile.read(length)
+            except (ValueError, OSError) as exc:
+                problem = exc
             if not self._allowed() or self.headers.get("Origin") != "http://" + host:
                 return self._json(403, {"error": "Local player only."})
             if self.headers.get_content_type() != "application/json":
                 return self._json(415, {"error": "Send JSON."})
             try:
-                if not raw:
+                if problem:
+                    raise problem
+                if raw is None:
                     return self._json(413, {"error": "Invalid request size."})
                 body = json.loads(raw)
                 if not isinstance(body, dict):
