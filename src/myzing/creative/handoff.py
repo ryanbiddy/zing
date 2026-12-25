@@ -148,6 +148,7 @@ def selected(ref, at, until=None, cue_hash=None, *, lines_out=None):
         if not source.cues:
             raise HandoffError("moment_unavailable")
         film, created = library.capture(sources.without_movie(source))
+    film = library.fill_credit(film, source)
     if cue_hash is not None:
         # Authenticate the original span above, then use the same clock as
         # the stored cue. A hand-entered range is never silently changed.

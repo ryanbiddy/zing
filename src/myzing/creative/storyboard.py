@@ -177,7 +177,8 @@ def make_plan(board):
     board = validate(board, refs)
     card = selections.verify(board["focus"], board["shots"]) if "focus" in board else None
     used = [refs[beat["pick"]] for beat in board["shots"]]
-    selections.check_notes([*([card] if card else []), *(r for r in used if r["shot"])], board["shots"])
+    notes = [dict(r, adapt=r["shot"]["action"]) for r in used if r["film"] and r["shot"]]
+    selections.check_notes([*([card] if card else []), *notes], board["shots"])
     frames, shots = 0, []
     for beat in board["shots"]:
         ref = refs[beat["pick"]]

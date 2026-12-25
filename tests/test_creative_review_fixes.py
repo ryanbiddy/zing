@@ -245,6 +245,42 @@ def test_an_edited_board_cannot_speak_its_directing_note(indexed):
             storyboard.make_plan(edited)
 
 
+def test_every_note_on_a_board_stays_out_of_the_script(indexed):
+    first = dict(start=1, at=1, end=2, title="First note")
+    second = dict(start=5, at=6, end=7, title="Second note", adapt="Put the blue chair beside the door.")
+    director.review(indexed["id"], _answer(indexed, first, second))
+    notes = {m["title"]: m for m in library.load(indexed["id"])["director"]["moments"]}
+    card = focus.describe(library.load(indexed["id"]), {"moment": notes["First note"]["id"]})
+    board = examples.boards()["mugs"]
+    for shot in board["shots"]:
+        shot.update(pick=card["pick"], line="", text="")
+    board["shots"][1]["pick"] = notes["Second note"]["id"]
+    for focused in (True, False):
+        if focused:
+            board.update(focus=card, treatment="Let the mug interrupt.")
+        else:
+            del board["focus"], board["treatment"]
+        storyboard.make_plan(board)
+        for field in ("line", "text"):
+            edited = json.loads(json.dumps(board))
+            edited["shots"][1][field] = second["adapt"]
+            with pytest.raises(ValueError, match="directing note"):
+                storyboard.make_plan(edited)
+
+
+def test_credit_that_arrives_later_is_kept_and_never_replaces_a_checked_one(peer, monkeypatch):
+    fid = mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"]
+    assert not library.load(fid).get("credit")
+    def from_uoink(**row):
+        monkeypatch.setattr(handoff, "_details", lambda ref: dict(DETAILS, **row))
+        assert mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"] == fid
+        return {k: library.load(fid)["credit"][k] for k in ("title", "artist", "url")}
+    rain = dict(title="Rain", artist="Sky", url=LINK)
+    assert from_uoink(track="Rain", artist="Sky", music_url=LINK) == rain
+    sound.scan(fid, title="Checked title")
+    assert from_uoink(track="Other", artist="Other")["title"] == "Checked title"
+
+
 def test_sound_credit_survives_the_handoff_and_a_partial_update(peer, monkeypatch):
     monkeypatch.setattr(handoff, "_details", lambda ref: dict(DETAILS, track="Rain", artist="Sky", music_url=LINK))
     fid = mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"]
@@ -339,6 +375,26 @@ def test_a_retry_after_a_crash_keeps_the_new_shoot_newest(peer, monkeypatch):
     assert second["id"] != first["id"] and second["current"]
     assert not shoot.save(board, agent=True)["current"]       # a late retry of the older cut stays older
     assert shoot.save(changed, agent=True)["current"]
+
+
+def test_a_late_retry_never_brings_back_a_cut_older_than_the_shown_history(peer):
+    card = focus.describe(library.load(mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"]),
+                          dict(start=7.2, end=8.5))
+    def cut(n):
+        board = examples.boards()["mugs"]
+        board.update(focus=card, treatment="Let the mug interrupt.")
+        for shot in board["shots"]:
+            shot["pick"] = card["pick"]
+        board["shots"][0]["action"] = f"Slide mug number {n} into the frame."
+        return board
+    shoot.save(cut(0), agent=True)
+    for n in range(1, shoot.RECENT_CUTS + 3):
+        shoot.save(cut(n))
+    newest = shoot.recent(card)[0]["id"]
+    assert not shoot.save(cut(0), agent=True)["current"]
+    assert shoot.recent(card)[0]["id"] == newest and len(shoot.recent(card)) == shoot.RECENT_CUTS
+    assert shoot.save(cut(0))                                  # a person can still choose it again
+    assert shoot.recent(card)[0]["id"] != newest
 
 
 def test_board_links_open_only_web_pages():

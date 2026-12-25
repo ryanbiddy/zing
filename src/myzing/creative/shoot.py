@@ -44,6 +44,12 @@ def _ids(pointer: Path) -> list[str]:
     return list(dict.fromkeys(i for i in ids if isinstance(i, str) and library.FILM_ID.fullmatch(i)))[:RECENT_CUTS]
 
 
+def _known(pointer: Path) -> list[str]:
+    """Every cut that finished saving here, including those too old to offer."""
+    known = evidence.read(pointer).get("saved", []) if pointer.is_file() else []
+    return [*_ids(pointer), *(i for i in known if isinstance(i, str))] if isinstance(known, list) else _ids(pointer)
+
+
 def recent(card) -> list[dict]:
     """Offer only explicitly saved, intact cuts for the exact selected moment."""
     try:
@@ -128,10 +134,11 @@ def save(board, *, agent=False) -> dict:
         # Two windows can save different cuts of the same moment concurrently.
         # Keep only IDs here. Never trust a saved path or a browser-supplied ID.
         with plan.claim(pointer.parent):
-            saved = _ids(pointer)
+            saved, known = _ids(pointer), _known(pointer)
             # A delayed retry after a lost reply must not promote an older cut. A cut that never
             # reached this list stopped before it finished saving, so it is still the newest.
-            if not (agent and data["id"] in saved):
+            if not (agent and data["id"] in known):
                 saved = [data["id"], *(i for i in saved if i != data["id"])]
-            evidence.save(pointer, {"id": saved[0], "earlier": saved[1:RECENT_CUTS]})
+            evidence.save(pointer, {"id": saved[0], "earlier": saved[1:RECENT_CUTS],
+                                    "saved": sorted({*known, data["id"]})})
     return _progress(folder, result, saved[0] == data["id"]) if agent else result

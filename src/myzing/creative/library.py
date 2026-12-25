@@ -89,7 +89,7 @@ def load(film_id):
         if (not isinstance(track, dict) or track.get("sha256") != record["sha256"]
                 or not isinstance(track.get("cues"), list) or not isinstance(track.get("credit"), dict)):
             raise ValueError(f"Sound cues no longer match {film_id}.")
-        record.update(cues=track["cues"], credit=track["credit"])
+        record.update(cues=track["cues"], credit=track["credit"] or record.get("credit", {}))
     for cue in record.get("cues", []):
         label = cue["label"].lower()
         record["observed"].append(moments.moment(
@@ -273,8 +273,21 @@ def update_saved_cues(film, source):
         if path.is_symlink() or path.exists() and current.get("uoink") != source.ref:
             raise ValueError("The saved reference belongs to another item.")
         save = dict(sha256=current["sha256"], ref=source.ref, speech=source.cues, corrected=True,
-                    credit=evidence.read(path)["credit"] if path.is_file() else source.credit)
+                    credit=path.is_file() and evidence.read(path)["credit"] or source.credit)
         evidence.save(path, save)
+        return load(film["id"])
+
+
+def fill_credit(film, source):
+    """Uoink can learn a sound's name after the first save. Never replace a credit the library already has."""
+    with lock():
+        current = load(film["id"])
+        path = film_dir(film["id"]) / "uoink.json"
+        if (not source.credit or current.get("credit") or current["ref"] != source.ref or path.is_symlink()
+                or path.exists() and current.get("uoink") != source.ref):
+            return current
+        saved = evidence.read(path) if path.is_file() else dict(sha256=current["sha256"], ref=source.ref, speech=[])
+        evidence.save(path, dict(saved, credit=source.credit))
         return load(film["id"])
 
 
