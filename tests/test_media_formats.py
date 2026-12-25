@@ -1,6 +1,5 @@
 """FFmpeg reads a file someone sent as media, never as a list of other files to open."""
 import ast
-import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -8,11 +7,7 @@ from pathlib import Path
 import pytest
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "myzing"
-MANIFEST = """<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"
- type="static" mediaPresentationDuration="PT2S" minBufferTime="PT1S"><Period><AdaptationSet
- mimeType="video/mp4" contentType="video"><Representation id="1" bandwidth="1000"><BaseURL>clip.mp4</BaseURL>
-</Representation></AdaptationSet></Period></MPD>"""
+PLAYLIST = "ffconcat version 1.0\nfile clip.mp4\n"
 
 # These read what Zing just made, a picture, or a file whose first bytes were checked.
 OWN = {"factory/cut.py", "factory/visuals.py", "match/evidence.py", "memes/photo.py", "render/encoding.py",
@@ -35,12 +30,6 @@ def test_every_first_look_at_a_file_names_the_formats_it_accepts():
     open_ended = {name for name, text in found if "-format_whitelist" not in text}
     assert open_ended <= OWN
     assert any(name == "study/ingest.py" and "-format_whitelist" in text for name, text in found)
-
-
-def reads_dash():
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        return False
-    return " dash " in subprocess.run(["ffmpeg", "-v", "error", "-demuxers"], capture_output=True, text=True).stdout
 
 
 def speech(monkeypatch):
@@ -75,22 +64,22 @@ def readers(monkeypatch):
     ]
 
 
-@pytest.mark.skipif(not reads_dash(), reason="needs an FFmpeg that reads DASH manifests")
+@pytest.mark.ffmpeg
 def test_a_playlist_renamed_to_mp4_is_refused(tmp_path, monkeypatch):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=5:duration=2", "-f", "lavfi",
-                    "-i", "sine=duration=2", "-pix_fmt", "yuv420p", "-movflags", "+dash", str(tmp_path / "clip.mp4")],
+                    "-i", "sine=duration=2", "-pix_fmt", "yuv420p", str(tmp_path / "clip.mp4")],
                    check=True)
     fake = tmp_path / "episode.mp4"
-    fake.write_text(MANIFEST, encoding="utf-8")
+    fake.write_text(PLAYLIST, encoding="utf-8")
     opened = subprocess.run(["ffprobe", "-v", "error", str(fake)], capture_output=True)
-    assert opened.returncode == 0  # plain FFmpeg follows the manifest to clip.mp4
+    assert opened.returncode == 0  # plain FFmpeg follows the playlist to clip.mp4
     for read, refusal in readers(monkeypatch):
         read(tmp_path / "clip.mp4")
         with pytest.raises(refusal):
             read(fake)
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+@pytest.mark.ffmpeg
 def test_less_common_audio_files_still_open(tmp_path):
     from myzing.audio.media import decode_mono
     for ending in ("caf", "au", "w64", "ac3", "wv", "tta", "voc", "sox", "sf", "loas"):
