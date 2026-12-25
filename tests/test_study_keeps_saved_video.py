@@ -6,6 +6,7 @@ measurement stages are fake, so this runs in the fast suite on every platform.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -178,7 +179,7 @@ def test_disk_full_or_locked_file_at_every_step_of_the_move(tools, source, monke
     slug, _ = studied(source)
     second_version(source)
     steps = count_steps(source, monkeypatch)
-    assert steps >= 8       # journal; two each for frames, video and text; breakdown.json
+    assert steps == 6       # journal, frame, video, text, breakdown.json.bak, breakdown.json
     failures = 0
     for step in range(1, steps + 1):
         before = snapshot(slug)
@@ -194,26 +195,25 @@ def test_disk_full_or_locked_file_at_every_step_of_the_move(tools, source, monke
                 assert after == before, step
             else:
                 assert storage.find_media(slug).read_bytes() == source.read_bytes()
-    assert failures >= steps - 2    # only making a hard link may fail harmlessly
+    assert failures == steps
 
 
 def test_file_that_stays_locked_goes_back_at_the_next_study(tools, source, monkeypatch):
     slug, before = studied(source)
     second_version(source)
-    real = os.replace
+    folder, real = storage.breakdown_dir(slug), os.replace
 
     def locked(src, dst):
-        if Path(src).name == "media.mp4" and "saved" in Path(src).parent.name or (
-                Path(src).name == "media.mp4" and Path(src).parent.name == "0"):
+        if Path(dst) == folder / "breakdown.json" or Path(src).suffix == ".tmp":    # the last move, and every undo
             raise PermissionError(13, "open in another program")
         return real(src, dst)
 
     with monkeypatch.context() as m:
         m.setattr(os, "replace", locked)
         m.setattr("time.sleep", lambda s: None)
-        m.setattr(staging, "_set_aside", lambda saved, kept, new: storage._replace(saved, kept))
         with pytest.raises(PermissionError):
             api.study(str(source))
+    assert snapshot(slug)["frames/shot_000.jpg"] != before["frames/shot_000.jpg"]   # it could not be undone yet
     second_version(source, b"dead" + BAD)
     with pytest.raises(MediaError):
         api.study(str(source))
@@ -224,14 +224,18 @@ def test_files_the_first_study_did_not_have_are_taken_out_again(tools, tmp_path,
     kept = tmp_path / "kept.mp4"
     kept.write_bytes(b"good video")
     api.study(URL, kept_media=kept)
-    before = snapshot("tiktok-777")
+    before, folder = snapshot("tiktok-777"), storage.breakdown_dir("tiktok-777")
     assert "media.info.json" not in before
     kept.write_bytes(BAD)       # so the second study downloads, which adds media.info.json
+    real = staging._rename
 
-    def full_disk(*args, **kwargs):
-        raise OSError(28, "No space left on device")
+    def full_disk(source, target):
+        if target == folder / "breakdown.json":
+            assert (folder / "media.info.json").is_file()
+            raise OSError(28, "No space left on device")
+        real(source, target)
 
-    monkeypatch.setattr(storage, "save_breakdown", full_disk)
+    monkeypatch.setattr(staging, "_rename", full_disk)
     with pytest.raises(OSError, match="No space left"):
         api.study(URL, kept_media=kept)
     assert snapshot("tiktok-777") == before
@@ -258,17 +262,39 @@ def test_killed_right_after_the_save_keeps_the_new_study(tools, source, monkeypa
     assert snapshot(slug) == left and left["media.mp4"].endswith(b"other-version")
 
 
-@pytest.mark.parametrize("text", ["{}", "[]", "null", "cut sho"])
+@pytest.mark.parametrize("text", ["{}", "[]", "null", "cut sho",
+                                  '[["0", "media.mp4", 16, false], ["0", "breakdown.json", null, false]]',
+                                  '[["0", "../media.mp4", 16, false], ["0", "breakdown.json", null, false]]'])
 def test_unreadable_leftover_does_not_block_the_next_study(tools, source, text):
     slug, _ = studied(source)
     left = storage.breakdown_dir(slug) / f".study-{staging._HOST}-{os.getpid()}-abcd"
-    (left / "0-saved").mkdir(parents=True)
-    (left / "0-saved" / "media.mp4").write_bytes(b"an earlier video")
+    (left / "saved" / "0").mkdir(parents=True)
+    (left / "saved" / "0" / "media.mp4").write_bytes(b"an earlier video")
     (left / staging.JOURNAL).write_text(text, encoding="utf-8")
     second_version(source)
     api.study(str(source))
     assert storage.find_media(slug).read_bytes() == source.read_bytes()
-    assert (left / "0-saved" / "media.mp4").is_file()
+    assert (left / "saved" / "0" / "media.mp4").is_file()
+
+
+@pytest.mark.parametrize("damage", ["cut short", "gone"])
+def test_backup_that_is_not_whole_is_never_put_back(tools, source, damage):
+    slug, before = studied(source)
+    folder = storage.breakdown_dir(slug)
+    left = folder / f".study-{staging._HOST}-{os.getpid()}-abcd"
+    (left / "0").mkdir(parents=True)
+    (left / "0" / "breakdown.json").write_bytes(b"{}")
+    (left / "saved" / "0").mkdir(parents=True)
+    (left / "saved" / "0" / "breakdown.json").write_bytes(before["breakdown.json"])
+    if damage == "cut short":
+        (left / "saved" / "0" / "media.mp4").write_bytes(b"half")
+    items = [["0", name, len(before[name]), False] for name in ("breakdown.json", "media.mp4")]
+    (left / staging.JOURNAL).write_text(json.dumps(items), encoding="utf-8")
+    left_as_it_was = snapshot(slug)
+    second_version(source, b"dead" + BAD)
+    with pytest.raises(MediaError, match="ffprobe failed on media.mp4"):
+        api.study(str(source))
+    assert snapshot(slug) == left_as_it_was
 
 
 KILLED = """
@@ -292,7 +318,7 @@ api.study(sys.argv[1])
 """
 
 
-@pytest.mark.parametrize("step", range(8))
+@pytest.mark.parametrize("step", range(6))
 def test_killed_while_the_files_move_in(tools, source, step):
     slug, before = studied(source)
     second_version(source)
@@ -316,19 +342,15 @@ def test_killed_while_the_files_move_in(tools, source, step):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing violation on rename")
 @pytest.mark.parametrize("name", ["media.mp4", "frames/shot_000.jpg", "breakdown.md", "breakdown.json"])
-def test_file_open_in_another_program(tools, source, monkeypatch, name):
+def test_file_open_in_another_program(tools, source, name):
     slug, before = studied(source)
     second_version(source)
-    measured = []
-    real = api.shots_mod.detect_shots
-    monkeypatch.setattr(api.shots_mod, "detect_shots", lambda *a, **k: measured.append(1) or real(*a, **k))
     with (storage.breakdown_dir(slug) / name).open("rb"):
         with pytest.raises(PermissionError):
             api.study(str(source))
     after = snapshot(slug)
     after.pop("breakdown.json.bak", None)
     assert after == before
-    assert bool(measured) == (name != "media.mp4")      # a locked video is reported before any measuring
 
 
 def test_first_study_that_fails_late_still_keeps_its_download(tools, monkeypatch):
@@ -365,6 +387,16 @@ def test_bad_kept_copy_does_not_leave_the_older_video_first_in_line(tools, tmp_p
     kept.write_bytes(BAD)
     b = api.study(URL, kept_media=kept)
     assert b.meta.media_path == "media.mp4" == storage.find_media("tiktok-777").name
+
+
+def test_newer_kept_copy_with_another_ending_is_the_one_used(tools, tmp_path):
+    first, second = tmp_path / "kept.mov", tmp_path / "kept.mkv"
+    first.write_bytes(b"older video"), second.write_bytes(b"newer video")
+    api.study(URL, kept_media=first)
+    b = api.study(URL, kept_media=second)
+    found = storage.find_media("tiktok-777")
+    assert b.meta.media_path == found.name and found.read_bytes() == b"newer video"
+    assert [k for k in snapshot("tiktok-777") if k.startswith("media.")] == [found.name]
 
 
 def test_saved_file_that_matches_the_bad_kept_copy_is_not_deleted(tools, tmp_path):
@@ -456,6 +488,32 @@ def test_two_studies_at_once_in_one_program_leave_one_complete_study(tools, sour
     api.study(str(source))
     after = snapshot(slug)
     assert sorted(after) == sorted([*before, "breakdown.json.bak"]) and after["media.mp4"] == source.read_bytes()
+
+
+def test_two_studies_in_the_same_second_are_never_mixed_up(tools, tmp_path, monkeypatch):
+    def run(name, callback=None):
+        kept = tmp_path / f"{name}.mp4"
+        kept.write_bytes(name.encode())
+        return api.study(URL, kept_media=kept, phase_callback=callback)
+
+    run("first")
+    real = Path.unlink
+
+    def stopped(path, *args, **kwargs):
+        if path.name == staging.JOURNAL:
+            raise PermissionError(13, "stopped before tidying up")
+        return real(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        def another(phase):
+            if phase == "markdown":
+                run("inner")
+                m.setattr(Path, "unlink", stopped)
+        run("outer", another)
+    before = {k: v for k, v in snapshot("tiktok-777").items() if not k.startswith(".study-")}
+    assert before["media.mp4"] == b"outer" and before["frames/shot_000.jpg"] == b"frame of outer"
+    staging.recover(storage.breakdown_dir("tiktok-777"))
+    assert snapshot("tiktok-777") == before
 
 
 def test_first_study_is_written_in_place(tools, source):

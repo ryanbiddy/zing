@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -255,7 +256,9 @@ def study(
             }
 
         provenance["zing_version"] = _zing_version()
-        provenance["measured_at"] = staged.measured_at()
+        provenance["measured_at"] = datetime.now(timezone.utc).isoformat(
+            timespec="seconds"
+        )
 
         _phase(phase_callback, "markdown")
         breakdown = Breakdown(
@@ -273,12 +276,11 @@ def study(
             provenance=provenance,
         )
         markdown = report.render_markdown(breakdown)
-        if staged.root is not None:
-            # Moved in with the rest, so breakdown.json is the last file written.
-            storage._write_atomic(ing.breakdown_dir / "breakdown.md", markdown)
-            markdown = None
-        with staged.publish():
+        if staged.root is None:
             storage.save_breakdown(breakdown, slug=ing.slug, markdown=markdown)
+        else:
+            storage._write_atomic(ing.breakdown_dir / "breakdown.md", markdown)
+            staged.publish(breakdown)
         return breakdown
 
 

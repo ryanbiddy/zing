@@ -111,6 +111,13 @@ sha256sum "$T"/ws2/breakdowns/*/media.mp4
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws2/breakdowns/*/media.mp4
 ```
 
+If you changed `src/myzing/study/staging.py`, also break every file call in
+every case. CI breaks one in eight. It takes about 15 minutes on one worker:
+
+```bash
+ZING_EVERY_FAULT=1 uv run --frozen pytest -q tests/test_study_publish_faults.py
+```
+
 ### A long source, to the last word
 
 Use a talk of an hour or more that you may use. The run quoted here used a

@@ -1,9 +1,12 @@
 """Keep the earlier study until a second one of the same source has finished.
 
-A second study used to write its video, frames and caption geometry straight
-over the first one's, so one that failed half way cost the user the saved
-video. It now works in a folder of its own inside the breakdown folder and
-moves its files into place at the end, just before breakdown.json is replaced.
+A second study works in a folder of its own inside the breakdown folder. At the
+end its files move into place, with a complete backup of everything they
+replace, and the rename of breakdown.json is what makes the new study count.
+Until that rename, any error or kill is undone from the backups.
+
+Only FileNotFoundError means a file is absent. Every other error is raised, so
+a failed lookup is never taken for a missing file.
 """
 
 from __future__ import annotations
@@ -14,21 +17,22 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import threading
 import time
-from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
-from hashlib import sha256
-from pathlib import Path
-from typing import Iterator
+from contextlib import suppress
+from hashlib import file_digest, sha256
+from pathlib import Path, PurePosixPath
 
 from myzing import storage
 
 JOURNAL = "journal.json"
+RECORD = "breakdown.json"
+BUSY_S = 5.0                    # how long another live program gets to finish moving its files
 _HOST = sha256(socket.gethostname().encode()).hexdigest()[:4]
 _NAME = re.compile(r"\.study-([0-9a-f]{4})-(\d+)-[0-9a-f]{4}")
 _RUNNING: set[Path] = set()     # this process's own work folders
-_MOVING = threading.Lock()      # two jobs in one server never move files in at once
+_LOCK = threading.Lock()        # held to publish, recover, and change _RUNNING; no callback runs under it
 
 
 class Staged:
@@ -36,135 +40,285 @@ class Staged:
 
     def __init__(self, saved: Path):
         self.saved = saved
-        self.root: Path | None = None               # made only when needed
-        self.folders: dict[str, Path] = {}          # work subfolder -> the folder its files go to
-        self.replaced: set[tuple[str, str]] = set()  # saved files that go without a same-named successor
+        self.root: Path | None = None           # made only when there is something to protect
+        self.video: dict[str, str] = {}         # work subfolder -> the video this study chose and probed
 
     def folder(self, saved: Path) -> Path:
-        """Where this run writes files that belong in ``saved``."""
-        if self.root is None:
-            self.root = self.saved / f".study-{_HOST}-{os.getpid()}-{secrets.token_hex(2)}"
-            self.root.mkdir()
-            _RUNNING.add(self.root)
-        key = next((k for k, v in self.folders.items() if v == saved), str(len(self.folders)))
-        self.folders[key] = saved
-        work = self.root / key
-        work.mkdir(exist_ok=True)
-        return work
+        """Where this run writes files that belong in ``saved``: the study's own
+        folder, or the one that keeps a trimmed link's original."""
+        key = next(k for k in "01" if _target(self.saved, k) == saved)
+        with _LOCK:
+            if self.root is None:
+                root = self.saved / f".study-{_HOST}-{os.getpid()}-{secrets.token_hex(2)}"
+                root.mkdir()
+                self.root = root
+                _RUNNING.add(root)
+            for name in {"0", key}:
+                (self.root / name).mkdir(exist_ok=True)
+        return self.root / key
 
-    def replaces(self, media: Path) -> None:
-        """The saved file with this name goes too when the new study is saved."""
-        for key, saved in self.folders.items():
-            if media.parent in (saved, self.root / key):
-                self.replaced.add((key, media.name))
+    def chose(self, video: Path) -> None:
+        """The video that was probed. No other video in that folder is kept."""
+        if self.root is not None and video.parent.parent == self.root:
+            self.video[video.parent.name] = video.name
 
-    def measured_at(self) -> str:
-        """The new study's time, to the second. It also tells the new record from
-        the earlier one, so a study finished within the same second waits it out."""
-        for _ in range(100):
-            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            if self.root is None or now != _measured_at(self.saved):
-                break
-            time.sleep(0.02)
-        return now
+    def publish(self, breakdown) -> None:
+        """Move the new files into place. If it raises, the earlier study is
+        back, or the next study of this source puts it back first."""
+        with _LOCK:
+            _recover(self.saved)
+            try:
+                self._publish(breakdown)
+            except BaseException:
+                with suppress(OSError):         # what cannot be undone now stays recorded for the next study
+                    _settle(self.saved, self.root)
+                raise
+            with suppress(OSError):             # saved already; recovery tidies up
+                _settle(self.saved, self.root)
 
-    @contextmanager
-    def publish(self) -> Iterator[None]:
-        """Move the new files into place around the save of breakdown.json.
-        If a move or the save fails, every earlier file goes back."""
-        if self.root is None:
-            yield
-            return
-        with _MOVING:
-            yield from self._move()
+    def _publish(self, breakdown) -> None:
+        new, root = self.root / "0", self.root
+        earlier = _look(self.saved / RECORD)
+        if earlier is not None:
+            if not breakdown.judgment:
+                with suppress(ValueError, AttributeError):      # a damaged record has no judgment to keep
+                    breakdown.judgment = json.loads((self.saved / RECORD).read_bytes()).get("judgment") or breakdown.judgment
+            _copy(self.saved / RECORD, new / (RECORD + ".bak"))
+        storage._write_breakdown_json(new, breakdown)
+        items = self._items()
+        for key, name, size, _ in items:
+            if size is not None:
+                backup = root / "saved" / key / name
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                _copy(_target(self.saved, key) / name, backup)
+                if os.lstat(backup).st_size != size:
+                    raise OSError(f"could not back up {name}: it changed while it was copied")
+        installs = [(key, name) for key, name, _, goes in items if not goes and (key, name) != ("0", RECORD)]
+        for key, name in installs:
+            state = os.lstat(root / key / name)
+            if not state.st_mode & stat.S_IWRITE:               # never a link: _copy() copies read-only files
+                os.chmod(root / key / name, state.st_mode | stat.S_IWRITE)
+            (_target(self.saved, key) / name).parent.mkdir(parents=True, exist_ok=True)
+        storage._write_atomic(root / JOURNAL, json.dumps(items))
+        for key, name in installs:
+            _rename(root / key / name, _target(self.saved, key) / name)
+        for key, name, _, goes in items:
+            if goes:
+                _move_out(_target(self.saved, key) / name, root)
+        _rename(new / RECORD, self.saved / RECORD)              # from here the new study counts
 
-    def _move(self) -> Iterator[None]:
-        moves = []
-        for key, saved in self.folders.items():
-            names = {p.name for p in (self.root / key).iterdir()}
-            names |= {name for k, name in self.replaced if k == key}
-            moves += [[key, saved.name, name, os.path.lexists(saved / name)] for name in sorted(names)]
-        storage._write_atomic(self.root / JOURNAL, json.dumps(
-            {"measured_at": _measured_at(self.saved), "moves": moves}))
-        try:
-            for key, _, name, existed in moves:
-                saved, new = self.folders[key] / name, self.root / key / name
-                if existed:
-                    kept = self.root / f"{key}-saved"
-                    kept.mkdir(exist_ok=True)
-                    _set_aside(saved, kept / name, new)
-                if os.path.lexists(new):
-                    storage._replace(new, saved)
-            yield
-        except BaseException:
-            _put_back(self.saved, self.root)
-            raise
-        with suppress(OSError):                     # saved already; recover() tidies up
-            (self.root / JOURNAL).unlink()
+    def _items(self) -> list[tuple[str, str, int | None, bool]]:
+        """Every saved file that will change: work subfolder, name, its size now
+        (None: not there), and whether it only goes."""
+        items = []
+        for key in sorted(k for k in os.listdir(self.root) if k in ("0", "1")):
+            work, saved, video = self.root / key, _target(self.saved, key), self.video.get(key)
+            folders = _files(work)
+            for folder, names in folders.items():
+                written = []
+                for name in names:
+                    if not folder and _is_video(name) and name != video:
+                        continue                                # a rejected copy that could not be deleted
+                    here, there = os.lstat(work / folder / name), _look(saved / folder / name)
+                    written.append(there)
+                    if there is None or not os.path.samestat(here, there):
+                        items.append((key, (PurePosixPath(folder) / name).as_posix(), there and there.st_size, False))
+                for name in _names(saved / folder):
+                    if name not in names and (folder or (video and _is_video(name))):
+                        there = _look(saved / folder / name)
+                        # On a drive that ignores case this can be a file just written.
+                        if there and not any(w and os.path.samestat(w, there) for w in written):
+                            items.append((key, (PurePosixPath(folder) / name).as_posix(), there.st_size, True))
+        return items
 
     def discard(self) -> None:
-        """Drop this run's folder, unless it still holds an earlier file."""
+        """Drop this run's folder, unless it still holds an unfinished move."""
         if self.root is not None:
-            _RUNNING.discard(self.root)
-            if not (self.root / JOURNAL).exists():
-                _remove(self.root)
+            with _LOCK, suppress(OSError):
+                _RUNNING.discard(self.root)
+                if _look(self.root / JOURNAL) is None:
+                    _remove(self.root)
+
+
+def has_earlier(saved: Path) -> bool:
+    """Is there a study or a video here that a new study must not harm?"""
+    return any(name == RECORD or _is_video(name) for name in _names(saved))
+
+
+def take(saved: Path, work: Path, *beside: str) -> Path | None:
+    """This study's own link or copy of a saved video, and of named files beside
+    it, so nothing another study does can change them. None if it is gone."""
+    with _LOCK:
+        if _look(saved) is None:
+            return None
+        for name in (saved.name, *beside):
+            if _look(saved.with_name(name)) is not None:
+                _copy(saved.with_name(name), work / name)
+    return work / saved.name
 
 
 def recover(saved: Path) -> None:
-    """Clear what killed studies left in ``saved``. One killed while its files
-    were moving into place gets the earlier study's files put back first."""
+    """Settle what stopped studies left in ``saved``."""
+    with _LOCK:
+        _recover(saved)
+
+
+def _recover(saved: Path) -> None:
     from myzing.project.locking import _pid_alive
 
-    for root in sorted(saved.glob(".study-*")):
-        name = _NAME.fullmatch(root.name)
-        if name is None or name[1] != _HOST or root in _RUNNING:
+    for name in sorted(_names(saved)):
+        match, root = _NAME.fullmatch(name), saved / name
+        if match is None:
             continue
-        if int(name[2]) != os.getpid() and _pid_alive(int(name[2])):
+        host, pid = match[1], int(match[2])
+        try:
+            unfinished = _look(root / JOURNAL) is not None
+        except NotADirectoryError:
             continue
-        with suppress(ValueError, KeyError, TypeError):     # a journal nobody can read: touch nothing
-            _put_back(saved, root)
+        if unfinished:
+            # Always settled: a later study must not be saved on top of it.
+            deadline = time.monotonic() + BUSY_S
+            while (host != _HOST or (pid != os.getpid() and _pid_alive(pid))) and time.monotonic() < deadline:
+                time.sleep(0.05)
+                if _look(root / JOURNAL) is None:
+                    break
+            else:
+                _settle(saved, root)
+        elif host == _HOST and root not in _RUNNING and (pid == os.getpid() or not _pid_alive(pid)):
             _remove(root)
 
 
-def _measured_at(saved: Path) -> str | None:
-    """Which study breakdown.json holds. Later notes on it do not change this."""
+def _settle(saved: Path, root: Path) -> None:
+    """Undo an unfinished publish, or tidy up after a finished one. Can be
+    stopped and repeated anywhere: backups are never moved."""
+    if _look(root / JOURNAL) is not None:
+        items = _read_journal(root)
+        if items is None:
+            return                                              # damaged: touch nothing
+        if _look(root / "0" / RECORD) is not None:              # still waiting, so it was never saved
+            _undo(saved, root, items)
+        (root / JOURNAL).unlink()
+    _remove(root)
+
+
+def _undo(saved: Path, root: Path, items: list) -> None:
+    # Files that only went come back first, so an earlier video is there again
+    # before the new one is touched. Files that are new here go last.
+    for key, name, size, _ in sorted(items, key=lambda item: (item[2] is None, not item[3])):
+        target, backup = _target(saved, key) / name, root / "saved" / key / name
+        now = _look(target)
+        if size is None:
+            if now is not None:
+                _move_out(target, root)
+            continue
+        kept = os.lstat(backup)
+        if now is None or not _same(target, now, backup, kept):
+            fresh = root / f"{secrets.token_hex(4)}.tmp"
+            _copy(backup, fresh)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _rename(fresh, target)
+        elif now.st_mode != kept.st_mode:
+            os.chmod(target, stat.S_IMODE(kept.st_mode))
+
+
+def _read_journal(root: Path) -> list | None:
+    """The journal's items, or None if it or its backups are not whole."""
+    text = (root / JOURNAL).read_bytes()
     try:
-        data = json.loads((saved / "breakdown.json").read_text(encoding="utf-8"))
-        return str(data["provenance"]["measured_at"])
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        items = [tuple(item) for item in json.loads(text)]
+        seen = set()
+        for key, name, size, goes in items:
+            parts = PurePosixPath(name).parts
+            if (key not in ("0", "1") or not parts or any(p in ("..", "/") or re.search(r'[\\:]', p) for p in parts)
+                    or (key, name) in seen or not isinstance(goes, bool)
+                    or not (size is None and not goes or type(size) is int)):
+                return None
+            seen.add((key, name))
+    except (ValueError, TypeError):
+        return None
+    if ("0", RECORD) not in seen:
+        return None
+    try:
+        whole = stat.S_ISDIR(os.lstat(root / "0").st_mode) and all(
+            os.lstat(root / "saved" / key / name).st_size == size for key, name, size, _ in items if size is not None)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return items if whole else None
+
+
+def _target(saved: Path, key: str) -> Path:
+    return saved if key == "0" else saved.with_name(saved.name + "-reference-source")
+
+
+def _is_video(name: str) -> bool:
+    return Path(name).stem == "media" and Path(name).suffix.lower() in storage._MEDIA_EXTS
+
+
+def _look(path: Path) -> os.stat_result | None:
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
         return None
 
 
-def _set_aside(saved: Path, kept: Path, new: Path) -> None:
-    """Keep the earlier file as ``kept``. A file about to be replaced is linked
-    rather than moved, so its folder never goes without a video."""
-    if new.is_file() and saved.is_file() and os.access(saved, os.W_OK):
-        with suppress(OSError):                     # no hard links on this drive: move it
-            os.link(saved, kept)
+def _names(folder: Path) -> list[str]:
+    try:
+        return os.listdir(folder)
+    except FileNotFoundError:
+        return []
+
+
+def _files(work: Path, folder: str = "") -> dict[str, list[str]]:
+    """Names of the files in every folder under ``work``."""
+    found: dict[str, list[str]] = {folder: []}
+    for name in sorted(os.listdir(work / folder)):
+        inner = (PurePosixPath(folder) / name).as_posix()
+        if stat.S_ISDIR(os.lstat(work / inner).st_mode):
+            found |= _files(work, inner)
+        else:
+            found[folder].append(name)
+    return found
+
+
+def _copy(source: Path, target: Path) -> None:
+    """A link where that is safe, or a copy. Read-only files are always copied,
+    so the flag can be changed on one without changing the other."""
+    if stat.S_ISREG(mode := os.lstat(source).st_mode) and mode & stat.S_IWRITE:
+        with suppress(OSError):                                 # no hard links on this drive
+            os.link(source, target)
             return
-    storage._replace(saved, kept)
+        target.unlink(missing_ok=True)                          # never write through a link that was made after all
+    shutil.copy2(source, target, follow_symlinks=False)
+
+
+def _rename(source: Path, target: Path) -> None:
+    if os.name == "nt":                                         # Windows does not replace a read-only file
+        there = _look(target)
+        if there and not there.st_mode & stat.S_IWRITE:
+            os.chmod(target, stat.S_IWRITE)
+    storage._replace(source, target)
+
+
+def _move_out(path: Path, root: Path) -> None:
+    storage._replace(path, root / f"{secrets.token_hex(4)}.out")
+
+
+def _same(a: Path, a_state: os.stat_result, b: Path, b_state: os.stat_result) -> bool:
+    if os.path.samestat(a_state, b_state):
+        return True
+    if a_state.st_size != b_state.st_size or stat.S_IFMT(a_state.st_mode) != stat.S_IFMT(b_state.st_mode):
+        return False
+    if stat.S_ISLNK(a_state.st_mode):
+        return os.readlink(a) == os.readlink(b)
+    with a.open("rb") as one, b.open("rb") as two:
+        return file_digest(one, "sha256").digest() == file_digest(two, "sha256").digest()
 
 
 def _remove(root: Path) -> None:
-    for path in root.rglob("*"):                    # Windows does not delete read-only copies
-        if path.is_file() and not path.is_symlink() and not os.access(path, os.W_OK):
+    for folder, _, names in os.walk(root):                      # Windows does not delete read-only copies
+        for name in names:
+            path = Path(folder, name)
             with suppress(OSError):
-                path.chmod(0o600)
+                if not os.lstat(path).st_mode & stat.S_IWRITE:
+                    os.chmod(path, stat.S_IWRITE)
     shutil.rmtree(root, ignore_errors=True)
-
-
-def _put_back(saved: Path, root: Path) -> None:
-    """Undo an unfinished publish. Safe to repeat, and does nothing once the
-    new breakdown.json is in place."""
-    try:
-        journal = json.loads((root / JOURNAL).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return
-    if journal["measured_at"] == _measured_at(saved):
-        for key, folder, name, existed in reversed(journal["moves"]):
-            target, new, kept = saved.parent / folder / name, root / key / name, root / f"{key}-saved" / name
-            if os.path.lexists(target) and not os.path.lexists(new) and (not existed or os.path.lexists(kept)):
-                storage._replace(target, new)       # the new file had moved in
-            if existed and os.path.lexists(kept) and not os.path.lexists(target):
-                storage._replace(kept, target)
-    (root / JOURNAL).unlink()
