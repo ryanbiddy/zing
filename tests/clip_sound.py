@@ -84,7 +84,7 @@ def decode(path: Path):
     shift = round(start * RATE)
     sound = sound[shift:] if shift > 0 else np.concatenate([np.zeros(-shift, "<f4"), sound])
     grey = np.frombuffer(raw("-map", "0:v:0", "-vf", "scale=16:16,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo"), np.uint8)
-    return sound, grey.reshape(-1, 256).mean(axis=1), float(found["video"]["duration"])
+    return sound, grey.reshape(-1, 256).mean(axis=1), max(float(found["video"]["duration"]), len(sound) / RATE)
 
 
 def pictures(path: Path):

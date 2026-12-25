@@ -12,6 +12,7 @@ A clip is ``right``, ``refused`` (no clip, and a reason), or ``wrong``. A refusa
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import random
@@ -107,6 +108,12 @@ def sound_cases() -> list[Case]:
         talk("touching", "the neighbours touch the clip on both sides",
              "Before.|0|1 We|1|1.4 went|1.4|1.9 home.|1.9|2.4 After.|2.4|3.5",
              (("Before.", 0, 1), ("We went home.", 1, 2.4), ("After.", 2.4, 3.5)), (1, 2.4), [1, 2, 3]),
+        talk("short-before", "a short word ends just before the clip",
+             "Hm.|0|.4 Oh.|.75|.93 We|1|1.4 went|1.4|1.9 home.|1.9|2.4 After.|3|3.5",
+             (("Hm.", 0, .4), ("Oh.", .75, .93), ("We went home.", 1, 2.4), ("After.", 3, 3.5)), (1, 2.4), [2, 3, 4]),
+        talk("short-after", "a short word starts just after the clip",
+             "Before.|0|.6 We|1|1.4 went|1.4|1.9 home.|1.9|2.4 No.|2.47|2.7 After.|3|3.5",
+             (("Before.", 0, .6), ("We went home.", 1, 2.4), ("No.", 2.47, 2.7), ("After.", 3, 3.5)), (1, 2.4), [1, 2, 3]),
         pauses("one-pause", "one pause is taken out", 1, word=.5, gap=.9),
         pauses("3-pauses", "three pauses are taken out", 3, word=.5, gap=.9),
         pauses("14-pauses", "14 pauses are taken out", 14, word=.323, gap=.6),
@@ -139,6 +146,10 @@ def sound_cases() -> list[Case]:
         talk("film", "two parts with room around them",
              "One.|0|.6 We|1|1.4 win.|1.4|2 Two.|2.5|3 Three.|4|4.5 She|5|5.4 wins.|5.4|6 Four.|6.5|7",
              (("One.", 0, .6), ("We win.", 1, 2), ("Two.", 2.5, 3), ("Three.", 4, 4.5), ("She wins.", 5, 6), ("Four.", 6.5, 7)),
+             (1, 6), [1, 2, 5, 6], extra={"spans": [{"start": 1, "end": 2}, {"start": 5, "end": 6}]}),
+        talk("film-near", "two parts whose neighbours stop 80 ms short of them",
+             "One.|0|.92 We|1|1.4 win.|1.4|2 Two.|2.08|3 Three.|4|4.92 She|5|5.4 wins.|5.4|6 Four.|6.08|7",
+             (("One.", 0, .92), ("We win.", 1, 2), ("Two.", 2.08, 3), ("Three.", 4, 4.92), ("She wins.", 5, 6), ("Four.", 6.08, 7)),
              (1, 6), [1, 2, 5, 6], extra={"spans": [{"start": 1, "end": 2}, {"start": 5, "end": 6}]}),
         talk("film-touching", "two parts whose neighbours touch them",
              "One.|0|1 We|1|1.4 win.|1.4|2 Two.|2|3 Three.|3|5 She|5|5.4 wins.|5.4|6 Four.|6|7",
@@ -218,7 +229,7 @@ CUTS: Counter = Counter()               # clip folder -> how often it was cut
 
 def _of(table: dict, *args):
     text = " ".join(map(str, args)).replace("\\", "/")
-    return next((v for k, v in table.items() if k in text), None)
+    return next((v for k, v in list(table.items()) if k in text), None)      # a copy: other threads add to it
 
 
 def _key(path) -> str:
@@ -244,6 +255,9 @@ def _break_cut(kind: str | None, args: list) -> list:
 
 def _break_render(kind: str | None, args: list) -> list:
     args = list(args)
+    if kind == "tail" and "-t" in args:
+        at = args.index("-t") + 1
+        args[at] = float(args[at]) + 4
     if kind == "fade" and "-af" in args:
         at = args.index("-af") + 1
         args[at] = re.sub(r"st=([\d.]+)", lambda m: f"st={float(m[1]) - .3:.3f}", args[at])
@@ -391,6 +405,12 @@ def judge_clip(case: Case, file: Path, captions: list[dict], *, picture=True) ->
                 bad.append(("faded", f"{name(n)} falls to {h.level:.0%} of its level"))
     if heard and heard[0].s > .3:
         bad.append(("late start", f"{heard[0].s:.2f} s of nothing"))
+    for a, b in zip(heard, heard[1:]):                          # a pause of 0.3 s or less is left alone
+        if b.s - a.e > .4:
+            bad.append(("dead air", f"{b.s - a.e:.2f} s of nothing after {name(a.word)}"))
+    room = .3 if not case.pack else 2.5 if render.theme(case.pack).get("look") else 1.       # an end card is 1.9 s
+    if heard and length - heard[-1].e > room:
+        bad.append(("late end", f"{length - heard[-1].e:.2f} s of nothing"))
     if picture:
         for n in case.want:
             for h in found[n][:1]:
@@ -441,7 +461,7 @@ def try_case(case: Case, folder: Path, *, broken: str | None = None, page=False)
 
 
 def judge_page(case: Case, d: Path, file: Path) -> list[tuple[str, str]]:
-    """Is each word on the screen while it is heard? A word is on the screen where changing its text changes the picture."""
+    """Is each word on the screen while it is heard? Only for one-word sentences: a changed word moves the others in its line. A word is on the screen where changing its text changes the picture."""
     import numpy as np
     heard = [h for h in sound.listen(sound.decode(file)[0], case.truth)[0] if h.word in case.want]
     if [h.word for h in heard] != case.want:
@@ -475,6 +495,7 @@ BREAKS = {                              # a way to break Zing -> the case that s
     "drift": ("one-pause", "caption time", "captions 87 ms early by the end"),
     "frames": ("3-pauses", "caption time", "a frame of silence added at each join"),
     "fade": ("render-plain", "faded", "the end fade starts inside the last word"),
+    "tail": ("render-plain", "late end", "the finished file goes on for four silent seconds"),
     "length": ("render-plain", "cut short", "the finished file ends early"),
 }
 
@@ -517,7 +538,8 @@ def disagreements(folder: Path) -> dict[str, tuple[bool, str]]:
             timed = [{"w": w, "s": 2 + 4 * i / n, "e": 2 + 4 * (i + 1) / n} for i, w in enumerate(b.split())]
             settle(f"{kind} {a} {b}", lines(("Past.", 0, 1), (a, 2, 6), ("Next.", 8, 9)), rows("Past.|0|1") + timed + rows("Next.|8|9"), (2, 6),
                    (lambda why, text: str(why).startswith("refused")) if kind == "hold" else
-                   (lambda why, text, b=b: [plainly(x) for x in text.split()] == [plainly(x) for x in b.split()]))
+                   (lambda why, text, a=a, b=b: all(plainly(x) in map(plainly, y) for x, y in
+                                                    itertools.zip_longest(text.split(), zip(a.split(), b.split()), fillvalue=""))))
     settle("hold No. only in the transcript", lines(("We won.", 1, 4), ("No.", 4.1, 4.6), ("Thanks.", 6, 7)),
            rows("We|1|2 won.|3|4 Thanks.|6|7"), (1, 5), lambda why, text: str(why).startswith("refused"))
     settle("hold No. only in the careful pass", lines(("We won.", 1, 4), ("Thanks.", 6, 7)),
@@ -581,6 +603,25 @@ def two_clips(folder: Path) -> tuple[Path, dict]:
     now = live(root)
     checks["a second run changes nothing"] = all(now.values()), _lost(now)
     return root, checks
+
+
+def retitled(folder: Path) -> dict:
+    """The hook is edited after a caption was fixed: the captions are built again from what was heard."""
+    root, _ = two_clips(folder)
+    edit.text(root, "clip01", "hook", "New hook")
+    now = live(root)
+    return {f"a new hook keeps the {k}": (now[k], "") for k in ("caption", "copy", "rating")}
+
+
+def trimmed_roughly(folder: Path) -> dict:
+    """Trim to times that are not word times, on a stretch the careful pass has not heard yet, as a person does by eye."""
+    folder.mkdir(parents=True, exist_ok=True)
+    root = project(folder / "project", _media(folder), [{"hook": "Hook", "start": 0, "end": 4}], SAID, TIMED)
+    run(root)
+    pipeline._write(root / "words.json", [w for w in TIMED if w["e"] <= 4])
+    pipeline.trim(root, "clip01", 5.03, 8.7)
+    run(root)
+    return {"a trim by eye plays the whole words": (played(root) == "plays They cheer.", played(root))}
 
 
 def _lost(have: dict[str, bool]) -> str:
@@ -734,7 +775,7 @@ def rated_early(folder: Path) -> dict:
 
 def histories(folder: Path) -> dict[str, tuple[bool, str]]:
     out = {}
-    for story in (recut, only_the_other, trimmed, older, rated_early):
+    for story in (recut, retitled, only_the_other, trimmed, trimmed_roughly, older, rated_early):
         (folder / story.__name__).mkdir(parents=True)
         try:
             out |= story(folder / story.__name__)

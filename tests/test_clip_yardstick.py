@@ -18,7 +18,8 @@ CASES = yard.sound_cases()
 
 # case -> what is wrong with it today, and why
 KNOWN_SOUND = {
-    "touching": ({"stray"}, "the 40 ms kept on each side of a clip plays the neighbours"),
+    "touching": ({"stray"}, "the 50 ms kept on each side of a clip plays the neighbours"),
+    "short-after": ({"caption text"}, "a word that ends within 0.35 s after the clip is captioned, though it is not heard"),
     "14-pauses": ({"caption time"}, "each join in a cut adds up to one frame, and captions do not know"),
     "29-pauses": ({"caption time"}, "each join in a cut adds up to one frame, and captions do not know"),
     "late-line": ({"missing", "cut short", "caption text"}, "a line's written start is trusted over the word times"),
@@ -26,7 +27,7 @@ KNOWN_SOUND = {
     "ghost-word": ({"caption text"}, "a word only the careful pass wrote is captioned over silence"),
     "both-misheard": ({"missing", "cut short", "caption text"}, "a repeated \"and\" is dropped as filler; here it is a name"),
     "real-opening": ({"missing", "cut short", "stray", "caption text"}, "the same with a real talk, and the clip runs on into the next line"),
-    "quiet-tail": ({"cut short"}, "a word longer than a second is taken to end where it goes quiet"),
+    "quiet-tail": ({"cut short"}, "0.3 s below -32 dB is taken out as a pause, even inside a word"),
     "film-touching": ({"stray"}, "the time kept around each part of a film plays the neighbours"),
     "render-look": ({"cut short"}, "packs with an end card start the fade 150 ms before the last word ends"),
 }
@@ -37,17 +38,20 @@ CHECKS = [
     *HOLDS, "hold No. only in the transcript", "hold No. only in the careful pass", *PLAYS,
     "a caption fix is saved", "a second run changes nothing", "the torn clip is cut again",
     *(f"a re-cut keeps the {k}" for k in yard.MINE), "a re-cut leaves the other clip alone", "running clip 2 leaves clip 1's work alone",
+    *(f"a new hook keeps the {k}" for k in ("caption", "copy", "rating")), "a trim by eye plays the whole words",
     "a trim makes the new clip", "a trim keeps the old version whole",
     "an interrupted trim still ends in the new clip", "an interrupted trim keeps the old version whole",
     "an older trim of a whole take still plays the trim, first run", "an older trim of a whole take still plays the trim, second run",
     "an older film whose picks are gone stops, first run", "an older film whose picks are gone stops, second run",
     "an older film with its saved answer plays the picks", "a new scout does not inherit an old rating",
 ]
-MOVED = "the cut points that were moved are saved over the picked ones, and the second run trusts them"
+MOVED = "the moved cut points were saved over the picked ones, and they are trusted without asking for the picks again"
+APART = "the two passes are compared only for a supplied transcript, and only for how many words they share"
 KNOWN = {
-    **dict.fromkeys(HOLDS, "the two passes are never compared, so a changed number or a lost \"not\" plays"),
-    "hold No. only in the transcript": "the two passes are never compared, so the \"No.\" is dropped without a word",
+    **dict.fromkeys(HOLDS, APART),
+    "hold No. only in the transcript": APART,
     "a re-cut keeps the caption": "a new cut deletes word-fixes.json",
+    "a new hook keeps the copy": "caption fixes are made again in the post, over what the person wrote there afterward",
     "a trim keeps the old version whole": "a trim deletes the clip's folder, answers and rating",
     "an interrupted trim keeps the old version whole": "a trim deletes the clip's folder, answers and rating",
     "an older film whose picks are gone stops, first run": MOVED,
