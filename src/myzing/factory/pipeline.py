@@ -314,35 +314,40 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
         moments = moments + found[:n]                # clips picked by hand before the scout keep their numbers
         data = {**data, "moments": moments, "bench": found[n:], "scouted": True}
         _write(path, data)
-    todo = [m for m in moments if not m.get("snapped")]
+    # a clip that is not cut yet gets its edges from the words as they are now, whatever an earlier run or version saved
+    todo = {i: scout.picked(m) for i, m in enumerate(moments) if _stage(project / f"clip{i + 1:02d}" / "cams.json") is None}
     if not todo:
         return moments
     _checkpoint(stop)
     words = scout.timed(_read(project / "words.json") or [])
     transcript = _read(project / "transcript.json") or []
+    new = sorted(ab for i, m in todo.items() if not moments[i].get("snapped") for ab in scout.parts(m))
     pieces = []                                     # films share spans: transcribe each stretch of the episode once
-    for a, b in sorted(ab for m in todo for ab in scout.parts(m)):
+    for a, b in new:
         if pieces and a <= pieces[-1]["end"] + 2 * source.MARGIN:
             pieces[-1]["end"] = max(pieces[-1]["end"], b)
         else:
             pieces.append({"start": a, "end": b})
-    if not all(_timed(p["start"], p["end"], words, transcript) for p in pieces):
+    if not all(_timed(a, b, words, transcript) for a, b in new):
         say(f"transcribing {len(pieces)} spans for word timing")
         fresh = source.transcribe_moments(media, pieces, **({"vocab": cfg["vocab"]} if cfg.get("vocab") else {}))
         span = [(p["start"] - source.MARGIN, p["end"] + source.MARGIN) for p in pieces]
         words = sorted(fresh + [w for w in words if not any(a <= w["s"] <= b for a, b in span)], key=lambda w: w["s"])
         _write(project / "words.json", words)
     if words and cfg.get("transcript_sync", {}).get("status") == "matched":
-        for m in todo:
+        for m in todo.values():
             error = transcript_sync.guard(transcript, words, scout.parts(m))
             if error:
                 m["timing_error"] = error
-    for i, m in enumerate(moments):
-        if not m.get("snapped") and not m.get("timing_error"):
+    for i, m in todo.items():
+        if not m.get("timing_error"):
             try:
-                m = scout.snap(m, words, brief, mode, transcript, HAND if m.get("by") == "hand" else None)
+                m = scout.snap(m, words, brief, mode, transcript,
+                               HAND if m.get("by") == "hand" or m.get("trimmed") else None)
             except scout.Unsure as exc:                 # keep the pick as asked for; this clip stops, the others go on
                 m = {**m, "timing_error": str(exc)}
+        if moments[i].get("snapped") and scout.parts(m) != scout.parts(moments[i]):
+            _forget_answers(project, f"clip{i + 1:02d}")
         moments[i] = {**m, "snapped": True}
     _write(path, {**data, "moments": moments})
     return moments
@@ -354,7 +359,7 @@ def _timed(start: float, end: float, words: list[dict], transcript: list[dict]) 
         return any(row["s"] <= b and row["e"] >= a for row in rows)
     return (any(start <= w["s"] <= start + 2 for w in words) and any(end - 2 <= w["e"] <= end for w in words)
             and all(speech(words, a, b) or not speech(transcript, a, b)
-                    for a, b in ((start - 2, start - .5), (end + .5, end + 2))))
+                    for a, b in ((start - source.MARGIN, start - .5), (end + .5, end + source.MARGIN))))
 
 
 def _ranked(project: Path, cfg: dict, segments: list[dict], say) -> str | None:
@@ -487,16 +492,22 @@ def trim(project: Path, clip: str, start, end) -> str:
         raise FactoryError(f"{clip} is a film made of several parts; trim it with redo scout instead")
     a, b = check_range(project, start, end)
     data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error")},
-                              "start": a, "end": b}
+                              "start": a, "end": b, "trimmed": True}
     _write(project / "moments.json", data)
-    judge = Judge(project)
-    for kind in ("plan", "copy", "pick", "context"):         # the words changed, so every judgment on them goes
-        judge.forget(f"{clip}-{kind}")
+    _forget_answers(project, clip)
     shutil.rmtree(project / clip, ignore_errors=True)
     ratings = _read(project / "ratings.json", {})
     if ratings.pop(clip, None) is not None:
         _write(project / "ratings.json", ratings)
     return clip
+
+
+def _forget_answers(project: Path, clip: str) -> None:
+    """The clip's words changed, so every judgment on them goes."""
+    for kind in ("plan", "copy", "pick", "context"):
+        Judge(project).forget(f"{clip}-{kind}")
+    for name in ("plan-raw.json", "plan.json", "post.json", "context.json"):
+        (project / clip / name).unlink(missing_ok=True)
 
 
 def _forget_context(d: Path, judge: Judge | None = None) -> None:

@@ -62,7 +62,9 @@ def prepared(root):
 
 @pytest.mark.parametrize("start,end,add", [(50, 130, False), (100, 170, False), (125, 170, True)])
 def test_extended_moments_get_words_at_both_ends(project, monkeypatch, start, end, add):
-    pipeline._write(project / "words.json", [{"w": "Old.", "s": t, "e": t + .5} for t in range(100, 130)])
+    text = " ".join(f"say{t}" for t in range(300))
+    pipeline._write(project / "transcript.json", [{"s": 0, "e": 300, "text": text}])
+    pipeline._write(project / "words.json", [{"w": f"say{t}", "s": t, "e": t + .5} for t in range(94, 136)])
     if add:
         pipeline.add_clip(project, start, end)
     else:
@@ -71,12 +73,12 @@ def test_extended_moments_get_words_at_both_ends(project, monkeypatch, start, en
 
     def transcribe(media, pieces):
         asked.extend(pieces)
-        return [{"w": "New.", "s": t, "e": t + .5} for t in range(start, end)]
+        return [{"w": f"say{t}" + "." * (t == end - 1), "s": t, "e": t + .5} for t in range(start - 6, end + 6)]
     monkeypatch.setattr(source, "transcribe_moments", transcribe)
     got = pipeline._moments(project, judge.Judge(project), project / "ep.mp4", {"moments": 0}, lambda m: None)
     assert asked == [{"start": start, "end": end}]
-    assert got[-1]["start"] == start            # the transcript has speech before it that no word covers: no room there
-    assert got[-1]["end"] > end - 1
+    assert "timing_error" not in got[-1]
+    assert got[-1]["start"] == pytest.approx(start - .05) and got[-1]["end"] == pytest.approx(end - .45)
 
 
 def test_redo_scout_discards_every_old_clip(project):

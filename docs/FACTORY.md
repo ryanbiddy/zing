@@ -275,16 +275,25 @@ any skipped sync check, and transcripts Zing made itself.
 ### When a clip stops with "Could not confirm where the clip starts"
 
 A pick comes from the transcript, whose times are rough. The cut uses a second,
-slower pass that times each word. Zing lines the two up, and cuts only when both
-have the same first word, the same last word and the same words just outside.
-Otherwise the clip would start mid-sentence or lose a word, so that clip stops
-and the others go on. Nothing skips this check.
+slower pass that times each word. Zing lines the two up and cuts only when both
+have the same first word and the same last word, agree on what comes just
+outside them, have the same "not"s, and share at least half of the words in
+between. Otherwise that clip stops and the others go on. No option skips this.
+
+In between, the two passes can still spell a word differently. The clip plays
+what was said, and the captions show the slower pass.
 
 The message shows what each pass has at that spot. **Trim** the clip to a line
-before or after it, then run again. Zing also stops a clip when only one pass
-has a "not" in it, when two voices overlap at an edge, and when two parts of a
-film share a line. Uploaded captions stop more clips than Zing's own transcript,
-because captions are often tidied up.
+before or after it, then run again. A film can't be trimmed; redo the scout.
+Zing also stops a clip when two voices overlap at an edge and when two parts of
+a film would play the same words. Uploaded captions stop more clips than Zing's
+own transcript, because captions are often tidied up.
+
+A project made with an older Zing gets the same check the next time it runs, for
+every clip that is not cut yet. Clips already cut are left as they are. To cut
+one again, trim it.
+
+A whole recorded take plays from start to finish, so it has no edges to check.
 
 ## Rights and campaign briefs
 

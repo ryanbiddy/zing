@@ -148,11 +148,14 @@ class Lineup:
             return None
         there, got = len(said[i].at), len(heard[j].at)
         if copies < there and got == there:             # the edge falls between two copies, and both were heard
-            return heard[j].at[-copies if step < 0 else copies - 1], True
+            ours = len(heard[j].at) - copies if step < 0 else copies - 1
+            return (heard[j].at[ours], True) if heard[j].at[ours] != heard[j].at[ours + step] else None
         if copies < there or got < there:               # "You know, I... | I really" heard with one "I": it is ours only
             at = heard[j].at[0]                         # when it runs straight into our next word, with no room for another
             inner = at - step
             if (there, got, copies) != (2, 1, 1) or not 0 <= inner < len(self.words):
+                return None
+            if step < 0 and heard[j].stop[0]:           # it was heard as the end of the line before
                 return None
             a, b = sorted((at, inner))
             return (at, False) if self.words[b]["s"] - self.words[a]["e"] <= .05 else None

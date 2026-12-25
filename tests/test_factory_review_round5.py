@@ -160,6 +160,12 @@ def test_video_excerpt_caps_ffmpeg_and_rejects_oversize_output(tmp_path, monkeyp
 @pytest.mark.parametrize("marker", ["cams.json", "visuals/manifest.json", "plan.json"])
 def test_torn_stage_is_rebuilt(clip, monkeypatch, marker):
     root, calls = clip.parent, []
+    if marker == "cams.json":                       # a new cut checks its edges again
+        text = "Ann cannot miss the channel anniversary."
+        pipeline._write(root / "transcript.json", [{"s": 0, "e": 10, "text": text}])
+        pipeline._write(root / "words.json", [{"w": w, "s": i, "e": i + 1} for i, w in enumerate(text.split(), 4)])
+        pipeline._write(root / "moments.json", {"scouted": True, "moments": [
+            {"start": 3.95, "end": 10.05, "scout_start": 0, "scout_end": 10, "hook": "Ann's channel", "snapped": True}]})
     raw = judge.Judge(root).cached("clip01-plan")
     raw["visual_requests"] = [{"id": "v1", "query": "channel"}]
     judge.Judge(root).save("clip01-plan", raw)
@@ -187,7 +193,8 @@ def test_torn_stage_is_rebuilt(clip, monkeypatch, marker):
     monkeypatch.setattr(visuals, "find", find)
     monkeypatch.setattr(plan, "finalize", final)
     result = pipeline.run(root, judge.Judge(root), say=lambda m: None)
-    assert result["state"] == "done" and result["failed"] == {}
+    assert result["failed"] == {}                   # a new cut asks about its context again, and nothing else
+    assert [p["task"] for p in result["pending"]] == (["clip01-context"] if marker == "cams.json" else [])
     assert marker in calls and isinstance(pipeline._read(path), dict)
 
 

@@ -214,6 +214,11 @@ def test_a_new_cut_forgets_the_old_context(tmp_path, monkeypatch):
     j = Answer(d.parent, {"flags": [flag()]})
     pipeline.run(d.parent, j, say=lambda m: None)
     (d / "cams.json").unlink()
+    write(d.parent / "words.json", [{"w": w, "s": s, "e": s + 1} for w, s in (
+        ("quiet.", 98), ("It", 100), ("works.", 109), ("But", 110))])
+    moments = read(d.parent / "moments.json")
+    moments["moments"][0].update(start=99.95, scout_start=100, scout_end=110)
+    write(d.parent / "moments.json", moments)
     monkeypatch.setattr(pipeline.cut, "cut", lambda *args, **kwargs: write(d / "cams.json", {}))
     j.value = {"flags": []}
     pipeline.run(d.parent, j, say=lambda m: None)

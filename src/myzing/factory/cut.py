@@ -16,6 +16,7 @@ from .tools import FactoryError, ffmpeg, ffprobe, numbered, run
 FPS = 30
 SILENCE_DB, SILENCE_S, KEEP_S = -32, 0.3, 0.06
 FADE_S = 0.02
+HEARD_S = 0.15                  # a word with less sound than this outside a silence is a quiet word, not a finished one
 PAD = 0.25                      # around each span of a multi-span moment
 
 
@@ -28,10 +29,12 @@ def silences(wav: Path, start: float, end: float) -> list[tuple[float, float]]:
 
 
 def pauses(gaps: list[tuple[float, float]], words: list[dict]) -> list[tuple[float, float]]:
-    """The gaps that are safe to shorten: a word said too quietly to count as sound is not a pause."""
+    """The gaps that are safe to shorten. A word said too quietly to count as sound is not a pause; the silent tail that word
+    timing often adds to a word is."""
     out = []
     for a, b in gaps:
-        for w in sorted((w for w in words if a <= w["s"] < w["e"] <= b), key=lambda w: w["s"]):
+        quiet = [w for w in words if w["s"] < b and w["e"] > a and max(0, a - w["s"]) + max(0, w["e"] - b) < HEARD_S]
+        for w in sorted(quiet, key=lambda w: w["s"]):
             out.append((a, w["s"]))
             a = max(a, w["e"])
         out.append((a, b))
@@ -44,7 +47,7 @@ def keep_ranges(gaps: list[tuple[float, float]], s0: float, e0: float) -> list[l
         ranges.append([cur, a + KEEP_S])
         cur = b - KEEP_S
     ranges.append([cur, e0])
-    return [r for r in ranges if r[1] - r[0] > 0.05]
+    return [r for r in ranges if r[1] - r[0] > 0.05 or len(ranges) == 1]
 
 
 def remap(t: float, ranges: list[list[float]]) -> float:

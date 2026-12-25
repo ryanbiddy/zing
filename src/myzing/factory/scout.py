@@ -11,6 +11,7 @@ from .tools import data_path
 ON_LINE_S = 0.15        # a pick this close to a line's own time means that line; the prompt shows tenths
 AROUND_S = 12.0         # how much text on each side of a pick is lined up
 REACH_S = 6.5           # a pick that stops mid-sentence runs on to a full stop this close
+LONGEST_S = 900         # lining up takes time and memory with the square of the length
 ROOM_S = 0.05           # quiet left around a clip's first and last word
 ARCHETYPES = ("confession", "conflict", "counterintuitive", "how_it_works", "funny", "origin", "prediction", "other")
 
@@ -118,8 +119,9 @@ def timed(words: list[dict]) -> list[dict]:
     """The words with usable times, in order. A word file from elsewhere can hold gaps and nonsense, and where two chunks
     of audio met, the speech model can write one word down twice, on top of itself."""
     out: list[dict] = []
-    for w in sorted((w for w in words if all(isinstance(w.get(k), (int, float)) and math.isfinite(w[k]) for k in ("s", "e"))
-                     and 0 <= w["s"] <= w["e"]), key=lambda w: (w["s"], w["e"])):
+    usable = [w for w in words if isinstance(w, dict) and isinstance(w.get("w"), str)
+              and all(isinstance(w.get(k), (int, float)) and math.isfinite(w[k]) for k in ("s", "e")) and 0 <= w["s"] <= w["e"]]
+    for w in sorted(usable, key=lambda w: (w["s"], w["e"])):
         if out and w["s"] < out[-1]["e"] and tokens(w["w"]) == tokens(out[-1]["w"]):
             out[-1] = {**w, "s": out[-1]["s"], "e": max(w["e"], out[-1]["e"])}
         else:
@@ -134,12 +136,17 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
     ``lines`` is the transcript the moment was picked from; ``words`` come from another speech pass, whose times can sit a
     second away. The two are lined up (lineup.py) and an edge counts only when both agree on it. ``bounds`` is the
     shortest and longest a clip may run. Raises Unsure when the words cannot be confirmed; it never returns times it has
-    not checked."""
+    not checked. The pick itself is kept in scout_start and scout_end (scout_spans for a film): see ``picked``."""
+    if lines is not None and not lines:
+        raise Unsure("This project has no transcript to check the clip against. Redo the scout to make one.")
     words, lines = timed(words), lines or []
     spans = moment.get("spans") or [moment]
-    limits, picked = length_bounds(brief or {}, mode), sum(s["end"] - s["start"] for s in spans)
-    low = max([v for v in (limits.get("min_seconds"), bounds and bounds[0]) if v and picked >= v - 1e-6], default=0)
-    high = min([max(v, picked) for v in (limits.get("max_seconds"), bounds and bounds[1]) if v], default=math.inf)
+    limits, length = length_bounds(brief or {}, mode), sum(s["end"] - s["start"] for s in spans)
+    low, high = bounds or (0, math.inf)
+    if length >= limits.get("min_seconds", math.inf) - 1e-6:         # a pick already outside the brief stays as it is
+        low = max(low, limits["min_seconds"])
+    if "max_seconds" in limits:
+        high = min(high, max(limits["max_seconds"], length))
     if moment.get("whole") and (not lines or (moment["start"] <= lines[0]["s"] + ON_LINE_S
                                               and moment["end"] >= lines[-1]["e"] - ON_LINE_S)):
         cuts = [_take(moment, words, lines, low, high)]
@@ -153,8 +160,18 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
             cuts = _fit([(p.first, p.own) for p in picks], words, low, high)   # no room for the rest of the sentence
     if moment.get("spans"):
         played = [{**s, "start": a, "end": b} for s, (a, b) in zip(spans, cuts)]
-        return {**moment, "spans": played, "start": cuts[0][0], "end": cuts[-1][1]}
+        return {**moment, "scout_spans": moment["spans"], "spans": played, "start": cuts[0][0], "end": cuts[-1][1]}
     return {**moment, "scout_start": moment["start"], "scout_end": moment["end"], "start": cuts[0][0], "end": cuts[0][1]}
+
+
+def picked(moment: dict) -> dict:
+    """The moment as it was picked, before snap."""
+    out = {k: v for k, v in moment.items() if k not in ("scout_start", "scout_end", "scout_spans", "snapped", "timing_error")}
+    if moment.get("scout_spans"):
+        out.update(spans=moment["scout_spans"], start=moment["scout_spans"][0]["start"], end=moment["scout_spans"][-1]["end"])
+    elif "scout_start" in moment and "scout_end" in moment:
+        out.update(start=moment["scout_start"], end=moment["scout_end"])
+    return out
 
 
 class Edge(NamedTuple):
@@ -171,9 +188,12 @@ class _Pick:
 
     def __init__(self, start: float, end: float, words: list[dict], lines: list[dict], finish: bool):
         self.start, self.end, self.words, self.lines = start, end, words, lines
+        if end - start > LONGEST_S:
+            raise Unsure(f"The pick runs {(end - start) / 60:.0f} minutes, too long to check word by word. Pick shorter parts.")
         self.up = Lineup(lines, words, start - AROUND_S, end + AROUND_S) if lines else None
-        inside = ([i for i, w in enumerate(words) if start <= _middle(w) and w["e"] <= end + ROOM_S]
-                  or [i for i, w in enumerate(words) if start <= _middle(w) <= end])
+        inside = [i for i, w in enumerate(words) if start <= _middle(w) <= end]
+        if len(inside) > 1 and words[inside[-1]]["e"] > end + ROOM_S and STOP.search(words[inside[-2]]["w"]):
+            inside.pop()                            # picked by time, just into the next sentence
         opens, closes = self._line("s", start), self._line("e", end)
         if not inside and None in (opens, closes):
             raise Unsure(f"No words were heard between {_stamp(start)} and {_stamp(end)}. Trim the clip to a line "
@@ -189,7 +209,13 @@ class _Pick:
         if self.own.at < self.first.at:
             self._refuse(1)
         if self.up:
-            self._agree()
+            try:
+                self._agree()
+            except Unsure:
+                if self.last == self.own:
+                    raise
+                self.last = self.own                # the passes differ in the part it ran on to, not in the pick
+                self._agree()
 
     def _line(self, key: str, at: float) -> int | None:
         n = min(range(len(self.lines)), key=lambda n: abs(self.lines[n][key] - at), default=None)
@@ -210,12 +236,12 @@ class _Pick:
         """An edge picked by time: the word heard there, if the transcript has it there too."""
         if not self.up:
             return Edge(at, True)
-        j = next((j for j, u in enumerate(self.up.heard) if at in u.at), None)
+        j = next((j for j, u in list(enumerate(self.up.heard))[::-step] if at in u.at), None)      # "18,000" is two units
         i = None if j is None else self.up.meets(j)
         if i is None or len(self.up.said[i].at) != len(self.up.heard[j].at):
             self._refuse(step, at)
-        copy = self.up.heard[j].at.index(at)
-        return self._edge(i, len(self.up.heard[j].at) - copy if step < 0 else copy + 1, step, at)
+        copies = self.up.heard[j].at
+        return self._edge(i, len(copies) - copies.index(at) if step < 0 else len(copies) - copies[::-1].index(at), step, at)
 
     def _edge(self, i: int, copies: int, step: int, at: int | None = None) -> Edge:
         found = self.up.edge(i, copies, step)
@@ -243,21 +269,23 @@ class _Pick:
         return self._heard(back[-1], 1) if back and not on_line else own
 
     def _agree(self) -> None:
-        """Both passes must have every "not" in the pick, and at least half of its words."""
+        """Both passes must have every "not" in the pick, as often as each other, and share at least half of the words."""
         said, heard, picked = self.up.said, self.up.heard, range(self.first.said, max(self.own, self.last).said + 1)
         meets = {i: self.up.partner(i) for i in picked}
         met = {j: i for i, j in meets.items() if j is not None}
         denied = [said[i].token for i, j in meets.items()
-                  if negative(said[i].token) and (j is None or not negative(heard[j].token))]
+                  if negative(said[i].token) and (j is None or not negative(heard[j].token)
+                                                  or len(said[i].at) != len(heard[j].at))]
         denied += [heard[j].token for j in range(min(met), max(met) + 1)
                    if negative(heard[j].token) and (j not in met or not negative(said[met[j]].token))]
         if denied:
             raise Unsure(f'The transcript and the speech disagree on "{denied[0]}" between {_stamp(self.start)} and '
                          f"{_stamp(self.end)}, so the clip could say the opposite. Check the audio or pick another line.")
         same = sum(said[i].token == heard[j].token for j, i in met.items())
-        if 2 * same < len(picked):
-            raise Unsure(f"Only {same} of the {len(picked)} transcript words between {_stamp(self.start)} and "
-                         f"{_stamp(self.end)} were heard. Check that the transcript is for this video.")
+        most = max(len(picked), max(met) - min(met) + 1)
+        if 2 * same < most:
+            raise Unsure(f"The transcript and the speech share only {same} of {most} words between {_stamp(self.start)} and "
+                         f"{_stamp(self.end)}. Check that the transcript is for this video.")
 
     def _refuse(self, step: int, at: int | None = None) -> NoReturn:
         time = (self.start if step < 0 else self.end) if at is None else self.words[at]["s" if step < 0 else "e"]
@@ -278,7 +306,10 @@ def _take(moment: dict, words: list[dict], lines: list[dict], low: float, high: 
     opening = next((u.token for u in said if u.token not in FILLER), None)
     if opening and opening not in tokens(words[first]["w"]):       # the transcript opens on something else
         start = min(start, moment["start"])
-    return start, min(max(end, moment["end"]), start + high)
+    end = min(max(end, moment["end"]), round(start + high, 3))
+    if end < words[-1]["e"]:
+        raise Unsure(f"This recording runs over the limit of {high:g} s. Record a shorter take.")
+    return start, end
 
 
 def _stamp(seconds: float) -> str:

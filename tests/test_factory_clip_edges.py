@@ -91,6 +91,7 @@ LINE = [    # id, heard, transcript around it, picked line, what plays
     ("not in the transcript", GO + "I|10|10.3 did|10.3|11 not|11|12 say|12|12.5 that.|12.5|13" + END, "I did say that.", (10, 13), HOLD),
     ("can and can't", GO + "I|10|10.3 can't|10.3|11 say|12|12.5 that.|12.5|13" + END, "I can say that.", (10, 13), HOLD),
     ("can't and cannot", GO + "I|10|10.3 cannot|10.3|11 say|12|12.5 that.|12.5|13" + END, "I can't say that.", (10, 13), "I cannot say that."),
+    ("never twice, only heard", GO + "I|10|10.3 never|10.3|10.7 never|10.7|11 go.|11|12" + END, "I never go.", (10, 12), HOLD),
     ("never first", GO + "Never|9.3|9.9 do|10|10.3 it.|10.3|11" + END, "Do it.", (10, 11), HOLD),
     ("not last", GO + "I|10|10.3 did.|10.3|11" + END, "I did not.", (10, 12), HOLD),
     ("not last, only heard", GO + "I|10|10.3 did|10.3|11 not|11|12" + END, "I did", (10, 11), HOLD),
@@ -149,6 +150,12 @@ YOU_KNOW = said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14))
                  id="one I for two, joined to ours"),
     pytest.param("You|8.6|8.9 know|9|9.1 I|9.1|9.3 really|9.9|10.4 do.|13|14", YOU_KNOW, [(10, 14)], HOLD,
                  id="one I for two, joined to theirs"),
+    pytest.param("I|0|0.2 said|0.2|0.4 no.|0.4|1 way.|1|4", said(("I said no.", 0, 1), ("No way.", 1, 4)), [(1, 4)], HOLD,
+                 id="one no for two, and it ended their line"),
+    pytest.param("We|0|1 left.|1|3 Go.Go|4|8 home.|8|10", said(("We left.", 0, 3), ("Go.", 4, 7), ("Go home.", 7, 10)),
+                 [(0, 3), (4, 7)], HOLD, id="two lines share one timed Go"),
+    pytest.param("We|0|1 decided|1|4 we|4|5 should|5|6 go.|7|8", said(("We decided", 0, 4), ("we should not go.", 4, 8)), [(0, 4)],
+                 "We decided", id="the passes differ on a not in the rest of the sentence"),
     pytest.param("We|10|11 voted|11|12 no.|13.1|14 I|14|14.08 see.|14.1|15", said(("We voted no.", 10, 14), ("I see.", 14, 15)),
                  [(10, 14)], "We voted no.", id="a short word right behind"),
     pytest.param("We|0|1 are|1|2 done.|3|3.7 This|3.7|4.03 works.|4.1|5", said(("We are done.", 0, 3.7), ("This", 3.7, 4),
@@ -164,6 +171,10 @@ YOU_KNOW = said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14))
                  "We are done.", id="by time, just after a word began"),
     pytest.param("We|10|11 are|11|12 gone.|12|13 Go|14|15 home.|15|16", said(("We are done. Go home.", 10, 16)), [(10.9, 13.2)],
                  HOLD, id="by time, on a word the transcript lacks"),
+    pytest.param("It|0|1 cost|1|2 18,000.|2|4 We|5|6 left.|7|8", said(("It cost 18,000. We left.", 0, 8)), [(0, 4)],
+                 "It cost 18,000.", id="by time, ending on a number"),
+    pytest.param("I|0|1 did|1|3 not|3|4.1 go.|5|6", said(("I did not go.", 0, 6)), [(0, 4)], "I did not go.",
+                 id="by time, most of the way through not"),
     # scripts without spaces
     pytest.param("東京|9.1|10.1 です。|13|13.2 次|13.92|14.06 です。|14.1|15", said(("東京です。", 10, 14), ("次です。", 14, 15)),
                  [(10, 14)], "東京 です。", id="Japanese"),
@@ -257,7 +268,7 @@ def test_a_sentence_that_does_not_fit_ends_where_it_was_picked():
     ("We|0.2|1 did|1|2 it.|3|4.3 finally|4.3|5", "We did it.", 5, "We did it. finally"),    # said after the last full stop
     ("We|0.2|1 did|1|2 it.|3|4.3", "We did it.", 5, "We did it."),
     ("So|0.2|0.4 we|0.5|1 did|1|2 it.|3|4.3", "So we did it.", 5, "we did it."),
-    ("did|1|2 it.|3|4.3", "We did it finally.", 5, "did it."),                             # "We" and "finally" still play, unheard
+    ("did|1|2 it.|3|4.3", "We did it finally.", 5, "did it."),       # "We" and "finally" play too; captions cannot show them
 ])
 def test_a_whole_take_plays_everything_in_it(words, line, end, want):
     words, lines = heard(words), said((line, 0, end))
@@ -266,11 +277,12 @@ def test_a_whole_take_plays_everything_in_it(words, line, end, want):
     if line.startswith("We") and want.startswith("did"):
         assert got["start"] == 0
     assert outcome([], lines, [(0, end)], whole=True) is HOLD
+    assert outcome(heard("won.|179|180.5"), said(("We won.", 0, 180)), [(0, 180)], HAND, whole=True) is HOLD
 
 
 def test_words_without_usable_times_are_left_out():
     words = heard("Hi.|0|1") + [{"w": "bad", "s": 200}, {"w": "worse", "s": 201, "e": None}, {"w": "back", "s": 9, "e": 8},
-                                {"w": "nan", "s": float("nan"), "e": 3}]
+                                {"w": "nan", "s": float("nan"), "e": 3}, None, {"s": 1, "e": 2}]
     assert scout.timed(words) == words[:1]
     assert snap(pick((0, 1)), words, said(("Hi.", 0, 1)))["end"] == 1.05
 
@@ -403,6 +415,47 @@ def test_hand_limits_are_only_for_hand_picks(root):
     assert 3 <= hand["end"] - hand["start"] <= 180
 
 
+def test_a_project_from_an_older_version_gets_its_edges_checked(root):
+    """Saved by the old code: a late start, and an end one sentence on. The pick itself was kept beside them."""
+    old = {"hook": "a", "scout_start": 3656.24, "scout_end": 3697.66, "start": 3656.73, "end": 3696.34, "snapped": True}
+    got, = moments(root, old)
+    text, = played(REAL_WORDS, got)
+    assert text.startswith("I really love") and text.endswith("about that stuff")
+    film = {"hook": "b", "start": 3717.98, "end": 3711.09, "spans": [{"start": 3717.98, "end": 3719.26}, {"start": 3709.53, "end": 3711.09}]}
+    first, = moments(root, film)
+    assert first["scout_spans"] == film["spans"] and first["spans"] != film["spans"]
+    assert moments(root, first) == [first]                      # from the pick again, not from the last result
+
+
+def test_new_word_times_reach_a_clip_that_is_not_cut_yet(root):
+    first, = moments(root, {"hook": "a", "start": 3717.98, "end": 3719.26})
+    pipeline._write(root / "words.json", [{**w, "s": 3717.85} if 3717.8 < w["s"] < 3718 else w for w in REAL_WORDS])
+    again, = moments(root, first)
+    assert again["start"] < 3717.85 < first["start"]
+    pipeline._write(root / "clip01" / "cams.json", {})          # cut already: finished work is left alone
+    assert moments(root, first) == [first]
+
+
+def test_no_transcript_no_cut(root):
+    pipeline._write(root / "transcript.json", [])
+    assert "no transcript" in moments(root, {"hook": "a", "start": 3717.98, "end": 3719.26})[0]["timing_error"]
+
+
+def test_a_pause_beside_a_pick_is_not_missing_word_timing(root):
+    pipeline._write(root / "transcript.json", said(("Wait here.", 0, 4), ("We won.", 4, 8)))
+    pipeline._write(root / "words.json", heard("Wait|0|1 here.|3.7|4 We|4|5 won.|7|8"))
+    assert moments(root, {"hook": "a", "start": 4, "end": 8})[0]["end"] == 8.05          # the fixture fails if it transcribes
+
+
+def test_a_trimmed_clip_keeps_the_hand_limits(root, monkeypatch):
+    monkeypatch.setattr(pipeline.source, "transcribe_moments", lambda *a, **k: heard("We|0|1 wait.|179|180.5"))
+    pipeline._write(root / "transcript.json", said(("We wait.", 0, 180)))
+    pipeline._write(root / "moments.json", {"scouted": True, "moments": [{"hook": "a", "start": 0, "end": 4, "snapped": True}]})
+    pipeline.trim(root, "clip01", 0, 180)
+    got, = pipeline._moments(root, None, root / "talk.mp4", {"moments": 1}, lambda m: None)
+    assert "the limit is 180 s" in got["timing_error"]
+
+
 def test_words_are_heard_again_when_a_picks_neighbours_were_not(root, monkeypatch):
     asked = []
     monkeypatch.setattr(pipeline.source, "transcribe_moments", lambda media, pieces, **k: asked.append(pieces) or REAL_WORDS)
@@ -415,7 +468,9 @@ def test_a_quiet_word_is_not_a_pause():
     assert cut.pauses([(1, 4)], []) == [(1, 4)]
     assert cut.pauses([(1, 4)], heard("not|2|2.5")) == [(1, 2), (2.5, 4)]
     assert cut.pauses([(1, 4)], heard("not|1.1|1.4 now|1.5|3.8")) == []
-    assert cut.pauses([(1, 4)], heard("loud|0.5|1.2")) == [(1, 4)]          # its tail is quiet; that is not a whole word
+    assert cut.pauses([(1, 4)], heard("not|.9|2")) == [(2, 4)]               # hardly any of it was loud enough to count
+    assert cut.pauses([(1, 4)], heard("loud|0.5|1.9")) == [(1, 4)]          # said, then silence the word timing ran into
+    assert cut.keep_ranges([], 0, .04) == [[0, .04]]                         # a one-word part of a film
 
 
 def test_captions_list_the_words_that_are_heard():
