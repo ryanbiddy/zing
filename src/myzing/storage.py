@@ -461,7 +461,7 @@ def _replace(source, target, attempts: int = 50):
             time.sleep(min(0.002 * (1 + attempt // 50), 0.05))
 
 
-def _write_atomic(path: Path, data: str | bytes, *, attempts: int = 50, flush: bool = False) -> None:
+def _write_atomic(path: Path, data: str | bytes, *, patient: bool = False, flush: bool = False) -> None:
     import tempfile
     mode, encoding = ("wb", None) if isinstance(data, bytes) else ("w", "utf-8")
     temporary = None
@@ -473,7 +473,10 @@ def _write_atomic(path: Path, data: str | bytes, *, attempts: int = 50, flush: b
             if flush:
                 stream.flush()
                 os.fsync(stream.fileno())
-        _replace(temporary, path, attempts)
+        if patient:
+            _replace(temporary, path, 700)          # about 10 s of retries
+        else:
+            _replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -653,8 +656,20 @@ def refuse_other_source(slug: str, source_url: str, record: dict[str, Any] | Non
         )
 
 
+def flush_media(media: Path) -> None:
+    """Push a run's new video to disk. Only before another run can find the
+    file: a shared video is never opened for writing."""
+    try:
+        if media.stat().st_nlink == 1:
+            with media.open("rb+") as stream:
+                os.fsync(stream.fileno())
+    except OSError:
+        pass  # e.g. a read-only copy; the bytes are still verified before the save
+
+
 def publish_source(slug: str, source_url: str, media: Path) -> None:
     """Make a finished download the one later runs of ``source_url`` reuse."""
+    flush_media(media)
     with record_lock(slug) as d:
         refuse_other_source(slug, source_url)
         record = {"schema": 1, "source_url": source_url, "file": media.relative_to(d).as_posix(),
@@ -683,12 +698,12 @@ def _check_run(d: Path, record: dict[str, Any]) -> None:
             raise ValueError(f"a file this study names is missing: {name}")
 
 
-def _flush_folder(folder: Path) -> None:
-    """Push the run's files to disk before a record names them (best effort)."""
+def _flush_folder(folder: Path, media: str) -> None:
+    """Push the run's files to disk before a record names them (best effort).
+    The video is left out: ingest flushed it, and other runs may share it now."""
     for path in folder.rglob("*"):
         try:
-            # A linked video belongs to an earlier run too and is already on disk.
-            if path.is_file() and path.stat().st_nlink == 1:
+            if path.is_file() and path.name != media:
                 with path.open("rb+") as stream:
                     os.fsync(stream.fileno())
         except OSError:
@@ -717,7 +732,7 @@ def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
     slug = validate_slug(slug)
     folder = study_folder(breakdown_dir(slug), b)
     (folder / "breakdown.md").write_text(markdown, encoding="utf-8")
-    _flush_folder(folder)
+    _flush_folder(folder, b.provenance["study_media"]["file"])
     with record_lock(slug) as d:
         json_path = d / "breakdown.json"
         try:
@@ -734,7 +749,7 @@ def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
             shutil.copyfile(json_path, d / f"breakdown.json.damaged-{folder.name}")
         elif prior is not None:
             _copy_backup(json_path, d / "breakdown.json.bak")
-        _write_atomic(json_path, payload, attempts=700, flush=True)  # about 10 s of retries
+        _write_atomic(json_path, payload, patient=True, flush=True)
         try:
             _write_atomic(d / "breakdown.md", markdown)
         except OSError as exc:
@@ -837,6 +852,8 @@ def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> str:
         except ValueError:
             stored = newest = None
         if generation_of(b) is None and newest is None:  # not from the engine: no run to match
+            if stored and stored.get("judgment"):        # saved since ``b`` was loaded, or the same
+                b.judgment = stored["judgment"]
             return _save_whole(d, b)
         if generation_of(b) != newest:
             raise StudyReplaced(f"'{slug}' was studied again meanwhile; the newer study is unchanged")

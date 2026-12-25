@@ -499,7 +499,8 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
         from myzing.project.locking import project_lock
         with project_lock(root):
             manifest = projects.load_project(root)
-            _studied(ref_study)
+            if "generation" in ref_study:
+                _studied(ref_study)
             manifest.reference.study = {"state": "done", "breakdown_path": projects.stored_path(Path(ref_study["path"]), root),
                                         "sha256": projects.hash_file(Path(ref_study["path"])), "reference_sha256": resolved["sha256"]}
             projects._save(root, manifest)

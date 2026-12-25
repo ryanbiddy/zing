@@ -199,8 +199,9 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
             acquisition = "download" if media.parent == acquired_dir else "cache_reuse"
         if selecting:
             if media.parent == acquired_dir:
-                _video_stream(probed or probe(media), media)  # only a playable file is worth keeping
-                storage.publish_source(acquired_slug, source, media)
+                found = probed or probe(media)
+                if _duration(found, _video_stream(found, media)) > 0:  # only a playable file is worth keeping
+                    storage.publish_source(acquired_slug, source, media)
             media, probed = _claim(select(media), dest), None
         else:
             media = _claim(media, dest)
@@ -275,9 +276,11 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
     }
     if in_place:
         study_media["external"] = True
-    elif is_url(source) and not (storage.breakdown_dir(slug) / "breakdown.json").exists():
+    elif duration > 0 and is_url(source) and not (storage.breakdown_dir(slug) / "breakdown.json").exists():
         # First study of this URL: if a later stage fails, the next try finds this download.
         storage.publish_source(slug, source, media)
+    else:
+        storage.flush_media(media)
     return IngestResult(
         slug=slug, meta=meta, media_path=media, breakdown_dir=dest,
         warnings=warnings, provenance=provenance,

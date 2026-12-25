@@ -160,12 +160,11 @@ def test_failed_save_keeps_the_saved_study(tools, source, monkeypatch, target):
 
     if target == "gen":
         monkeypatch.setattr(Path, "write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("no space left on device")))
+    elif target == "breakdown.json.bak":  # the backup is a copy, not a replace
+        real = storage.shutil.copyfile
+        monkeypatch.setattr(storage.shutil, "copyfile", full_disk)
     else:
         monkeypatch.setattr(os, "replace", full_disk)
-    if target == "breakdown.json.bak":  # a backup is a courtesy; the study itself is safe
-        api.study(str(source))
-        assert snapshot(slug)["video"] == before["video"]
-        return
     with pytest.raises(OSError, match="no space"):
         api.study(str(source))
     assert snapshot(slug) == before
@@ -682,3 +681,45 @@ def test_audio_map_of_an_earlier_run_is_ignored_with_a_warning(tools, source):
     own.write_text("{}", encoding="utf-8")
     assert audio_map_path(folder, b, warnings) == own and len(warnings) == 1
 
+
+def test_a_video_another_run_can_find_is_never_opened_for_writing(tools, monkeypatch):
+    # Once source.json names the download, a second study may link it at any moment.
+    source_record = storage.breakdown_dir(storage.slug_for(URL)) / storage.SOURCE_RECORD
+    plain, opened = Path.open, []
+
+    def watch(path, mode="r", *args, **kwargs):
+        if path.name == "media.mp4" and mode not in ("r", "rb") and source_record.exists():
+            opened.append((path, mode))
+        return plain(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", watch)
+    api.study(URL)
+    assert source_record.exists() and opened == []
+
+
+def test_a_download_with_no_length_is_not_kept_for_the_next_try(tools):
+    from tests.test_study_ingest import probe_json
+    no_length = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264", "width": 640, "height": 360,
+                                         "avg_frame_rate": "30/1", "r_frame_rate": "30/1"}], "format": {}})
+    tools.probe_stdouts = [no_length]
+    ingest.ingest(URL)
+    assert storage.find_media(storage.slug_for(URL)) is None
+    tools.probe_stdouts = [probe_json()]
+    assert api.study(URL).meta.duration == 42.5
+    assert len(tools.commands("yt-dlp")) == 2
+
+
+def test_a_note_on_an_old_study_keeps_a_newer_judgment(zing_workspace):
+    old = Breakdown.from_dict({"meta": {"source_url": "talk.mp4", "platform": "file"}, "judgment": {"hook": "first"}})
+    storage.save_breakdown(old, slug="talk")
+    storage.save_judgment("talk", {"hook": "second", "cta": "new"})
+    storage.annotate_study("talk", old, source_sha256="abc")
+    stored = storage.load_breakdown("talk")
+    assert stored.judgment == {"hook": "second", "cta": "new"} and stored.provenance["source_sha256"] == "abc"
+
+
+def test_match_takes_a_study_record_without_a_run(tmp_path):
+    from myzing.match.api import _studied
+    path = tmp_path / "breakdown.json"
+    path.write_text(json.dumps({"meta": {"source_url": "talk.mp4", "platform": "file"}}), encoding="utf-8")
+    assert _studied({"path": str(path)}).meta.source_url == "talk.mp4"

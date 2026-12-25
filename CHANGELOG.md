@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.0.0rc1
+
+Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
+for the pictures and graphics it adds. The release candidate has 55 MCP tools
+over stdio. Earlier tool counts below describe the project at the time of
+each change.
+
+These notes cover changes from PRs #401 through #611, newest first.
+
+### Changes since #452
+
 - Keep the saved video when a second study of it fails. Each study now writes
   into its own `gen/<id>/` folder inside the breakdown and becomes current
   only when it finishes. Older studies keep working where they are.
@@ -14,18 +25,6 @@
   letter case, instead of overwriting the first study.
 - `zing doctor` lists disk space held by earlier and failed studies as
   `study-files`. Nothing is deleted.
-
-## 1.0.0rc1
-
-Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
-for the pictures and graphics it adds. The release candidate has 55 MCP tools
-over stdio. Earlier tool counts below describe the project at the time of
-each change.
-
-These notes cover changes from PRs #401 through #611, newest first.
-
-### Changes since #452
-
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep

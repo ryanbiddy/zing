@@ -432,7 +432,8 @@ def match_study(slug: str, workspace: Path | None = None) -> tuple[Path, FontCan
     with storage.use_workspace(storage.resolve_workspace(workspace)):
         from myzing.schemas import Breakdown
         record = storage._read_record(storage.breakdown_dir(slug))
-        b = Breakdown.from_dict(record) if record else None
+        # Studies made before each run had its own folder keep everything beside the record.
+        b = Breakdown.from_dict(record) if storage.generation_of(record or {}) else None
         folder = storage.study_folder(storage.breakdown_dir(slug), b) if b else storage.breakdown_dir(slug)
         path = folder / FILENAME
         if not path.is_file():
