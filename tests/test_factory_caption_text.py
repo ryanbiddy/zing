@@ -7,7 +7,7 @@ import pytest
 
 from myzing.factory import render
 from test_factory_caption_craft import words
-from test_factory_caption_faces import data, frames
+from test_factory_caption_faces import data
 from test_factory_looks import scene
 
 BANDS = ["desk", "story", "editorial", "newsroom"]
@@ -82,16 +82,40 @@ def test_captions_come_back_after_the_post():
     assert all(a["caption"] == b["caption"] for a, b in zip(home, states) if not 3 <= a["t"] < 5)
 
 
-@pytest.mark.parametrize("pack", ["zing", "launch", "swiss"])
-def test_default_captions_stay_off_a_post_on_screen(pack):
-    value = clip(pack, "9x16", [{"from": 0, "to": 8, **POST}])
-    cam = {**value["cams"][0], "cx": .5, "cy": .5, "fh": .1}
-    value["cams"] = [cam]
-    states = frames(value, times=(.1, 1, 3))
-    for s in states:
-        top, foot = (s["panel"]["y"]+v*720*s["s"]+s["ty"] for v in (.337, .715))
-        assert s["caption"]["y1"] <= top or s["caption"]["y0"] >= foot
-        assert s["caption"]["y1"] <= 1441
+@pytest.mark.parametrize("box", [[.36, .12, .64, .72], [.36, .3, .64, .8]])
+@pytest.mark.parametrize("look", ["desk", "pop"])
+def test_a_single_line_still_finds_the_room_two_would_not_fit(look, box):
+    value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": box}])
+    value["words"] = words("Yes")
+    states = [s for s in run(value, [.1, .2]) if s["caption"]]
+    assert states and all(not hit(s["caption"], s["text"]) for s in states)
+
+
+def test_captions_keep_their_place_when_the_words_are_far_from_it():
+    cams = [{"from": 0, "to": 2, **FACE}, {"from": 2, "to": 4, **POST, "text_box": [.1, .1, .9, .2]}, {"from": 4, "to": 8, **FACE}]
+    home = run(clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}]), TIMES)
+    assert [s["caption"] for s in run(clip("desk", "9x16", cams), TIMES)] == [s["caption"] for s in home]
+
+
+PLAIN = r"""
+  const out = [];
+  for (const t of [.1, 1, 3]) {
+    await window.seek(t);
+    const cap = $('cap'), S = geometry(shotAt(t).layout).spk, [, ty, s] = $('spkImg').style.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+    const top = parseFloat(cap.style.top), h = cap.offsetHeight, mid = ASPECT === '9x16' || CAP.y != null ? top : top+h/2, b = camAt(t).text_box;
+    out.push({t, caption:[mid-h/2, mid+h/2], text:[S.y+b[1]*D.srcSize[1]*s+ty, S.y+b[3]*D.srcSize[1]*s+ty], H:SH9});
+  }
+  console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("box", [POST["text_box"], [.38, .65, .62, .92], [.4, .65, .6, .8], [.4, .1, .6, .5]])
+@pytest.mark.parametrize("pack", ["zing", "launch", "swiss", "documentary"])
+def test_default_captions_stay_off_words_in_the_picture(pack, box, shape):
+    for s in scene(clip(pack, shape, [{"from": 0, "to": 8, **POST, "text_box": box}]), PLAIN):
+        assert not hit(s["caption"], s["text"]), s
+        assert 0 <= s["caption"][0] and s["caption"][1] <= (1441 if shape == "9x16" else s["H"])
 
 
 @pytest.mark.parametrize("shape", SHAPES)
@@ -115,3 +139,40 @@ def test_a_full_picture_keeps_its_credit_off_the_phones_controls(look):
         "v1": {"src": "v.jpg", "w": 1427, "h": 1919, "credit": "A. Person - Example"}})
     states = [s for s in run(value, TIMES) if s["credit"]]
     assert states and all(s["credit"][1] <= 1600 and not (s["caption"] and hit(s["caption"], s["credit"])) for s in states)
+
+
+@pytest.mark.parametrize("look", ["desk", "pop"])
+def test_a_frame_looks_the_same_whichever_frame_was_drawn_before_it(look):
+    """Frames are shared out between browsers, so none may depend on an earlier one."""
+    shots = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"}, {"from": 3, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    value = clip(look, "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={
+        "v1": {"src": "v.jpg", "w": 1427, "h": 1919, "credit": "A. Person - Example"}})
+    assert run(value, [4]) == run(value, [0, 4])[1:] == run(value, [4, 4])[1:]
+
+
+@pytest.mark.parametrize("card", [True, False])
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_long_credit_stays_on_one_line(shape, card):
+    credit = "The Long Name of a Photographer / National Archive of Example Pictures · CC BY 4.0"
+    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
+    value = clip("desk", shape, [{"from": 0, "to": 8, **FACE}], shots, visuals={
+        "v1": {"src": "v.jpg", "w": 1400, "h": 1400, "card": card, "credit": credit}})
+    wide, size, wrap, room = scene(value, """
+      await window.seek(4);
+      const c = $('credit'), size = parseFloat(c.style.fontSize);
+      console.log(JSON.stringify([textWidth(c.textContent, size), size, c.style.whiteSpace, SW]));
+    """)
+    assert wrap == "nowrap" and wide <= room*.95 and size >= 12
+
+
+def test_a_logo_under_the_captions_sits_below_the_credit():
+    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
+    value = clip("pop", "9x16", [{"from": 0, "to": 8, **FACE}], shots,
+                 visuals={"v1": {"src": "v.jpg", "w": 1427, "h": 1919, "credit": "A. Person - Example"}})
+    credit, logo = scene(value, """
+      D.logo = {src:'l.png', h:72, pos:'under-captions'};
+      Object.assign($('logo'), {naturalWidth:400, naturalHeight:100});
+      await window.seek(4);
+      console.log(JSON.stringify([parseFloat($('credit').style.top)+29*1.2, parseFloat($('logo').style.top)]));
+    """)
+    assert logo >= credit

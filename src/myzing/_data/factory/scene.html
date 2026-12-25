@@ -656,11 +656,6 @@ function captionY(gi, cy, cap, box, centered) {
     if (G.hook === 'header') low = Math.max(low, 390);
     for (const cam of D.cams) {
       const from = Math.max(a, shot.from, cam.from), to = Math.min(b, shot.to, cam.to);
-      if (cam.mode !== 'face' && cam.text_box && from < to && !(G.top && G.top.h === SH9)) {   // words in the picture are read there
-        const r = speakerCrop(cam, S, from), [l, top, right, bottom] = cam.text_box;
-        const words = {x0:S.x+l*iw*r.s+r.tx, x1:S.x+right*iw*r.s+r.tx, y0:S.y+top*ih*r.s+r.ty, y1:S.y+bottom*ih*r.s+r.ty};
-        if (words.x1 > (SW-w)/2 && words.x0 < (SW+w)/2) faces.push({...words, hair:words.y0});
-      }
       if (cam.mode !== 'face' || from >= to) continue;
       const times = [from, to, ...(D.overlays || []).flatMap(o => [o.from-1e-6, o.from, o.to-1e-6, o.to])
         .filter(t => t > from && t < to)];
@@ -696,6 +691,29 @@ function captionPlate(box, on) {
   box.style.padding = on && !own ? '.18em .45em' : '';
   box.style.borderRadius = on && !own ? '.18em' : '';
 }
+function offWords(gi, cy, cap, box, centered) {   // a default caption's own place, moved only when it lies on words in the picture
+  const a = Math.max(0, W[groups[gi][0]].os-.02), b = Math.min(D.duration, gi+1 < groups.length ? W[groups[gi+1][0]].os-.02 : W[W.length-1].oe+.3);
+  const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0), scale = Math.max(1, CAP_SCALE)*Math.max(1, CAP.pop_from)*(CAP.overshoot ? 1.03 : 1);
+  const h = (cap.offsetHeight+stroke*2)*scale, w = (box.offsetWidth+stroke*2)*scale, gap = 12*SW/1080, words = [], faces = [], [iw, ih] = D.srcSize;
+  let low = ASPECT === '9x16' ? 150 : 40*SH9/1080;
+  for (const shot of D.shots) for (const cam of D.cams || []) {
+    const G = geometry(shot.layout), S = G.spk, from = Math.max(a, shot.from, cam.from), to = Math.min(b, shot.to, cam.to);
+    if (from >= to || !S || (G.top && G.top.h === SH9)) continue;
+    if (G.hook === 'header') low = Math.max(low, 390);
+    const text = cam.mode !== 'face' && cam.text_box, half = (cam.fh || 0)/2*ih/iw;
+    const rect = text || cam.fh && [cam.cx-half, cam.cy-cam.fh/2, cam.cx+half, cam.cy+cam.fh/2];
+    if (!rect) continue;
+    const r = speakerCrop(cam, S, from), x0 = S.x+rect[0]*iw*r.s+r.tx, x1 = S.x+rect[2]*iw*r.s+r.tx;
+    const y0 = Math.max(S.y, S.y+rect[1]*ih*r.s+r.ty), y1 = Math.min(S.y+S.h, S.y+rect[3]*ih*r.s+r.ty);
+    if (x1 > (SW-w)/2 && x0 < (SW+w)/2 && y1 > y0) (text ? words : faces).push([y0-gap, y1+gap]);
+  }
+  const mid = cy+(centered ? 0 : cap.offsetHeight/2), clear = (y, list) => list.every(([y0, y1]) => y-h/2 >= y1-.5 || y+h/2 <= y0+.5);
+  if (clear(mid, words)) return cy;
+  const high = ASPECT === '9x16' ? 1440 : SH9-24*SH9/1080, near = (p, q) => Math.abs(p-mid)-Math.abs(q-mid);
+  const free = words.flatMap(([y0, y1]) => [y0-h/2, y1+h/2]).filter(y => y-h/2 >= low && y+h/2 <= high && clear(y, words)).sort(near);
+  const y = free.find(y => clear(y, faces)) ?? free[0];
+  return y == null ? cy : cy+y-mid;
+}
 function captionPlace(gi, G, shot, t) {   // write a default caption and say where it goes
   const cap = $('cap'), box = cap.firstChild, grp = groups[gi], cbox = visualBox(G, shot), page = visualBox(G, shot, true);
   captionPlate(box, false);
@@ -724,7 +742,7 @@ function captionPlace(gi, G, shot, t) {   // write a default caption and say whe
       cy = Math.min(cy, (ASPECT === '9x16' ? 1440 : SH9) - (centered ? h/2 : h));
     }
   }
-  return {cy, centered};
+  return {cy:offWords(gi, cy, cap, box, centered), centered};
 }
 function place(el, b) { if (!b) { el.style.display='none'; return; }
   el.style.display='block'; el.style.left=b.x+'px'; el.style.top=b.y+'px'; el.style.width=b.w+'px'; el.style.height=b.h+'px'; }
@@ -737,14 +755,15 @@ function inked(el, on = null) {
   const b = r.getBoundingClientRect();
   return b.width && b.height ? b : null;
 }
-function placeLogo(hookOn, hook) {
+let creditEdge = 0;
+function placeLogo(hookOn, hook, t=0) {
   if (!D.logo) return;
   const el = $('logo'), gap = 24*SW/1080, left = D.logo.pos === 'top-left', bottom = D.logo.pos === 'bottom-right';
   let h = Math.min(D.logo.h*SW/1080, SH9/4), w = h*el.naturalWidth/el.naturalHeight;
   const fit = Math.min(1, (SW-2*gap)/w); w *= fit; h *= fit;
   if (D.logo.pos === 'under-captions') {
     if (POP) preparePop();
-    const edge = POP ? popTop + 2*popSpec().lead : $('cap').getBoundingClientRect().bottom || SH9*.78;
+    const edge = $('credit').textContent && creditEdge || (POP ? popPlace(t) + 2*popSpec().lead : $('cap').getBoundingClientRect().bottom || SH9*.78);   // a credit under the captions comes first
     place(el, {x:(SW-w)/2, y:Math.min(SH9-h-gap, edge+gap/2), w, h});
     el.style.opacity = TH0.logo_opacity ?? .35;
     el.style.zIndex = 10;
@@ -896,18 +915,23 @@ function tightBox() {
   if (close > 0 && close >= faces*(POP ? .1 : .25)) tight = {x:0, y:Math.round(180*k), w:SW, h:Math.round(1150*k)};
   return tight;
 }
-// Words in the picture (a post, a slide, a sign) are read there, so captions keep off their rows. They take the black bar
-// under a picture shown whole, else their usual place when it is free, else just under the words, else just above them.
-function offText(home, h, t) {   // home: the usual top of an h-tall caption block
+// Words in the picture (a post, a slide, a sign) are read there, so captions keep off their rows. They stay in their usual
+// place when it is well clear. Otherwise they take the black bar under a picture shown whole, the room just under the
+// words, or the room just above them.
+function offText(home, h, t, own=h) {   // home: the top of an h-tall caption block; own: the height of the caption up now. Returns [top, height]
   const cam = D.cams && camAt(t), shot = shotAt(t), box = geometry('solo').spk, k = SH9/1920, gap = 20*k;
-  if (!cam || cam.mode === 'face' || !(cam.text || cam.text_box) || pictureUp(shot, t) || shot?.layout === 'graphic') return home;
+  if (!cam || cam.mode === 'face' || !(cam.text || cam.text_box) || pictureUp(shot, t) || shot?.layout === 'graphic') return [home, h];
   const ih = D.srcSize[1], r = speakerCrop(cam, box, t), y = v => box.y+v*ih*r.s+r.ty;
-  const [, top, , bottom] = cam.text_box || [0, 0, 1, 1], low = ASPECT === '9x16' ? 150*k : 40*k, high = ASPECT === '9x16' ? 1575*k : SH9-24*k;
-  const bar = y(1)+gap, face = cam.fh ? faceSpan(cam, box) : null;
-  const inside = v => v >= low && v+h <= high, clear = v => v >= y(bottom) || v+h <= y(top);
-  const places = [home, y(bottom)+2*gap, y(top)-2*gap-h].filter((v, i) => clear(v) && (!i || inside(v)));
-  if (inside(bar)) return bar;
-  return places.find(v => !face || v >= face.chin || v+h <= face.top) ?? places[0] ?? home;
+  const words = cam.text_box || [0, 0, 1, 1], top = y(words[1]), foot = y(words[3]), face = cam.fh ? faceSpan(cam, box) : null;
+  const low = ASPECT === '9x16' ? 150*k : 40*k, high = ASPECT === '9x16' ? 1575*k : SH9-24*k, bar = y(1)+gap;
+  if (home >= foot+3*gap || home+h <= top-3*gap) return [home, h];
+  if (bar >= low && bar+h <= high) return [bar, h];
+  for (const [tall, pad] of [[h, 2*gap], [h, gap*.6], [own, gap*.6]]) {   // a tight squeeze, then room for just this caption's lines
+    const places = [foot+pad, top-pad-tall].filter(v => v >= low && v+tall <= high);
+    const place = places.find(v => !face || v >= face.chin || v+tall <= face.top) ?? places[0];
+    if (place != null) return [place, tall];
+  }
+  return [home, h];
 }
 const CREDIT_ROOM = 76;   // a picture card's credit line and the gap under it
 const pictureUp = (shot, t) => shot?.layout === 'split' && !!D.visuals?.[shot.visual] && t >= 3;
@@ -918,7 +942,9 @@ function captionTop() { if (POP) { preparePop(); return popTop; } return usualBa
 function captionBand(t=0) {
   const home = usualBand(t), size = bandSpec().size;
   if (STYLE === 'newsroom' && ASPECT !== '16x9' || tightBox()) return home;
-  return offText(home-size*2.1, size*2.4, t)+size*2.1;
+  const top = home-size*2.1, lines = bandCue(t)?.lay.lines.length || 2, own = size*(lines > 1 ? 2.4 : 1.1);
+  const [y, tall] = offText(top, size*2.4, t, own);
+  return y === top ? home : y+tall-size*.3;
 }
 function usualBand(t=null) {   // t: also step aside for the face on screen then
   if (ASPECT === '16x9') return SH9*975/1080;
@@ -993,7 +1019,9 @@ function preparePop() {
   }
 }
 function popPlace(t) {   // the top of the caption page at t
-  return tightBox() ? popTop : offText(popTop, popSpec().lead*2, t);
+  preparePop();
+  const {lead} = popSpec();
+  return tightBox() ? popTop : offText(popTop, lead*2, t, lead*(popState(t).page?.length || 2))[0];
 }
 function popState(t) {   // the page on screen at t, the lines of it that have landed, and the newest of them
   preparePop();
@@ -1518,7 +1546,7 @@ async function seekLook(t) {
   await setImg($('spkImg'),`${D.framesDir}/${String(f).padStart(5,'0')}.jpg`);
   applyCrop($('spkImg'),iw,ih,speakerCrop(cam,G.spk,t));
   spk.style.filter = STYLE === 'editorial' && card ? 'grayscale(1)' : 'none';
-  $('credit').textContent = '';
+  $('credit').textContent = ''; creditEdge = 0;
   let picture = false;
   if (shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
@@ -1538,10 +1566,13 @@ async function seekLook(t) {
       credit.style.left = 'auto'; credit.style.right = (SW-b.x-b.w+30*s)+'px'; credit.style.top = (b.y+b.h-48*s)+'px';
       credit.style.textShadow = '0 3px 6px rgba(0,0,0,.6)'; }
     if (domain && v.credit && !v.credit.toLowerCase().includes(domain.toLowerCase())) credit.textContent += ` · ${v.credit}`;
+    const size0 = (flat ? 36 : 29)*s, room = flat ? b.w : Math.min(b.w, SW)-60*s, ink = textWidth(credit.textContent, size0, news && !flat ? 'IBM Plex Sans' : 'ZingCaption', news && !flat ? 400 : 700);
+    credit.style.whiteSpace = 'nowrap'; credit.style.fontSize = Math.min(size0, size0*room/Math.max(1, ink))+'px';   // one line, so nothing runs into the captions
     if (!flat && ASPECT === '9x16') {   // the foot of a tall frame is under the app's own buttons: the credit rides under the captions
       const size = bandSpec().size, foot = 16*s+(POP ? popPlace(t)+popSpec().lead*2 : captionBand(t)+(news || tightBox() ? size*2.6 : size*.28));
       if (foot < parseFloat(credit.style.top)) { credit.style.top = foot+'px'; credit.style.right = 'auto';
-        credit.style.left = Math.max(30*s, (SW-textWidth(credit.textContent, 29*s))/2)+'px'; }
+        credit.style.left = (SW-Math.min(ink, room))/2+'px';
+        creditEdge = foot+29*s*1.2; }
     }
   }
   if (!news && (card || picture)) { place(dim,G.spk); dim.style.opacity = card && STYLE === 'editorial' ? .65 : .62; }
@@ -1572,7 +1603,7 @@ async function seekLook(t) {
   disclosure.style.display = notice && t>=notice.from && t<notice.to ? 'block' : 'none';
   if (notice) { disclosure.firstChild.textContent = notice.text; disclosure.style.left = '32px'; disclosure.style.width = SW-64+'px'; disclosure.style.top = '80px'; }
   if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
-  if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<HEADLINE_UNTIL,'header');
+  if (end && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none'; else placeLogo(t<HEADLINE_UNTIL,'header',t);
   return true;
 }
 
@@ -1746,7 +1777,7 @@ window.seek = async function(t) {
 
   if (D.scenes || TH0.vignette_strength != null) await drawScene(t,shot);
   if (layout === 'graphic' && shot.graphic?.kind === 'endcard' && D.logo?.pos !== 'under-captions') $('logo').style.display = 'none';
-  else placeLogo(hookOn, G.hook);
+  else placeLogo(hookOn, G.hook, t);
   return true;
 };
 </script>
