@@ -479,6 +479,9 @@ def _probe_json() -> str:
     })
 
 
+_ONE_PICTURE = "#format: frame checksums\n0, 0, 0, 1, 10, 0123abcd\n"
+
+
 def _cfr_pts() -> str:
     return "\n".join(f"{i / 30:.6f}" for i in range(240)) + "\n"
 
@@ -494,6 +497,8 @@ def _tools_that_must_not_fetch(calls):
             if any("packet=pts_time" in part for part in cmd):
                 return sp.CompletedProcess(cmd, 0, _cfr_pts(), "")
             return sp.CompletedProcess(cmd, 0, _probe_json(), "")
+        if cmd[0] == "ffmpeg" and cmd[-1] == "-":  # does the local file play?
+            return sp.CompletedProcess(cmd, 0, _ONE_PICTURE, "")
         raise AssertionError(f"zero-refetch violated: {cmd[0]} was invoked")
     return run
 
@@ -566,6 +571,8 @@ def test_family_scenario_tampered_kept_media_refetches_honestly(
             if any("packet=pts_time" in part for part in cmd):
                 return sp.CompletedProcess(cmd, 0, _cfr_pts(), "")
             return sp.CompletedProcess(cmd, 0, _probe_json(), "")
+        if cmd[0] == "ffmpeg" and cmd[-1] == "-":  # does the local file play?
+            return sp.CompletedProcess(cmd, 0, _ONE_PICTURE, "")
         if cmd[0] == "yt-dlp":
             fetched.append(cmd)
             dest = Path(cmd[cmd.index("-P") + 1])

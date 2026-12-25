@@ -97,8 +97,6 @@ def study(
         if source_hash and ing.source_sha256 and ing.source_sha256 != source_hash:
             raise MediaError(f"{Path(source).name} changed while it was being read; "
                              "wait for writes to finish and study it again")
-        if ing.study_media and not ing.meta.duration > 0 and storage.find_media(ing.slug):
-            raise MediaError("the new copy of this video has no measurable duration; the earlier study is unchanged")
         warnings: list[str] = list(ing.warnings)
         # A-S6: ingest provenance (kept-media evidence) merges first so
         # stage provenance never masks how the media was obtained.

@@ -199,8 +199,7 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
             acquisition = "download" if media.parent == acquired_dir else "cache_reuse"
         if selecting:
             if media.parent == acquired_dir:
-                found = probed or probe(media)
-                if _duration(found, _video_stream(found, media)) > 0:  # only a playable file is worth keeping
+                if _why_unplayable(media, probed) is None:  # only a playable file is worth keeping
                     storage.publish_source(acquired_slug, source, media)
             media, probed = _claim(select(media), dest), None
         else:
@@ -275,9 +274,12 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
         "byte_length": media.stat().st_size, "mtime_ns": media.stat().st_mtime_ns,
         "sha256": media_sha or _digest(media),
     }
+    # Last, on the exact file every measurement reads: refuse one that does not
+    # play or did not reach the disk before anything can name or reuse it.
+    _check_plays(media, duration, vstream)
     if in_place:
         study_media["external"] = True
-    elif duration > 0 and is_url(source) and not (storage.breakdown_dir(slug) / "breakdown.json").exists():
+    elif is_url(source) and not (storage.breakdown_dir(slug) / "breakdown.json").exists():
         # First study of this URL: if a later stage fails, the next try finds this download.
         storage.publish_source(slug, source, media)
     else:
@@ -319,8 +321,8 @@ def _acquire_url_media(
     if media is not None:
         try:
             probed = probe(media)
-            if not _duration(probed, _video_stream(probed, media)) > 0:
-                raise MediaError(f"{media.name} has no measurable duration")
+            vstream = _video_stream(probed, media)
+            _check_plays(media, _duration(probed, vstream), vstream)
         except MediaError as exc:
             warnings.append(
                 f"kept media failed probe ({exc}) - falling back to fetch"
@@ -445,8 +447,11 @@ def download_category(text: str) -> str | None:
 def _fetch(url: str, slug: str, dest: Path, warnings: list[str]) -> Path:
     existing = storage.find_media(slug, source_url=url)
     if existing is not None:
-        warnings.append(f"reusing already-downloaded media: {existing.name}")
-        return existing
+        problem = _why_unplayable(existing)
+        if problem is None:
+            warnings.append(f"reusing already-downloaded media: {existing.name}")
+            return existing
+        warnings.append(f"the saved copy does not play ({problem}); downloaded it again")
     return download(url, dest)
 
 
@@ -634,6 +639,68 @@ def probe(path: Path) -> dict:
         return json.loads(res.stdout)
     except json.JSONDecodeError as e:
         raise MediaError(f"ffprobe produced unparseable output for {path.name}") from e
+
+
+def _why_unplayable(media: Path, probed: dict | None = None) -> str | None:
+    """The reason ``media`` cannot be studied, or None when it plays."""
+    try:
+        probed = probed or probe(media)
+        vstream = _video_stream(probed, media)
+        _check_plays(media, _duration(probed, vstream), vstream)
+    except (proc.ToolMissing, proc.Timeout):
+        raise  # says nothing about the file
+    except MediaError as exc:
+        return str(exc)
+    return None
+
+
+def _check_plays(media: Path, duration: float, vstream: dict) -> None:
+    """Raise MediaError unless the video has a length, a size, and a picture
+    that decodes at its start and near its end. Decodes two frames, not the file."""
+    name = media.name
+    if not (math.isfinite(duration) and duration > 0):
+        raise MediaError(f"{name} has no measurable duration")
+    if not (int(vstream.get("width", 0) or 0) > 0 and int(vstream.get("height", 0) or 0) > 0):
+        raise MediaError(f"{name} has no picture size")
+    if not _shows_picture(media, 0.0):
+        raise MediaError(f"{name} does not play: no picture can be decoded at its start")
+    late = duration - 1.0
+    if late <= 0 or _shows_picture(media, late):
+        return
+    # No frame in the last second is also normal for a very low frame rate or
+    # sound that outlasts the picture. Then the file still has data up to its
+    # end, and its last frame decodes.
+    last_frame, end = _packet_extent(media)
+    # A little early, because containers disagree on where time zero is.
+    if last_frame is None or end < late or not _shows_picture(media, max(0.0, last_frame - 0.1)):
+        raise MediaError(f"{name} does not play to its end: no picture can be decoded near {late:.1f}s "
+                         f"of {duration:.1f}s. The file may be cut short; get a complete copy")
+
+
+def _shows_picture(media: Path, at: float) -> bool:
+    res = proc.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{at:.3f}", "-i", str(media), "-map", "0:v:0",
+                    "-an", "-sn", "-dn", "-frames:v", "1", "-f", "framemd5", "-"], timeout=120)
+    return any(line.strip() and not line.startswith("#") for line in res.stdout.splitlines())
+
+
+def _packet_extent(media: Path) -> tuple[float | None, float]:
+    """(start of the last video frame, end of the last packet of any stream),
+    in seconds from the first packet."""
+    res = proc.run(["ffprobe", "-v", "error", "-show_entries", "packet=codec_type,pts_time,duration_time",
+                    "-of", "csv=p=0", str(media)], timeout=300)
+    first, last_frame, end = None, None, 0.0
+    for line in res.stdout.splitlines():
+        kind, _, times = line.strip().partition(",")
+        try:
+            start, length = ([float(t) for t in times.split(",") if t not in ("", "N/A")] + [0.0])[:2]
+        except ValueError:
+            continue  # a packet without a time
+        first = start if first is None else min(first, start)
+        end = max(end, start + length)
+        if kind == "video":
+            last_frame = start if last_frame is None else max(last_frame, start)
+    first = first or 0.0
+    return (None if last_frame is None else last_frame - first), end - first
 
 
 def _first_stream(probed: dict, kind: str) -> dict | None:

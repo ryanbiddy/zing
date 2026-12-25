@@ -4,6 +4,7 @@ from the shared zing_workspace fixture (Lane B's conftest)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import socket
 import subprocess
@@ -91,8 +92,16 @@ class FakeTools:
         self.probe_stdouts = [probe_stdout]
         self.pts_csv = CFR_30
         self.info: dict = {"uploader": "cleo", "title": "why ice"}
+        self.play_checks: list[list[str]] = []
+        self.frames = lambda at, media=None: True  # which times decode to a picture
 
     def __call__(self, cmd: list[str], timeout: float | None = None):
+        if cmd[0] == "ffmpeg" and cmd[-1] == "-":  # the play check writes no file
+            self.play_checks.append(cmd)
+            at, media = float(cmd[cmd.index("-ss") + 1]), Path(cmd[cmd.index("-i") + 1])
+            wants_media = len(inspect.signature(self.frames).parameters) > 1
+            shown = self.frames(at, media) if wants_media else self.frames(at)
+            return ok(cmd, "#format: frame checksums\n" + "0, 0, 0, 1, 10, 0123abcd\n" * bool(shown))
         self.calls.append(cmd)
         tool = cmd[0]
         if tool == "ffprobe":
@@ -818,7 +827,7 @@ def test_all_duplicate_pts_normalizes_as_broken(zing_workspace, tmp_path, monkey
     assert any("normaliz" in w.lower() for w in result.warnings)
 
 
-def test_duration_fallback_when_probe_has_no_duration(
+def test_a_video_with_no_duration_is_refused(
     zing_workspace, tmp_path, monkeypatch
 ):
     fake = FakeTools(probe_stdout=probe_json(duration=""))
@@ -826,9 +835,8 @@ def test_duration_fallback_when_probe_has_no_duration(
     local = tmp_path / "take.mp4"
     local.write_bytes(b"bytes")
 
-    result = ingest.ingest(str(local))
-
-    assert result.meta.duration == 0.0   # honest zero, never invented
+    with pytest.raises(ingest.MediaError, match="no measurable duration"):   # refused, never invented
+        ingest.ingest(str(local))
 
 
 def test_normalize_failure_cleans_up_and_raises(zing_workspace, tmp_path, monkeypatch):

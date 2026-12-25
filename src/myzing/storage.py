@@ -44,12 +44,14 @@ Rules this module enforces (the rest of the codebase relies on them):
 from __future__ import annotations
 
 import contextvars
+import errno
 import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import stat
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -365,10 +367,10 @@ def _still_the_video(path: Path | None, marker: dict[str, Any]) -> Path | None:
     try:
         if path is None or not path.is_file():
             return None
-        stat = path.stat()
-        if stat.st_size != marker.get("byte_length"):
+        found = path.stat()
+        if found.st_size != marker.get("byte_length"):
             return None
-        if stat.st_mtime_ns == marker.get("mtime_ns") or "sha256" not in marker:
+        if found.st_mtime_ns == marker.get("mtime_ns") or "sha256" not in marker:
             return path
         return path if _sha256(path) == marker["sha256"] else None
     except OSError:
@@ -795,14 +797,25 @@ def refuse_other_source(slug: str, source_url: str, record: dict[str, Any] | Non
 
 
 def flush_media(media: Path) -> None:
-    """Push a run's new video to disk. Only before another run can find the
-    file: a shared video is never opened for writing."""
-    try:
-        if media.stat().st_nlink == 1:
-            with media.open("rb+") as stream:
-                os.fsync(stream.fileno())
-    except OSError:
-        pass  # e.g. a read-only copy; the bytes are still verified before the save
+    """Push a run's new video to disk, or raise OSError. Only before another
+    run can find the file: a shared video is never opened for writing."""
+    if media.stat().st_nlink <= 1:
+        _flush(media)
+
+
+def _flush(path: Path) -> None:
+    """fsync one of this run's own files. A disk that reports it could not keep
+    the bytes stops the study; a filesystem without fsync does not."""
+    mode = path.stat().st_mode
+    if not mode & stat.S_IWUSR:  # copied from a read-only original
+        path.chmod(mode | stat.S_IWUSR)
+    with path.open("rb+") as stream:
+        try:
+            os.fsync(stream.fileno())
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP):
+                raise OSError(exc.errno, f"could not save {path.name} to disk ({exc.strerror or exc}); "
+                              "any earlier study is unchanged", str(path)) from exc
 
 
 def publish_source(slug: str, source_url: str, media: Path) -> None:
@@ -817,7 +830,10 @@ def publish_source(slug: str, source_url: str, media: Path) -> None:
 
 def _check_run(d: Path, record: dict[str, Any]) -> None:
     """Every file the record names exists in its own run folder, and the
-    video still has the bytes that were measured."""
+    video still has the bytes that were measured (and that ingest played)."""
+    meta = record["meta"]
+    if not (meta["duration"] > 0 and meta["width"] > 0 and meta["height"] > 0):
+        raise ValueError("the studied video has no measurable length or picture size")
     folder = study_folder(d, record)
     media, marker = record["meta"]["media_path"], record["provenance"]["study_media"]
     if marker.get("external"):
@@ -837,15 +853,11 @@ def _check_run(d: Path, record: dict[str, Any]) -> None:
 
 
 def _flush_folder(folder: Path, media: str) -> None:
-    """Push the run's files to disk before a record names them (best effort).
-    The video is left out: ingest flushed it, and other runs may share it now."""
+    """Push the run's files to disk before a record names them. The video is
+    left out: ingest flushed it, and other runs may share it now."""
     for path in folder.rglob("*"):
-        try:
-            if path.is_file() and path.name != media:
-                with path.open("rb+") as stream:
-                    os.fsync(stream.fileno())
-        except OSError:
-            continue  # e.g. a read-only copy; the bytes were still verified
+        if path.is_file() and path.name != media:
+            _flush(path)
 
 
 def place_in_generation(b: Breakdown, folder: Path) -> None:
@@ -1061,15 +1073,15 @@ def retained_runs() -> tuple[int, int]:
             folders += folder.name != named
             for path in folder.glob("*"):
                 try:
-                    stat = path.stat()
+                    found = path.stat()
                 except OSError:
                     continue
                 if not path.is_file():
                     continue
                 if folder.name == named:
-                    current.add((stat.st_dev, stat.st_ino))
+                    current.add((found.st_dev, found.st_ino))
                 else:
-                    kept[stat.st_dev, stat.st_ino] = stat.st_size
+                    kept[found.st_dev, found.st_ino] = found.st_size
     return folders, sum(size for identity, size in kept.items() if identity not in current)
 
 

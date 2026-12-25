@@ -717,7 +717,8 @@ def test_a_download_with_no_length_is_not_kept_for_the_next_try(tools):
     no_length = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264", "width": 640, "height": 360,
                                          "avg_frame_rate": "30/1", "r_frame_rate": "30/1"}], "format": {}})
     tools.probe_stdouts = [no_length]
-    ingest.ingest(URL)
+    with pytest.raises(MediaError, match="no measurable duration"):
+        ingest.ingest(URL)
     assert storage.find_media(storage.slug_for(URL)) is None
     tools.probe_stdouts = [probe_json()]
     assert api.study(URL).meta.duration == 42.5

@@ -23,6 +23,14 @@ These notes cover changes from PRs #401 through #611, newest first.
   study is kept as history.
 - Refuse a second YouTube video whose id differs from a studied one only by
   letter case, instead of overwriting the first study.
+- Plan drafts, moments, playbooks and reports from one study from start to
+  finish, even when the same video is studied again meanwhile. A `zing match`
+  job whose study was replaced says so and studies again instead of failing.
+- Keep audio maps, font matches and thumbnails measured after a study in
+  `derived/<id>/`, so a finished study is never changed.
+- Refuse a video with no length, no picture size, or no picture at its start or
+  near its end. A saved copy that does not play is downloaded again. A disk
+  error while saving stops the study and keeps the earlier one.
 - `zing doctor` lists disk space held by earlier and failed studies as
   `study-files`. Nothing is deleted.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.

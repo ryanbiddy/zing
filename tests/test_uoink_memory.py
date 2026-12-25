@@ -163,6 +163,7 @@ def test_real_ingest_replaces_same_length_stale_cache_without_fetch(project, han
                      "avg_frame_rate": "30/1", "pix_fmt": "yuv420p"}], "format": {"duration": "12"}})
     monkeypatch.setattr(ingest, "_needs_normalize", lambda v: (False, ""))
     monkeypatch.setattr(ingest, "_check_frame_timing", lambda *a: (False, ""))
+    monkeypatch.setattr(ingest, "_shows_picture", lambda *a: True)
     with storage.use_workspace(zing_workspace):
         slug = storage.slug_for(resolved.path)
         storage.breakdown_dir(slug).mkdir(parents=True)

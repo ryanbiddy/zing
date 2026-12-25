@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,8 +18,9 @@ import pytest
 from myzing import mcp_server, storage
 from myzing.match import api as match_api
 from myzing.schemas import Breakdown
-from myzing.study import api, caption_geometry
-from tests.test_study_generations import source, tools  # noqa: F401 - fixtures
+from myzing.study import api, caption_geometry, ingest
+from myzing.study.proc import MediaError
+from tests.test_study_generations import URL, snapshot, source, tools  # noqa: F401 - fixtures
 
 
 @pytest.fixture
@@ -361,3 +364,123 @@ def test_later_measurements_leave_an_old_layout_study_as_it_was(tools, add_ons):
     now = _files(folder)
     assert {name: now[name] for name in before} == before
     assert all(name.startswith("derived/legacy/") for name in set(now) - set(before))
+
+
+# -- only a video that plays and is on disk becomes a study --------------------------
+
+@pytest.mark.parametrize("plays", [lambda at: at < 1, lambda at: at > 1], ids=["only the start", "only the end"])
+def test_a_first_download_that_does_not_play_is_refused_and_fetched_again(tools, plays):  # noqa: F811
+    slug = storage.slug_for(URL)
+    tools.frames = plays
+    with pytest.raises(MediaError, match="no picture"):
+        api.study(URL)
+    assert not (storage.breakdown_dir(slug) / "breakdown.json").exists()
+    assert storage.find_media(slug) is None
+
+    tools.frames = lambda at: True
+    assert api.study(URL).meta.duration == 42.5
+    assert len(tools.commands("yt-dlp")) == 2
+
+
+@pytest.mark.parametrize("bad", [{"duration": "0"}, {"width": 0}])
+def test_a_video_without_length_or_size_never_becomes_a_study(tools, source, bad):  # noqa: F811
+    from tests.test_study_ingest import probe_json
+
+    tools.probe_stdouts = [probe_json(**bad)]
+    with pytest.raises(MediaError, match="no measurable|no picture size"):
+        api.study(str(source))
+    assert not list(storage.breakdowns_root().glob("*/breakdown.json"))
+
+
+def test_length_and_size_are_checked_again_before_saving(tools, source, monkeypatch):  # noqa: F811
+    from tests.test_study_ingest import probe_json
+
+    slug = storage.slug_for(str(source))
+    api.study(str(source))
+    before = snapshot(slug)
+    monkeypatch.setattr(ingest, "_check_plays", lambda *a: None)
+    tools.probe_stdouts = [probe_json(width=0)]
+    with pytest.raises(ValueError, match="no measurable length"):
+        api.study(str(source))
+    assert snapshot(slug) == before
+
+
+def test_a_saved_copy_that_stopped_playing_is_downloaded_again(tools):  # noqa: F811
+    old = storage.media_target(storage.slug_for(URL), "mp4")  # left by an older Zing whose study failed
+    old.write_bytes(b"half a video")
+    tools.frames = lambda at, media: media != old
+    b = api.study(URL)
+    assert b.provenance["study_media"]["acquisition"] == "download"
+    assert any("does not play" in w for w in b.warnings)
+    assert old.read_bytes() == b"half a video"
+
+
+def test_a_kept_copy_with_a_broken_end_falls_back_to_the_download(tools, tmp_path):  # noqa: F811
+    kept = tmp_path / "kept.mp4"
+    kept.write_bytes(b"kept but cut short")
+    tools.frames = lambda at, media: at < 1 or media.read_bytes() != kept.read_bytes()
+    b = api.study(URL, kept_media=kept)
+    assert b.provenance["study_media"]["acquisition"] == "download"
+
+
+@pytest.mark.parametrize("where", ["media.mp4", "breakdown.md"])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_disk_that_cannot_keep_the_files_stops_the_study(tools, tmp_path, monkeypatch, where, first):  # noqa: F811
+    import errno
+
+    slug = storage.slug_for(URL)
+    before = None if first else (api.study(URL), snapshot(slug))[1]
+    kept = tmp_path / "kept.mp4"
+    kept.write_bytes(b"another copy")
+    real = os.fsync
+
+    def failing(handle):
+        if any(p.name == where and os.path.samestat(os.fstat(handle), p.stat())
+               for p in storage.breakdown_dir(slug).glob("gen/*/*") if p.is_file()):
+            raise OSError(errno.EIO, "input/output error")
+        return real(handle)
+
+    monkeypatch.setattr(os, "fsync", failing)
+    with pytest.raises(OSError, match="input/output error"):
+        api.study(URL, kept_media=kept)
+    if first:
+        assert not (storage.breakdown_dir(slug) / "breakdown.json").exists()
+        assert where != "media.mp4" or storage.find_media(slug) is None
+    else:
+        assert snapshot(slug) == before
+
+
+def test_a_read_only_source_can_be_studied(tools, source):  # noqa: F811
+    source.chmod(0o444)
+    try:
+        api.study(str(source))
+    finally:
+        source.chmod(0o644)
+    assert storage.find_media(storage.slug_for(str(source))) is not None
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg not installed")
+def test_real_files_that_do_and_do_not_play(tmp_path):
+    def make(name, *args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args, str(tmp_path / name)], check=True)
+        return tmp_path / name
+
+    def test_card(seconds, rate="30"):
+        return "-f", "lavfi", "-i", f"testsrc2=size=320x240:rate={rate}:duration={seconds}"
+
+    h264 = "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "30"
+    tone = "-f", "lavfi", "-i", "sine=duration=9"
+    good = make("good.mp4", *test_card(6), *h264, "-movflags", "+faststart")
+    plays = [good,
+             make("one-frame.mp4", *test_card(1), *h264, "-frames:v", "1"),
+             make("a-frame-every-five-seconds.mp4", *test_card(20, "1/5"), *h264),
+             make("longer-sound.mkv", *test_card(3), *tone, *h264, "-c:a", "aac")]
+    data = good.read_bytes()
+    broken = {"cut-short.mp4": data[:len(data) * 2 // 3], "blank-end.mp4": data[:len(data) // 2].ljust(len(data), b"\0"),
+              "blank.mp4": data[:data.index(b"mdat") + 4].ljust(len(data), b"\0")}
+
+    for path in plays:
+        assert ingest._why_unplayable(path) is None, path.name
+    for name, content in broken.items():
+        (tmp_path / name).write_bytes(content)
+        assert "no picture" in ingest._why_unplayable(tmp_path / name), name

@@ -65,6 +65,7 @@ def test_fetch_keeps_exact_download_command_and_reuses_media(monkeypatch, mode):
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(ingest.proc, "run", run)
+    monkeypatch.setattr(ingest, "_why_unplayable", lambda media: None)
     warnings = []
     assert ingest._fetch(URL, slug, dest, warnings) == dest / "media.mp4"
     assert calls == [(expected, 600)] and not warnings

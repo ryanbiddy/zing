@@ -43,6 +43,7 @@ def test_repeated_url_trim_keeps_original_download(zing_workspace, monkeypatch):
                         "height": 180, "duration": "12", "avg_frame_rate": "30/1"}]})
     monkeypatch.setattr(ingest, "_needs_normalize", lambda stream: (False, ""))
     monkeypatch.setattr(ingest, "_check_frame_timing", lambda *a: (False, ""))
+    monkeypatch.setattr(ingest, "_shows_picture", lambda *a: True)
     for _ in range(2):
         result = ingest.ingest("https://example.invalid/reference.mp4", ref_start=30, ref_end=42)
         assert result.media_path.read_bytes() == b"selected interval"

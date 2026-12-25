@@ -200,20 +200,6 @@ half is unverified, see below.
 Checked at `a2861a02` on 2026-12-24. Do not hide these, and do not count them
 as passes. Remove an entry only when the step above passes.
 
-### Failing: a reader can mix two studies of one video
-
-Not from the steps above. A reviewer reproduced it by letting a second study
-finish at one exact moment inside `zing match`, a playbook re-measure or a
-moments request. The result can then pair measurements from one study with
-text boxes, a transcript or a video from the other.
-
-### Failing: a video that does not play can still be saved as a study
-
-Also from review. A first download with no duration, where shot detection
-fails too, finishes as a zero-second study, and a retry reuses that video
-instead of downloading again. A disk error while the new video is being
-flushed does not stop the study either.
-
 ### Failing: a line spoken over the outro music is not in the transcript
 
 From "A long source, to the last word". Zing's transcript of the last 156
