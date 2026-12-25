@@ -685,14 +685,16 @@ def test_audio_map_of_an_earlier_run_is_ignored_with_a_warning(tools, source):
     b = api.study(str(source))
     folder = storage.breakdown_dir(storage.slug_for(str(source)))
     beside, warnings = folder / "audio-map.json", []
-    assert audio_map_path(folder, b, warnings) is None
+    opened = storage.open_study(folder.name)
+    assert audio_map_path(opened, warnings) is None
     beside.write_text(json.dumps({"source": "media.mp4"}), encoding="utf-8")
-    assert audio_map_path(folder, b, warnings) is None and len(warnings) == 1
+    assert audio_map_path(opened, warnings) is None and len(warnings) == 1
     beside.write_text(json.dumps({"source": b.meta.media_path}), encoding="utf-8")
-    assert audio_map_path(folder, b, warnings) == beside
-    own = storage.study_folder(folder, b) / "audio-map.json"
+    assert audio_map_path(opened, warnings) == beside
+    own = opened.derived / "audio-map.json"
+    own.parent.mkdir(parents=True)
     own.write_text("{}", encoding="utf-8")
-    assert audio_map_path(folder, b, warnings) == own and len(warnings) == 1
+    assert audio_map_path(opened, warnings) == own and len(warnings) == 1
 
 
 def test_a_video_another_run_can_find_is_never_opened_for_writing(tools, monkeypatch):

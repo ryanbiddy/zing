@@ -116,8 +116,9 @@ def test_match_study_only_replaces_section_and_uses_workspace(zing_workspace, mo
         return section
     monkeypatch.setattr(fm, "match_geometry", match)
     path, result = fm.match_study("example", zing_workspace)
-    assert path == sidecar and result == section
-    assert json.loads(sidecar.read_text(encoding="utf-8")) == dict(raw, font_candidates=section.to_dict())
+    assert path == folder / "derived/legacy" / cg.FILENAME and result == section
+    assert json.loads(path.read_text(encoding="utf-8")) == dict(raw, font_candidates=section.to_dict())
+    assert json.loads(sidecar.read_text(encoding="utf-8")) == raw  # the finished study is not edited
     assert (folder / "breakdown.json").read_text(encoding="utf-8") == record
     assert command.run(["match", "example", "--workspace", str(zing_workspace), "--json"]) == 0
     with pytest.raises(ValueError):
@@ -142,7 +143,7 @@ def test_failed_match_does_not_replace_existing_sidecar(zing_workspace, monkeypa
     monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(OSError, match="disk full"):
         fm.match_study("example", zing_workspace)
-    assert sidecar.read_bytes() == before and not list(folder.glob("*.part"))
+    assert sidecar.read_bytes() == before and not list(folder.rglob("*.part"))
 
 
 def test_study_opt_in_and_failure_are_explicit(zing_workspace, monkeypatch):

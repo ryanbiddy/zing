@@ -266,7 +266,7 @@ def load_clip(source: str, *, project=None) -> ClipStudy:
                      asr_repair=repair, warnings=list(b.warnings))
     if repair["repairs"] or repair["quarantined"]:
         clip.warnings.append("Repaired or quarantined word timings are excluded from moment suggestions; only measured timings are ranked.")
-    audio_path = audio_map_path(study.parent, b, clip.warnings)
+    audio_path = audio_map_path(opened, clip.warnings)
     if audio_path is not None:
         from myzing.audio.models import AudioMap
         audio = AudioMap.from_dict(json.loads(audio_path.read_text(encoding="utf-8-sig")))

@@ -281,3 +281,83 @@ def test_moments_reads_the_study_it_matched(runs, source, monkeypatch):  # noqa:
 
     monkeypatch.setattr(storage, "read_status_at", studied_again)
     assert [w.text for w in moments.load_clip(slug).words] == [w.text for w in first.words] == ["hi"]
+
+
+# -- nothing is added to a finished study ------------------------------------------
+
+def _files(folder):
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def add_ons(monkeypatch):
+    """The three measurements that run on a study after it is finished."""
+    from myzing import thumbs
+    from myzing.audio.models import AudioMap, Loudness, Tempo
+    from myzing.study import font_match
+
+    monkeypatch.setattr("myzing.audio.api.analyze", lambda media, *, breakdown, tags: AudioMap(
+        str(media), breakdown.meta.duration, 48000, 600, False, Tempo(), [], [], [], Loudness(None, None, None)))
+    monkeypatch.setattr(font_match, "match_geometry", lambda media, geometry: font_match.FontCandidates(
+        provenance={"boxes": geometry.provenance["run"]}))
+    monkeypatch.setattr(thumbs.shutil, "which", lambda name: name)
+    monkeypatch.setattr(thumbs, "_hook_evidence", lambda b: None)
+    monkeypatch.setattr(thumbs, "craft_thumbnail_prompts", lambda b, candidates: [])
+    monkeypatch.setattr(thumbs, "select_thumbnail_candidates", lambda *a: [
+        {"selector": "contrast", "timestamp": 1.0, "perceptual_hash": 1}])
+    monkeypatch.setattr(thumbs, "_extract_source_frame",
+                        lambda media, t, target, ffmpeg: target.write_bytes(media.parent.name.encode()))
+
+    def run(slug):
+        opened = storage.open_study(slug)
+        studied = {"path": str(opened.path), "generation": opened.generation, "media": str(opened.media)}
+        audio = match_api._audio(studied, True)
+        fonts, _ = font_match.match_study(slug)
+        images = thumbs.generate_thumbnails(slug)
+        return SimpleNamespace(audio=Path(audio["path"]), fonts=fonts, manifest=Path(images["manifest_path"]),
+                               image=Path(images["candidates"][0]["frame_path"]),
+                               portable=opened.folder / images["candidates"][0]["frame"])
+
+    return run
+
+
+def test_later_measurements_leave_the_study_as_it_was(runs, source, add_ons):  # noqa: F811
+    from myzing.director.inventory import audio_map_path
+
+    first = api.study(str(source), caption_geometry=True)
+    slug = storage.slug_for(str(source))
+    folder = storage.breakdown_dir(slug)
+    before = _files(folder)
+
+    added = add_ons(slug)
+    now = _files(folder)
+    assert {name: now[name] for name in before} == before
+    extra = set(now) - set(before)
+    run = storage.generation_of(first)
+    assert extra and all(name.startswith(f"derived/{run}/") for name in extra)
+    assert json.loads(added.fonts.read_text(encoding="utf-8"))["font_candidates"]["provenance"] == {"boxes": 1}
+    assert added.portable.read_bytes() == added.image.read_bytes() == run.encode()
+    opened, warnings = storage.open_study(slug), []
+    assert audio_map_path(opened, warnings) == added.audio and not warnings
+    source_name = json.loads(added.audio.read_text(encoding="utf-8"))["source"]
+    assert not Path(source_name).is_absolute() and (added.audio.parent / source_name).samefile(opened.media)
+
+    api.study(str(source), caption_geometry=True)  # a newer study, and its own add-ons
+    kept = _files(folder / "derived" / run)
+    again = add_ons(slug)
+    assert again.image != added.image and again.fonts != added.fonts and again.audio != added.audio
+    assert _files(folder / "derived" / run) == kept
+    assert audio_map_path(opened, warnings) == added.audio  # work on the first run still has its map
+    assert audio_map_path(storage.open_study(slug), warnings) == again.audio
+
+
+def test_later_measurements_leave_an_old_layout_study_as_it_was(tools, add_ons):  # noqa: F811
+    storage.media_target("old", "mp4").write_bytes(b"old video")
+    folder = storage.save_breakdown(Breakdown.from_dict(
+        {"meta": {"source_url": "old.mp4", "platform": "file", "media_path": "media.mp4", "duration": 9}}), slug="old")
+    caption_geometry.CaptionGeometry(9, provenance={"run": 0}).write(folder)
+    before = _files(folder)
+    add_ons("old")
+    now = _files(folder)
+    assert {name: now[name] for name in before} == before
+    assert all(name.startswith("derived/legacy/") for name in set(now) - set(before))

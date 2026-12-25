@@ -13,6 +13,7 @@ environment variable — read at call time, never cached at import):
             frames/           # keyframes and hook stills
             caption-geometry.json, breakdown.md
             breakdown.json    # the run's record, kept here once a newer run is current
+          derived/<id>/       # measured from that run later: audio map, fonts, thumbnails
 
 Rules this module enforces (the rest of the codebase relies on them):
 
@@ -25,6 +26,8 @@ Rules this module enforces (the rest of the codebase relies on them):
   file from that ``StudySnapshot``, so a re-study that lands in between
   cannot mix two videos in one answer. Work with several steps keeps the
   snapshot's ``generation`` and opens the same run again by it.
+- A finished run is never added to. What is measured from it later goes in
+  ``StudySnapshot.derived``, which belongs to that run alone.
 - Studies made before this layout keep ``media.<ext>`` and ``frames/``
   beside ``breakdown.json``. They are read as they are and never rewritten.
 - Storage owns slugs. ``slug_for()`` is deterministic: the same URL or the
@@ -305,6 +308,7 @@ def slug_for(url_or_path: str) -> str:
 # ---------------------------------------------------------------------------
 
 GENERATIONS = "gen"
+DERIVED = "derived"
 SOURCE_RECORD = "source.json"  # a kept download that later trims are cut from
 _GENERATION_RE = re.compile(r"[0-9a-f]{8}")
 
@@ -407,6 +411,11 @@ class StudySnapshot:
     @property
     def run_folder(self) -> Path:
         return study_folder(self.folder, self.breakdown)
+
+    @property
+    def derived(self) -> Path:
+        """Where files measured from this study later belong (may not exist yet)."""
+        return self.folder / DERIVED / (self.generation or "legacy")
 
     @property
     def geometry(self) -> Path | None:

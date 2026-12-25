@@ -170,7 +170,7 @@ def inventory(project: str | Path, *, repair_asr: bool = True,
             if raw.get("dead_air_count") and not item.dead_air:
                 item.warnings.append("Study reports a dead-air count without intervals; no silence spans inferred.")
             # Optional user-saved map beside a study, in that source's coordinates.
-            audio_path = audio_map_path(path.parent, b, item.warnings)
+            audio_path = audio_map_path(opened, item.warnings)
             if audio_path is not None:
                 audio = AudioMap.from_dict(json.loads(audio_path.read_text(encoding="utf-8-sig")))
                 audio_source = Path(relocate(audio.source, root, roots))
@@ -213,19 +213,25 @@ def inventory(project: str | Path, *, repair_asr: bool = True,
     return result, notes
 
 
-def audio_map_path(folder: Path, b: Breakdown, warnings: list[str]) -> Path | None:
+def audio_map_path(opened: storage.StudySnapshot, warnings: list[str]) -> Path | None:
     """The audio map for this study: its own, else one saved beside
-    breakdown.json, unless that one describes an earlier run's video."""
-    own, beside = storage.study_folder(folder, b) / "audio-map.json", folder / "audio-map.json"
+    breakdown.json, unless Zing made that one for an earlier run's video or
+    for only part of this one."""
+    folder, b = opened.folder, opened.breakdown
+    own, beside = opened.derived / "audio-map.json", folder / "audio-map.json"
     if own.is_file():
         return own
-    if own == beside or not beside.is_file():
+    if not beside.is_file():
         return None
-    source = json.loads(beside.read_text(encoding="utf-8-sig")).get("source")
+    saved = json.loads(beside.read_text(encoding="utf-8-sig"))
+    source = saved.get("source")
     measured = (folder / source).resolve() if isinstance(source, str) else None
     zing_copy = measured is not None and measured.is_relative_to(folder.resolve())
     if zing_copy and measured != (folder / b.meta.media_path).resolve():
         warnings.append("Ignored an audio map made for an earlier study of this video; run the audio analysis again to use one.")
+        return None
+    if zing_copy and saved.get("truncated"):
+        warnings.append("Ignored an audio map that covers only part of this video; the rest is unmeasured, not silent.")
         return None
     return beside
 

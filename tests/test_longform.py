@@ -255,8 +255,11 @@ def test_long_match_skips_partial_audio_map(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "analyze", lambda *a, **k: pytest.fail("Must not decode a long audio map"))
     result = _audio({"path": str(study), "media": str(source)}, True)
     assert "unmeasured" in result["warnings"][0]
-    assert not audio.exists()
-    assert json.loads((tmp_path / "audio-map.partial.json").read_text()) == old
+    from myzing import storage
+    from myzing.director.inventory import audio_map_path
+    warnings = []
+    assert json.loads(audio.read_text()) == old  # the study is left alone; readers skip the partial map
+    assert audio_map_path(storage.open_record(study), warnings) is None and "only part" in warnings[0]
 
 
 def test_focus_record_survives_plan_and_match_reports(tmp_path, zing_workspace, monkeypatch):

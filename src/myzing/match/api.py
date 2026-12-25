@@ -187,25 +187,21 @@ def _audio(studied, enabled):
     opened = _studied(studied)
     b = opened.breakdown
     if b.meta.duration > MAX_SECONDS:
-        # The optional analyzer cannot cover a long interview. Keep its old
-        # partial evidence under an explicit name, never as a complete map.
-        path = opened.run_folder / "audio-map.json"
-        outputs = []
-        if path.is_file():
-            saved = read(path)
-            if saved.get("truncated") and Path(saved.get("source", "")).resolve() == Path(studied["media"]).resolve():
-                partial = path.with_name("audio-map.partial.json")
-                path.replace(partial)
-                outputs.append(str(partial))
-        return {"outputs": outputs, "warnings": [
+        # The optional analyzer cannot cover a long interview. Planning ignores
+        # a partial map that an earlier Zing left beside the study.
+        return {"outputs": [], "warnings": [
             f"Optional audio map unmeasured: source is {b.meta.duration:g}s, beyond the {MAX_SECONDS:g}s analyzer limit. "
             "Planning uses the raw study's transcript and dead-air evidence; no silence is inferred from missing audio-map coverage."]}
     if not any(s["codec_type"] == "audio" for s in probe(Path(studied["media"]))["streams"]):
         return {"outputs": [], "warnings": ["No audio stream; audio map unavailable."]}
     # The study tagged this same media file; reuse its windows instead of a second CED pass.
     mapped = analyze(studied["media"], breakdown=b, tags=b.provenance.get("audio_tags"))
-    path = opened.run_folder / "audio-map.json"
-    mapped.source = projects.stored_path(Path(mapped.source), path.parent)
+    path = opened.derived / "audio-map.json"
+    source = Path(mapped.source).resolve()
+    if source.is_relative_to(opened.folder.resolve()):  # survives a move of the project
+        mapped.source = Path(os.path.relpath(source, path.parent.resolve())).as_posix()
+    else:
+        mapped.source = str(source)
     write(path, mapped.to_dict())
     return {"outputs": [str(path)], "path": str(path), "warnings": mapped.warnings}
 

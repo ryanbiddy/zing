@@ -427,15 +427,16 @@ def match_geometry(media: Path, geometry: CaptionGeometry, workspace: Path | Non
 
 
 def match_study(slug: str, workspace: Path | None = None) -> tuple[Path, FontCandidates]:
-    """Add only the font section, preserving other sidecar fields and observations."""
+    """Compare fonts for a finished study. Writes a copy of its text boxes with
+    the font section added, and leaves the study's own file as it was measured."""
     from myzing import storage
     with storage.use_workspace(storage.resolve_workspace(workspace)):
         opened = storage.open_study(slug)
-        folder = opened.run_folder
-        path = folder / FILENAME
-        if not path.is_file():
+        measured, folder = opened.geometry, opened.derived
+        if measured is None:
             raise ValueError("caption-geometry.json missing; first run zing study <source> --caption-geometry")
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(measured.read_text(encoding="utf-8"))
+        path = folder / FILENAME
         geometry = CaptionGeometry.from_dict({k: v for k, v in raw.items()
                                               if k in {f.name for f in fields(CaptionGeometry)}})
         media = opened.source_video
@@ -446,6 +447,7 @@ def match_study(slug: str, workspace: Path | None = None) -> tuple[Path, FontCan
         # Preserve unfamiliar top-level fields for forward-compatible writers.
         import tempfile
         temporary = None
+        folder.mkdir(parents=True, exist_ok=True)
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
                                              suffix=".part", delete=False) as stream:

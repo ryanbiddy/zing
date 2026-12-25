@@ -121,6 +121,7 @@ project/workspace/breakdowns/<slug>/
     frames/
     caption-geometry.json
     breakdown.md
+  derived/1a2b3c4d/    # measured from that run later: audio map, fonts, thumbnails
   draft-edl.json       # clips[].src is "gen/1a2b3c4d/media.mp4"
 ```
 
@@ -139,7 +140,9 @@ second time for the same answer. Work with several steps, such as `zing
 match`, saves the snapshot's `generation` and calls `open_study(slug,
 generation)` later. That opens the same run even after the video was studied
 again, because a replaced record is kept in its own `gen/<id>/` folder. A run
-that cannot be opened raises `storage.StudyReplaced`. To add to a
+that cannot be opened raises `storage.StudyReplaced`. Never write into
+`gen/<id>/` after the study finished; a file measured from it later belongs in
+the snapshot's `derived` folder. To add to a
 stored study use `storage.annotate_study()` or `storage.save_judgment()`.
 Both change the record under a lock shared by every Zing process.
 
