@@ -21,6 +21,8 @@ same pull request.
   or credits also runs the real cases below.
 - Say what you ran and saw. Anything you did not run is "unverified".
 - Commands are bash. On Windows use Git Bash.
+- Speech steps use a graphics card when Zing finds a usable one. The runs
+  quoted here were on the CPU.
 - Zing prints full paths. Trim your home folder out of anything you paste into
   a pull request.
 
@@ -147,7 +149,8 @@ then 80 seconds of outro. That outro has a spoken line that the transcript and
 the subtitles both miss, so this file does not pass, see "Known failing".
 
 If you have subtitles, `--transcript talk.srt` skips the transcription
-(`--offset SECONDS` shifts them). That run loaded 1654 of 1654 cues.
+(`--offset SECONDS` shifts them). That run's `transcript.json` held all 1654
+cues.
 
 Then cut from the end of the episode. Cutting needs the face model, and a new
 `ZING_HOME` does not have it. Without it the first cut exits 2 with
@@ -174,6 +177,9 @@ done
 # clip02 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
 # clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
 ```
+
+Compare the words. A second run gave clip 1 a length of 37.069 with the same
+words.
 
 Pass: every clip's caption words start on the first word of its first
 sentence and end on the last word of its last one. The clip that ends the
