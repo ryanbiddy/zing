@@ -258,7 +258,7 @@ shorter form instead:
 Run the one-liner that `zing serve-mcp --print-config code` prints:
 
 ```
-claude mcp add zing -- "<absolute path to python>" -m myzing.cli serve-mcp
+claude mcp add zing -- "<absolute path to python>" -P -m myzing.cli serve-mcp
 ```
 
 Verify with `/mcp` (server listed, connected) — the prompt pack appears
@@ -273,7 +273,7 @@ factory prompts, reference study, rendering and memes.
 
 ## Any other MCP client
 
-Zing is a standard stdio server: launch `<python> -m myzing.cli
+Zing is a standard stdio server: launch `<python> -P -m myzing.cli
 serve-mcp` and speak MCP over stdin/stdout. Gemini CLI serves Zing's
 prompt pack as slash commands (same as Claude clients). Clients without
 the prompts capability (e.g. Codex CLI, which speaks tools and server

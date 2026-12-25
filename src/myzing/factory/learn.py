@@ -16,6 +16,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from .tools import FactoryError, ffmpeg, ffprobe
 
 FONTS = {"anton": ("Anton", 400), "ibmplexsans": ("IBM Plex Sans", None)}
@@ -49,9 +50,12 @@ def _median_rgb(colors):
 
 # ---------------------------------------------------------------- measuring
 def _duration(video: Path) -> float:
-    out = subprocess.run([ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(video)],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout
-    return float(json.loads(out or "{}").get("format", {}).get("duration") or 0)
+    out = subprocess.run([ffprobe(), "-v", "error", "-format_whitelist", MEDIA_DEMUXERS,
+                          "-show_entries", "format=duration", "-of", "json", str(video)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    if out.returncode:
+        raise FactoryError(f"cannot read {Path(video).name} as a video")
+    return float(json.loads(out.stdout or "{}").get("format", {}).get("duration") or 0)
 
 
 def geometry(video: Path) -> dict:
@@ -206,7 +210,8 @@ def pop(video: Path, tracks: list[dict], fill) -> dict:
 
 
 def frame_size(video: Path) -> tuple[int, int]:
-    out = subprocess.run([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+    out = subprocess.run([ffprobe(), "-v", "error", "-format_whitelist", MEDIA_DEMUXERS,
+                          "-select_streams", "v:0", "-show_entries", "stream=width,height",
                           "-of", "json", str(video)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                          timeout=60).stdout
     st = (json.loads(out or "{}").get("streams") or [{}])[0]
@@ -254,7 +259,7 @@ def panel(video: Path) -> dict:
 
 
 def cuts_per_minute(video: Path) -> float:
-    log = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(video), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
+    log = subprocess.run([ffmpeg(), "-hide_banner", "-format_whitelist", MEDIA_DEMUXERS, "-i", str(video), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
                          capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
     duration = _duration(video)
     return round(len(re.findall(r"pts_time:", log)) * 60 / duration, 1) if duration else 0.0
@@ -544,7 +549,8 @@ def side_by_side(reference: Path, trial: Path, ref: dict, out: Path) -> None:
     for video in (reference, trial):
         d, row = _duration(video), []
         for f in (.2, .5, .8):
-            png = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{d * f:.2f}", "-i", str(video), "-frames:v", "1",
+            png = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{d * f:.2f}",
+                                  "-format_whitelist", MEDIA_DEMUXERS, "-i", str(video), "-frames:v", "1",
                                   "-vf", "scale=-2:640", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True).stdout
             if png:
                 row.append(Image.open(io.BytesIO(png)).convert("RGB"))

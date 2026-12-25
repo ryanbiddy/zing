@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from .tools import FactoryError, ffmpeg, ffprobe, numbered, run
 
 FPS = 30
@@ -80,7 +81,7 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
     for k, (s, e) in enumerate(spans):
         off = max(0.0, s - pad)
         piece = seg if len(spans) == 1 else d / f"seg{k}.mp4"
-        run(ff, "-v", "error", "-y", "-ss", off, "-i", source, "-t", e - off + pad, "-c:v", "libx264", "-crf", "14",
+        run(ff, "-v", "error", "-y", "-ss", off, "-format_whitelist", MEDIA_DEMUXERS, "-i", source, "-t", e - off + pad, "-c:v", "libx264", "-crf", "14",
             "-preset", "fast", "-r", FPS, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", piece)
         shift = base - off
         got = moment_words(words, s, e, -shift)          # seg time from here on
