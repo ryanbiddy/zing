@@ -13,10 +13,10 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Ignore programs and Python modules that sit in the folder you run Zing from. If your
   AI app starts Zing with `python -m myzing.cli`, run `zing connect` again and replace the
   saved entry so it gets the same protection.
-- Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
   Library of Congress photos with no known restrictions.
