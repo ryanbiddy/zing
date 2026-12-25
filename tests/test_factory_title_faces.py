@@ -201,10 +201,10 @@ def test_the_source_line_over_an_editorial_headline_is_placed_with_it(faces, sha
     case = dict(src=(1080, 1920) if shape == "9x16" else (1080, 1080) if shape != "16x9" else (1920, 1080),
                 cams=[{"from": 0, "to": 8, "mode": "wide", "faces": 1}], faces=lambda t: faces)
     value = clip(case, shape, "editorial", title="Moon", sourceTag="Houston We Have a Podcast")
-    line, boxes, W = scene(value, """
+    line, boxes, W = scene(value, r"""
       await window.seek(1);
       const m = $('kicker').innerHTML, n = k => parseFloat(m.match(new RegExp(` ${k}="([-\\d.]+)"`))[1]), size = n('font-size');
-      const text = D.sourceTag.toUpperCase(), S = geometry('solo').spk, [tx, ty, s] = $('spkImg').style.transform.match(/-?[\\d.]+(?:e-?\\d+)?/g).map(Number);
+      const text = D.sourceTag.toUpperCase(), S = geometry('solo').spk, [tx, ty, s] = $('spkImg').style.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
       console.log(JSON.stringify([[n('x'), n('y')-size*.74, n('x')+textWidth(text, size, 'ZingCaption', 700)+n('letter-spacing')*text.length, n('y')+size*.2],
         headlineLayout().shown ? D.titleFaces[30].map(b => [S.x+b[0]*D.srcSize[0]*s+tx, S.y+b[1]*D.srcSize[1]*s+ty, S.x+b[2]*D.srcSize[0]*s+tx, S.y+b[3]*D.srcSize[1]*s+ty]) : [], SW]));
     """)
