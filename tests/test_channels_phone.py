@@ -187,7 +187,8 @@ def test_duration_uses_one_ffprobe_and_requires_positive_finite_seconds(monkeypa
             DURATION(path)
     assert len(calls) == 1
     args, kwargs = calls[0]
-    assert args == ["local-ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)]
+    assert args == ["local-ffprobe", "-v", "error", "-format_whitelist", watch.MEDIA_DEMUXERS,
+                    "-show_entries", "format=duration", "-of", "csv=p=0", str(path)]
     assert kwargs["check"] and kwargs["timeout"] == 30
 
 
