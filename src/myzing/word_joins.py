@@ -1,4 +1,5 @@
 """Joining punctuation-led transcript pieces."""
+import re
 import unicodedata
 
 BROKEN = "\ufffd"   # what a decoder leaves where bytes were not a character: a box on screen, never something said
@@ -6,7 +7,16 @@ BROKEN = "\ufffd"   # what a decoder leaves where bytes were not a character: a 
 
 def readable(text: str) -> str:
     """The text without the marks left by characters that failed to decode. Empty when nothing else was there."""
-    return " ".join(text.replace(BROKEN, "").split()) if BROKEN in text else text
+    return re.sub(r"[ \t]{2,}", " ", text.replace(BROKEN, "")).strip() if BROKEN in text else text
+
+
+def readable_all(value):
+    """The same cleaning for every text in a saved plan: titles, quotes, lists and labels."""
+    if isinstance(value, str):
+        return readable(value)
+    if isinstance(value, list):
+        return [readable_all(v) for v in value]
+    return {k: v if k == "path" else readable_all(v) for k, v in value.items()} if isinstance(value, dict) else value
 
 
 def readable_words(words: list[dict]) -> list[dict]:

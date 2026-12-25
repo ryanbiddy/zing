@@ -6,6 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from myzing.schemas import CaptionSpec
+from myzing.word_joins import readable
 
 from .validation import output_preset
 
@@ -63,6 +64,7 @@ def _ass_text(text: str) -> str:
 
 
 def _display_text(text: str, all_caps: bool) -> str:
+    text = readable(text)   # a project saved before transcripts dropped characters that failed to decode
     return text.upper() if all_caps else text
 
 
@@ -139,6 +141,8 @@ def generate_ass(
                     + rf"\kf{karaoke_cs}"
                 )
                 text = _ass_text(_display_text(word.text, caption.all_caps))
+                if not text:
+                    continue
                 subs.events.append(
                     pysubs2.SSAEvent(
                         start=_milliseconds(word.start),
@@ -149,6 +153,8 @@ def generate_ass(
                 )
         else:
             text = _ass_text(_display_text(caption.text, caption.all_caps))
+            if not text:
+                continue
             subs.events.append(
                 pysubs2.SSAEvent(
                     start=_milliseconds(caption.start),

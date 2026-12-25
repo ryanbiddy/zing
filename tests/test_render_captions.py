@@ -100,3 +100,15 @@ def test_caption_style_scales_from_the_short_edge(
     subs = pysubs2.load(output, encoding="utf-8")
 
     assert subs.styles["Caption"].fontsize == 90
+
+
+def test_a_saved_caption_prints_no_broken_character(tmp_path: Path) -> None:
+    output = tmp_path / "captions.ass"
+    generate_ass([
+        CaptionSpec(text="a\ufffdb \ufffd c", start=0, end=2, position="lower",
+                    words=[Word("a\ufffdb", 0, .5), Word("\ufffd", .5, .6), Word("c", .6, 2)]),
+        CaptionSpec(text="top \ufffd\nline", start=2, end=3, position="lower", word_timed=False),
+    ], 1080, 1920, output)
+    events = pysubs2.load(output, encoding="utf-8").events
+    assert [e.plaintext for e in events[:2]] == ["AB", "C"]
+    assert "\ufffd" not in output.read_text(encoding="utf-8") and len(events[-1].plaintext.splitlines()) == 2

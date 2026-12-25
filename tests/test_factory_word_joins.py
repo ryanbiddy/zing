@@ -132,3 +132,17 @@ def test_a_clip_cut_with_a_broken_character_renders_without_it(tmp_path):
     assert "\ufffd" not in json.dumps(got, ensure_ascii=False)
     assert got["words"][-1] == {"w": "remember.", "os": 1, "oe": 1.47}      # nothing else in the clip moves
     assert got["audioUntil"] == 1.47
+
+
+def test_a_saved_plan_shows_no_broken_character(tmp_path):
+    from myzing.factory import pipeline, render
+    d = tmp_path / "clip01"
+    said = "one two three four five six seven eight nine ten".split()
+    pipeline._write(d / "words.json", {"words": [{"w": w, "os": i, "oe": i+.9} for i, w in enumerate(said)], "duration": 10})
+    pipeline._write(d / "cams.json", {"size": [1280, 720], "frames": 300, "cams": [
+        {"from": 0, "to": 10, "mode": "face", "cx": .5, "cy": .4, "fh": .3}]})
+    pipeline._write(d / "plan.json", {"hook": "A \ufffd flight", "visuals": {}, "shots": [
+        {"from": 0, "layout": "solo"}, {"from": 4, "layout": "graphic", "graphic": {"kind": "quote", "text": "five \ufffd *six* seven"}}]})
+    got = render.scene_data(d, "9x16", "desk", parallax=False, front=False, sharpen=False)
+    assert "\ufffd" not in json.dumps(got, ensure_ascii=False)
+    assert "five *six* seven" in [s["graphic"].get("text") for s in got["shots"] if s.get("graphic")]
