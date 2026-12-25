@@ -391,6 +391,9 @@ def cams(d: Path) -> dict:
         return cv2.cvtColor(img[y + int(h * .62):y + int(h * 1.0), x + int(w * .2):x + int(w * .8)],
                             cv2.COLOR_BGR2GRAY).astype("float32")
 
+    def near(f, g, reach=1.5):                      # could be the same head a moment later
+        return max(abs(f[0]+f[2]/2 - g[0]-g[2]/2), abs(f[1]+f[3]/2 - g[1]-g[3]/2)) <= reach * max(f[3], g[3])
+
     out, wides, ident = [], [], []
     for a, b in zip(bounds, bounds[1:]):
         samples = [frame(a + (b - a) * frac) for frac in (.3, .5, .7)]
@@ -434,6 +437,11 @@ def cams(d: Path) -> dict:
         if len(faces) < 2 or b - a < 1.0:
             out.append(cam)
             continue
+        around = [frame(a + (b-a)*frac) for frac in (.1, .3, .7, .9)]
+        seen = [faces_in(other, .04) for other in around]        # a hand taken for a face is gone again a moment later
+        steady = [f for f in faces if sum(any(near(f, g) for g in found) for found in seen) >= 2]
+        if len(steady) >= 2:
+            faces = steady
         tiles = _grid_tiles([frame(a + (b-a)*frac) for frac in (.3, .5, .7)], faces)
         windows, t = [], a
         while t < b - 0.2:
@@ -490,15 +498,18 @@ def cams(d: Path) -> dict:
                 segments.append(cam)
                 continue
             current, pending, previous = dict(cam), None, (cam["cx"], cam["cy"])
+            last = (cam["cx"]*Wd-cam["fh"]*H/2, (cam["cy"]-cam["fh"]/2)*H, cam["fh"]*H, cam["fh"]*H)
             samples, t = [], max(a, cam["from"])
             while t < cam["to"]:
                 faces = faces_in(frame(t), .04)
                 tile = cam.get("tile", [0, 0, 1, 1])
                 faces = [f for f in faces if tile[0] <= (f[0]+f[2]/2)/Wd <= tile[2]
                          and tile[1] <= (f[1]+f[3]/2)/H <= tile[3]]
+                if cam.get("wide"):                 # with several people in view, the next face over is not the same person
+                    faces = [f for f in faces if near(f, last)]
                 if faces:
-                    x, y, w, h = min(faces, key=lambda f: ((f[0]+f[2]/2)/Wd-previous[0])**2
-                                                        + ((f[1]+f[3]/2)/H-previous[1])**2)
+                    x, y, w, h = last = min(faces, key=lambda f: ((f[0]+f[2]/2)/Wd-previous[0])**2
+                                                               + ((f[1]+f[3]/2)/H-previous[1])**2)
                     previous = ((x+w/2)/Wd, (y+h/2)/H)
                     samples.append((t, *previous, h/H))
                 else:
