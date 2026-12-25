@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
-
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
@@ -15,6 +13,7 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
