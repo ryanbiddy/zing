@@ -13,6 +13,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Say where an episode has sound but no words in its transcript. A line spoken
+  over loud music used to be dropped with no sign. The times are in the
+  terminal, `zing factory status` and the dashboard.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - On Windows, keep other programs from listening on the factory dashboard's port while it is open.
