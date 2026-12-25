@@ -15,7 +15,9 @@ import secrets
 import shutil
 import socket
 import threading
+import time
 from contextlib import contextmanager, suppress
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
@@ -55,6 +57,16 @@ class Staged:
         for key, saved in self.folders.items():
             if media.parent in (saved, self.root / key):
                 self.replaced.add((key, media.name))
+
+    def measured_at(self) -> str:
+        """The new study's time, to the second. It also tells the new record from
+        the earlier one, so a study finished within the same second waits it out."""
+        for _ in range(100):
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if self.root is None or now != _measured_at(self.saved):
+                break
+            time.sleep(0.02)
+        return now
 
     @contextmanager
     def publish(self) -> Iterator[None]:
@@ -109,7 +121,7 @@ def recover(saved: Path) -> None:
             continue
         if int(name[2]) != os.getpid() and _pid_alive(int(name[2])):
             continue
-        with suppress(ValueError):                  # a journal nobody can read: touch nothing
+        with suppress(ValueError, KeyError, TypeError):     # a journal nobody can read: touch nothing
             _put_back(saved, root)
             _remove(root)
 

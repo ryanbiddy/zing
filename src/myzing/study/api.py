@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import os
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -256,9 +255,7 @@ def study(
             }
 
         provenance["zing_version"] = _zing_version()
-        provenance["measured_at"] = datetime.now(timezone.utc).isoformat(
-            timespec="seconds"
-        )
+        provenance["measured_at"] = staged.measured_at()
 
         _phase(phase_callback, "markdown")
         breakdown = Breakdown(

@@ -239,9 +239,6 @@ def test_files_the_first_study_did_not_have_are_taken_out_again(tools, tmp_path,
 
 def test_killed_right_after_the_save_keeps_the_new_study(tools, source, monkeypatch):
     slug, _ = studied(source)
-    record = storage.breakdown_dir(slug) / "breakdown.json"
-    record.write_text(record.read_text(encoding="utf-8").replace('"measured_at": "20', '"measured_at": "19'),
-                      encoding="utf-8")         # the first study is not from this same second
     second_version(source)
     real = Path.unlink
     with monkeypatch.context() as m:
@@ -259,6 +256,19 @@ def test_killed_right_after_the_save_keeps_the_new_study(tools, source, monkeypa
     with pytest.raises(MediaError):
         api.study(str(source))
     assert snapshot(slug) == left and left["media.mp4"].endswith(b"other-version")
+
+
+@pytest.mark.parametrize("text", ["{}", "[]", "null", "cut sho"])
+def test_unreadable_leftover_does_not_block_the_next_study(tools, source, text):
+    slug, _ = studied(source)
+    left = storage.breakdown_dir(slug) / f".study-{staging._HOST}-{os.getpid()}-abcd"
+    (left / "0-saved").mkdir(parents=True)
+    (left / "0-saved" / "media.mp4").write_bytes(b"an earlier video")
+    (left / staging.JOURNAL).write_text(text, encoding="utf-8")
+    second_version(source)
+    api.study(str(source))
+    assert storage.find_media(slug).read_bytes() == source.read_bytes()
+    assert (left / "0-saved" / "media.mp4").is_file()
 
 
 KILLED = """
