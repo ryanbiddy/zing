@@ -723,3 +723,10 @@ def test_match_takes_a_study_record_without_a_run(tmp_path):
     path = tmp_path / "breakdown.json"
     path.write_text(json.dumps({"meta": {"source_url": "talk.mp4", "platform": "file"}}), encoding="utf-8")
     assert _studied({"path": str(path)}).meta.source_url == "talk.mp4"
+
+
+def test_a_site_whose_name_ends_like_another_is_not_that_site():
+    assert storage._url_identity("https://m.youtube.com/watch?v=abc") == ("youtube", "abc")
+    assert storage._url_identity("https://notyoutube.com/watch?v=abc") is None
+    assert storage._url_identity("https://vm.tiktok.com/xyz") == ("tiktok", "xyz")
+    assert storage._url_identity("https://nottiktok.com/xyz") is None

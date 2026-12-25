@@ -245,7 +245,10 @@ def _url_identity(url: str) -> tuple[str, str] | None:
     host = parsed.netloc.lower().removeprefix("www.")
     parts = [p for p in parsed.path.split("/") if p]
 
-    if host.endswith("tiktok.com"):
+    def on(domain: str) -> bool:  # the site or a subdomain, not a name that merely ends the same
+        return host == domain or host.endswith("." + domain)
+
+    if on("tiktok.com"):
         if "video" in parts:
             i = parts.index("video")
             if i + 1 < len(parts):
@@ -254,20 +257,16 @@ def _url_identity(url: str) -> tuple[str, str] | None:
             return "tiktok", parts[-1]
     elif host in ("youtu.be",) and parts:
         return "youtube", parts[0]
-    elif host.endswith("youtube.com"):
+    elif on("youtube.com"):
         if parts and parts[0] in ("shorts", "embed", "live") and len(parts) > 1:
             return "youtube", parts[1]
         vid = parse_qs(parsed.query).get("v", [""])[0]
         if vid:
             return "youtube", vid
-    elif host.endswith("instagram.com"):
+    elif on("instagram.com"):
         if parts and parts[0] in ("reel", "reels", "p", "tv") and len(parts) > 1:
             return "instagram", parts[1]
-    elif (
-        host in ("x.com", "twitter.com")
-        or host.endswith(".x.com")
-        or host.endswith(".twitter.com")
-    ):
+    elif on("x.com") or on("twitter.com"):
         # /user/status/<id>, /i/status/<id> — same status id must map to
         # the same slug whether shared as x.com or twitter.com.
         if "status" in parts:
