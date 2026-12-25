@@ -66,3 +66,18 @@ def test_packs_with_a_source_line_show_the_name_on_one_line(name, line):
     got = scene(data(theme=render.theme("editorial"), sourceName=name),
                 "await window.seek(1); console.log(JSON.stringify($('kicker').innerHTML));")
     assert line.upper() in texts(got)
+
+
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "16x9"])
+@pytest.mark.parametrize("look", ["desk", "story", "editorial", "newsroom"])
+@pytest.mark.parametrize("name", ["W"*32, "WWWWWWW MMMMMMM WWWWWWW MMMMMMM WWWWWWW", "x"*240, "\u7a7a"*60, "word "*80])
+def test_no_name_is_too_wide_or_too_long_to_show(look, shape, name):
+    cards = [{"from": 0, "to": 2, "layout": "solo"}, {"from": 2, "to": 4, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}]
+    line, card, W = scene(data(shape=shape, theme=render.theme(look), sourceName=name, shots=cards), """
+      await window.seek(1); const line = $('kicker').style.display === 'none' ? '' : $('kicker').innerHTML;
+      await window.seek(3); console.log(JSON.stringify([line, $('gfxIn').innerHTML, SW]));
+    """)
+    assert name[:5] in texts(card)
+    for x, size, text in re.findall(r'<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]*)<', line):
+        ink = sum(1.0 if c in "WM" or ord(c) > 0x2e7f else .72 for c in text)*float(size)   # the bundled font's capitals
+        assert float(x) + ink + 3*len(text)*float(size)/36 <= W

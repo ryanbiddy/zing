@@ -168,9 +168,17 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
 // Without a short tag, the project's own name says where the clip is from: cut to one line beside the picture, whole on the end card.
-const SOURCE_NAME = D.sourceTag ? '' : D.sourceName || '';
-if (SOURCE_NAME) D.sourceTag = SOURCE_NAME.length <= 32 ? SOURCE_NAME
-  : SOURCE_NAME.slice(0, 33).replace(/\s+\S*$/, '').replace(/[\s,;:·|–—-]+$/, '')+'…';
+const cutName = (text, room) => {   // whole words while they fit; room counts a plain capital as 1
+  const wide = c => /[MW@%&]/i.test(c) ? 1.5 : /[\s.,:;'’|!IiLl1j()-]/.test(c) ? .6 : c.codePointAt(0) > 0x2e7f ? 1.6 : 1;
+  let used = 0, end = 0;
+  const chars = [...text];
+  for (; end<chars.length && used+wide(chars[end]) <= room; end++) used += wide(chars[end]);
+  if (end === chars.length) return text;
+  const cut = chars.slice(0, end).join(''), whole = /\s/.test(chars[end]) ? cut : cut.replace(/\s+\S*$/, '');
+  return whole.replace(/[\s,;:·|–—-]+$/, '')+'…';
+};
+const SOURCE_NAME = D.sourceTag ? '' : cutName((D.sourceName || '').split(/\s+/).map(w => cutName(w, 24)).join(' '), 110);
+if (SOURCE_NAME) D.sourceTag = cutName(SOURCE_NAME, 30);
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
