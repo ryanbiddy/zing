@@ -211,3 +211,12 @@ def test_agents_and_the_dashboard_get_the_warning(monkeypatch, tmp_path):
     pipeline.run(d, Judge(d), say=said.append)
     assert said and mcp_server.h_factory_status(str(d))["warnings"] == said
     assert serve.Studio(d).state()["warnings"] == said
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="FFmpeg not installed")
+def test_the_scan_never_follows_a_playlist_to_another_file(tmp_path):
+    make(tmp_path / "clip.mp4", *tone(70))
+    fake = tmp_path / "ep.mp4"
+    fake.write_text("ffconcat version 1.0\nfile clip.mp4\n", encoding="utf-8")
+    with pytest.raises(subprocess.CalledProcessError):
+        wordless.sound(fake, 0, 70)

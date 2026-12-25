@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 
 from myzing.project.probe import probe_file
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from . import source, transcript_sync
 from .tools import ffmpeg, run
@@ -46,7 +47,8 @@ def gaps(segments: list[dict], duration: float) -> list[tuple[float, float]]:
 def sound(media: Path, start: float, end: float) -> list[tuple[float, float]]:
     """The parts of a span that are not silent. Only audio FFmpeg really decoded counts, so a track that starts late or
     ends early is silence there. Levels come on stdout: the log can quote anything a file's title says."""
-    levels = run(ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(media),
+    levels = run(ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
+                 "-format_whitelist", MEDIA_DEMUXERS, "-i", str(media),
                  "-vn", "-sn", "-dn", "-af", f"aresample={RATE},asetnsamples={int(RATE * STEP_S)}:p=0,"
                  "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,"
                  "ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-", "-f", "null", "-",

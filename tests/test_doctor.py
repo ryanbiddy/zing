@@ -528,13 +528,13 @@ def test_d11_resolver_prefers_module_then_binary_then_none(monkeypatch):
     'fully ready' from a module probe while ingest ran the binary."""
     monkeypatch.setattr(doctor, "_which", lambda name: "/bin/yt-dlp")
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
-    assert doctor.resolve_ytdlp_argv() == [sys.executable, "-m", "yt_dlp"]
+    assert doctor.resolve_ytdlp_argv() == [sys.executable, "-P", "-m", "yt_dlp"]
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     assert doctor.resolve_ytdlp_argv() == ["/bin/yt-dlp"]
 
     monkeypatch.setattr(doctor, "_which", lambda name: None)
     monkeypatch.setattr(doctor, "_has_module", lambda name: name == "yt_dlp")
-    assert doctor.resolve_ytdlp_argv() == [sys.executable, "-m", "yt_dlp"]
+    assert doctor.resolve_ytdlp_argv() == [sys.executable, "-P", "-m", "yt_dlp"]
 
     monkeypatch.setattr(doctor, "_has_module", lambda name: False)
     assert doctor.resolve_ytdlp_argv() is None
@@ -547,7 +547,7 @@ def test_d11_check_reports_the_invocation_it_probed(monkeypatch):
     monkeypatch.setattr(doctor, "_has_module", lambda name: True)
     monkeypatch.setattr(doctor, "_run_version", lambda cmd: "2026.07.01")
     check = doctor.check_ytdlp(today=date(2026, 7, 19))
-    assert check.data["invocation"] == [sys.executable, "-m", "yt_dlp"]
+    assert check.data["invocation"] == [sys.executable, "-P", "-m", "yt_dlp"]
 
 
 def test_d13_applied_node_config_is_not_represcribed(monkeypatch, tmp_path):

@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import uuid
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from .tools import FactoryError, ffmpeg, ffprobe, run
 
 VERSION = 1
@@ -95,6 +96,7 @@ def _probe_metadata(path: Path) -> dict:
     if not path.is_file():
         raise FactoryError(f"Color source is missing: {path}")
     data = json.loads(_run(ffprobe(), "-v", "error", "-protocol_whitelist", "file,pipe",
+                           "-format_whitelist", MEDIA_DEMUXERS,
                            "-select_streams", "v:0", "-show_streams", "-show_format", "-of", "json", path).stdout)
     streams = data.get("streams") or []
     if not streams:

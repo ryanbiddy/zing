@@ -5,9 +5,9 @@ saying "done". You start with a branch. You finish with output you can paste
 into the pull request. Reviewers hold you to [REVIEW.md](REVIEW.md).
 
 The steps in sections 1 and 2 were run on Windows 11 at commit `a2861a02` on
-2026-12-24, and the results quoted are from that run. Section 3 lists what
-failed and what was not run. If a step stops working, fix this file in the
-same pull request.
+2026-12-24, and the results quoted are from that run. The render steps were run
+at `8636bf66` on 2026-12-25. Section 3 lists what failed and what was not run.
+If a step stops working, fix this file in the same pull request.
 
 ## Ground rules
 
@@ -43,7 +43,7 @@ The FFmpeg gate (real FFmpeg, real OCR, skips count as failures) is in
 [docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md):
 
 ```bash
-ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 465
+ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 467
 ```
 
 On the test machine the full suite took 34 minutes (10777 passed, 48 skipped)
@@ -186,13 +186,44 @@ sentence and end on the last word of its last one. The clip that ends the
 episode ends on the host's last word. Clip 2 passes. Clips 1 and 3 do not, see
 "Known failing".
 
-Answering the plan and copy prompts and running again renders the clips. That
-half is unverified, see below.
+### The same clips, rendered
+
+Answer each `clipNN-plan` and `clipNN-copy` prompt in `pending/` (the format is
+in the prompt), run, answer the `clipNN-context` prompts, and run again. Rendering
+needs the sidecar and a browser, see `zing factory doctor`.
+
+```bash
+uv run --frozen zing factory answer "$T/long" clip01-plan "$T/clip01-plan.json"    # and -copy, for each clip
+uv run --frozen zing factory run "$T/long"        # renders clip.mp4 (9:16) and clip-1x1.mp4 in each clipNN
+```
+
+Then check the video, not the log:
+
+- **Captions to the last word.** Compare the last burned caption with the last
+  word you hear. Transcribe the finished file with a model that had no part in
+  the cut and compare it with `words.json`, the middle included.
+- **Text clear of faces.** Look at a frame for every second and every cut, in
+  every shape. Check the hook plate and the credits as well as the captions. Do
+  not rely on a face detector alone: it finds no face when the plate hides it.
+- **A re-run keeps finished work.** Fix a caption word, rate a clip, run until
+  nothing is pending, then:
+
+  ```bash
+  (cd "$T/long" && sha256sum clip*/*.mp4 ratings.json clip*/word-fixes.json) > "$T/before.txt"
+  uv run --frozen zing factory run "$T/long"
+  (cd "$T/long" && sha256sum clip*/*.mp4 ratings.json clip*/word-fixes.json) | diff "$T/before.txt" - && echo same
+  ```
+
+- **Credits survive.** The rights label, source link and visual credits reach
+  `post.json`, `receipt.json` and the picture. Use a plan with `visual_requests`
+  on a project that is not `--offline`.
+- **Would you post it.** Play it at phone size with sound.
 
 ## 3. Known failing or unverified
 
-Checked at `a2861a02` on 2026-12-24. Do not hide these, and do not count them
-as passes. Remove an entry only when the step above passes.
+Checked at `a2861a02` on 2026-12-24, and the renders at `8636bf66` on
+2026-12-25. Do not hide these, and do not count them as passes. Remove an entry
+only when the step above passes.
 
 ### Failing: a failed re-study loses the cached video
 
@@ -232,29 +263,41 @@ seconds of the file (from 3745) stops at the sign-off, 2.36 seconds in:
 Subscribe to Houston. We have a podcast. Thanks for listening.
 ```
 
-The same audio through the same speech model with Zing's voice filter turned
-off gives a line 72 seconds in (near 3817), inside the outro the silence scan
-found:
+The words can be recovered. On 2026-12-25 the same audio went through the same
+speech model (`large-v2`) with the voice filter off and word timing on:
 
 ```text
-70.0 72.0 0.78  But because they are home, never used to.
-72.0 74.0 0.78  Welcome to space.
-100.0 128.0 0.75  Welcome to space.
+3805.5  Welcome to space shuttle.
+3806.1  Roger, zero G and I feel fine.
+3808.2  Shuttle has cleared the path.
+3809.2  It became a date for all mankind.
+3811.2  Actually, it's a huge honor to break a record like this.
+3813.6  Not because they are easy, but because they are hard.
+3816.6  Never too stupid.
+3817.7  Welcome to space.
 ```
 
-The third column is the model's own no-speech score, so read these lines as
-"a voice is there", not as exact words. A second model family found the same
-line. Nobody has played it by ear yet.
+Some words are wrong, but it reads as a montage of famous space recordings in
+the show's theme music, not the host. `small` heard most of the same lines, and
+`small.en` heard only the last. With the voice filter on, none of the three heard
+any of it. Reducing the music first did not get `large-v2` past the filter, and
+gave it fewer lines with the filter off. Zing has no setting that turns the filter
+off.
 
-The line is still missing, but Zing now says where to listen. On the same
+The lines are still missing, but Zing now says where to listen. On the same
 episode `zing factory run` prints, before the scout step:
 
 ```text
 There is sound but no words in the transcript at 0:00 to 5:24, 1:03:11 to 1:04:32. It may only be music. If someone speaks there, that line is missing from the transcript.
 ```
 
-The second stretch holds the line. A lower threshold on the voice filter does
+The second stretch holds the montage. A lower threshold on the voice filter does
 not find it: the filter scores that stretch 0.01 out of 1 or less.
+
+The filter also loses the start of the show. The transcript opens on "of
+Houston." at 324.11. With the filter off, the same model hears "Hello, welcome,
+welcome to a live episode of Houston, we have a podcast", and the published
+subtitles open on it too.
 
 ### Failing: cuts that start late and end on a stray word
 
@@ -262,32 +305,62 @@ From "A long source, to the last word", two of three cuts. Clip 1 was asked to s
 on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
 Both end with the first word of the next sentence, given no length. Clip 3 was
 also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
-Whether the stray word shows in the burned captions is not known until a
-render.
 
-### Unverified: everything that renders
+A render on 2026-12-25 gave the same words. Two speech models on the finished
+files agree that "I really" is missing from clip 1. In clip 1 the stray "That's"
+is burned into the last caption (36.67 to 37.10 s) and is not in the audio. In
+clip 3 the stray word does not show.
 
-Not run. The test machine was holding renders for another program all
-session. Two queued renders each waited two hours and were stopped without
-starting. The hold read:
+### Rendered on 2026-12-25: what the five cases showed
 
-```text
-Hold renders, transcription and local models. Everything else can run.
-```
+The three clips above, on Windows 11 at `8636bf66`, `desk` pack, 9:16 and 1:1,
+with hand-written plans. Clip 1 was also built as a second project with pictures.
+Every frame was checked against a face detector and the text boxes, and one frame
+a second was looked at. A second model family looked at the same frames and would
+not post clips 2 or 3 as they are.
 
-A change that touches captions, rendering, credits or re-runs is unverified
-until someone takes the long-source case through its render and adds what
-they saw here:
+| Case | Result |
+|---|---|
+| Captions to the last word | **Pass at the end, fail inside.** The last word is captioned in all three clips. Clip 1 adds the stray "That's". |
+| Text clear of faces | **Fail.** Captions stay clear. The hook plate does not. |
+| A re-run keeps finished work | **Pass.** |
+| Credits survive | **Pass in the files, fail on screen.** |
+| Would you post it | **No**, none of the three. |
 
-- **Captions to the last word.** In each rendered file from the long-source
-  case, the burned captions run to the last word spoken.
-- **Captions clear of faces.** Looked at in frames from every shape rendered
-  and in the playing clip.
-- **A re-run keeps finished work.** Hash a finished project, run it again, and
-  compare. Cuts, clips, ratings and edits are unchanged.
-- **Credits survive.** The rights label, source link and visual credits the
-  project was given reach what ships with each clip.
-- **Would you post it.** Played at phone size with sound.
+**Captions inside the clip.** Clip 3 has no caption for four spoken words ("All
+of this new", 99.4 s) and shows "exciting." at 152.7 s, which nobody says. From
+about 155 s its captions lose their capitals ("russian", "so i don't"). A caption fix
+that changes the number of words becomes one unbreakable word, so that caption
+shrinks (clip 1, 30 s). In another render, a broken character from the speech
+model was burned in after the last word.
+
+**Text over faces.** The hook plate stays at one height. In clip 1 it covers the
+speaker's eyes and nose for the first 1.5 seconds in 9:16, and up to 37% of the
+face in 1:1. In clip 2 it hides a face for the first 5.5 seconds in 9:16. Captions
+touch a chin in a few frames, never more than 3% of the face. They also print over
+the text of an on-screen post (clip 3, 45 to 51 s) and of the show's closing card
+(clip 2, 34 s).
+
+**Re-run.** The second run took under a second. All nine videos (cuts included)
+kept their hash and modified time. On a copy with a caption word fixed and the
+clip rated, the fix, the rating and the renders were unchanged too.
+
+**Credits.** `post.json` keeps the rights label and the source link, and
+`receipt.json` keeps each picture's link and license. On screen:
+
+- The episode is named only when the project has `--tag`. With `--name` and
+  `--url` alone, as in the command above, the video never says where it is from.
+- A caption covers a picture credit for half a second (4.97 to 5.47 s).
+- A credit on a full-frame 9:16 picture sits at y 1872 to 1907 of 1920, where
+  apps put their buttons. In 1:1, credits are 20 pixels tall.
+
+**Would you post it.** The close-ups are sharp, the captions hold one band and
+the sound is there to the last word. What stops it: a covered face in the opening
+second, the camera on a silent guest while the host talks (clip 2, 0 to 9 s),
+graphic cards that are mostly black with no captions, and the faults above.
+
+Still unverified: nobody has listened to these files, they have not been played
+on a phone, and 4:5, 16:9 and the other packs were not rendered.
 
 ### Unverified: other
 

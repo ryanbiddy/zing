@@ -63,12 +63,12 @@ def test_every_client_renders_on_every_platform(platform, client, home, monkeypa
         elif spec.guide == connect.UI_FIELDS:
             entry = json.loads(result["guide"][result["guide"].index("{"):])
             assert entry["command"] == connect.sys.executable
-            assert entry["args"] == ["-m", "myzing.cli", "serve-mcp"]
+            assert entry["args"] == ["-P", "-m", "myzing.cli", "serve-mcp"]
             assert entry["env"] == ({"ZING_HOME": str(Path(home).absolute())} if home is not None else {})
         elif client == "perplexity":
             command = shlex.split(result["guide"].splitlines()[2])
             assert command == ["/usr/bin/env", *([f"ZING_HOME={Path(home).absolute()}"] if home is not None else []),
-                               connect.sys.executable, "-m", "myzing.cli", "serve-mcp"]
+                               connect.sys.executable, "-P", "-m", "myzing.cli", "serve-mcp"]
         return
     output = result["entry"]
     assert output == connect.render(client) and result["guide"] == ""
@@ -78,19 +78,19 @@ def test_every_client_renders_on_every_platform(platform, client, home, monkeypa
         assert tokens[:5] == ["claude", "mcp", "add", "--scope", "user"]
         assert tokens[5:tokens.index("--transport")] == [part for k, v in env.items() for part in ("-e", f"{k}={v}")]
         assert tokens[tokens.index("--transport"):] == ["--transport", "stdio", "zing", "--", connect.sys.executable,
-                                                       "-m", "myzing.cli", "serve-mcp"]
+                                                       "-P", "-m", "myzing.cli", "serve-mcp"]
     elif result["format"] == "crushrc":
         assert shlex.split(output) == ["mcp", "add", "zing", "--command", connect.sys.executable,
-                                       "--args", "-m", "myzing.cli", "serve-mcp",
+                                       "--args", "-P", "-m", "myzing.cli", "serve-mcp",
                                        *(part for k, v in env.items() for part in ("--env", k, v))]
     else:
         data = tomllib.loads(output) if result["format"] == "toml" else json.loads(output)
         entry = data if spec.shape == "entry" else data["mcpServers"][0] if spec.shape == "list" else data[spec.shape]["zing"]
         if spec.shape == "mcp":
-            assert entry["command"] == [connect.sys.executable, "-m", "myzing.cli", "serve-mcp"]
+            assert entry["command"] == [connect.sys.executable, "-P", "-m", "myzing.cli", "serve-mcp"]
         else:
             assert entry.get("command", entry.get("cmd")) == connect.sys.executable
-            assert entry["args"] == ["-m", "myzing.cli", "serve-mcp"]
+            assert entry["args"] == ["-P", "-m", "myzing.cli", "serve-mcp"]
         assert entry.get("env", entry.get("envs", entry.get("environment"))) == env
 
 
@@ -176,11 +176,11 @@ def test_shell_escaping_keeps_literal_path_characters(platform, tmp_path, monkey
     if platform == "win32":
         tokens = [s.replace("''", "'") for s in re.findall(r"'((?:[^']|'')*)'", output)]
         assert tokens == ["--scope", "user", "-e", f"ZING_HOME={Path(connect.os.environ['ZING_HOME']).absolute()}",
-                          "--transport", "stdio", "zing", "--", python, "-m", "myzing.cli", "serve-mcp"]
+                          "--transport", "stdio", "zing", "--", python, "-P", "-m", "myzing.cli", "serve-mcp"]
     else:
         tokens = shlex.split(output)
         assert tokens[tokens.index("-e") + 1] == f"ZING_HOME={Path(connect.os.environ['ZING_HOME']).absolute()}"
-        assert tokens[tokens.index("--") + 1:] == [python, "-m", "myzing.cli", "serve-mcp"]
+        assert tokens[tokens.index("--") + 1:] == [python, "-P", "-m", "myzing.cli", "serve-mcp"]
     assert shlex.split(connect.render("crush"))[4] == python
 
 
@@ -225,7 +225,7 @@ def test_client_schema_details(platform):
     assert json.loads(connect.render("librechat"))["mcpServers"]["zing"]["type"] == "stdio"
     assert json.loads(connect.render("goose"))["extensions"]["zing"] == {
         "name": "zing", "type": "stdio", "enabled": True, "cmd": connect.sys.executable,
-        "args": ["-m", "myzing.cli", "serve-mcp"], "envs": {}, "timeout": 300,
+        "args": ["-P", "-m", "myzing.cli", "serve-mcp"], "envs": {}, "timeout": 300,
     }
     assert json.loads(connect.render("continue")) == {
         "name": "Zing", "version": "1.0.0", "schema": "v1", "mcpServers": [{"name": "zing", **connect.server_entry()}],
@@ -249,7 +249,7 @@ def test_cli_runs_without_site_packages(client, code):
     assert result.returncode == code
     if code == 0:
         entry = tomllib.loads(json.loads(result.stdout)["entry"])["mcp_servers"]["zing"]
-        assert entry["command"] == sys.executable and entry["args"] == ["-m", "myzing.cli", "serve-mcp"]
+        assert entry["command"] == sys.executable and entry["args"] == ["-P", "-m", "myzing.cli", "serve-mcp"]
         assert result.stderr == ""
     else:
         assert result.stderr == "unknown client 'x'. Run zing connect to list them.\n" and result.stdout == ""
@@ -283,8 +283,8 @@ def test_print_config_output_stays_byte_for_byte(target, defect, tmp_path, monke
     desktop = ("# Claude Desktop - merge into claude_desktop_config.json\n"
                "# (Windows: %APPDATA%\\Claude\\  macOS: ~/Library/Application Support/Claude/)\n"
                + json.dumps({"mcpServers": {"zing": {"command": sys.executable,
-                                                     "args": ["-m", "myzing.cli", "serve-mcp"]}}}, indent=2) + "\n")
-    code = f'# Claude Code - run this once:\nclaude mcp add zing -- "{sys.executable}" -m myzing.cli serve-mcp\n'
+                                                     "args": ["-P", "-m", "myzing.cli", "serve-mcp"]}}}, indent=2) + "\n")
+    code = f'# Claude Code - run this once:\nclaude mcp add zing -- "{sys.executable}" -P -m myzing.cli serve-mcp\n'
     expected = desktop + "\n" + code if not target else desktop if target == "desktop" else code
     if defect:
         expected += f"\n# NOTE: {defect}\n# Do this before connecting a client, or the server will exit at launch.\n"

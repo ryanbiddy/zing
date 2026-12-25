@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from . import ColorError
 
 
@@ -48,7 +49,7 @@ def local_video(path: Path | str) -> Path:
 def probe(path: Path | str):
     path = local_video(path)
     data = json.loads(run_media([
-        "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-select_streams", "v:0",
         "-show_streams", "-show_format", "-of", "json", str(path),
     ]))
     if not data.get("streams"):
