@@ -13,6 +13,8 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Try a font download again when the server has an error or the connection
+  drops. If it still fails, `zing fonts fetch` names the font and the address.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Ignore programs and Python modules that sit in the folder you run Zing from. If your
   AI app starts Zing with `python -m myzing.cli`, run `zing connect` again and replace the
