@@ -7,6 +7,29 @@ Use `zing creative` to replay a moment, check why it worked and plan your
 own shoot. Open the live library for new saves and local brainstorming.
 You can also browse a saved copy of the library offline.
 
+## Plan a launch with no presenter
+
+Choose Launch and include `screen only` in the available equipment. For example,
+try `screen only, my own chat mockup, real screen recordings and original music`.
+An agent can use the same words in `creative_brainstorm` with `format="launch"`.
+
+Pick the moment you want to borrow. For a message exchange, keep the conversation
+in place. Show one question, reveal the control that answers it and hold the
+result long enough to read before the next bubble arrives.
+
+The agent gets nearby picture and sound evidence in `edit_tracks` for saved
+videos. Check the original before naming a genre or placing a cut on a beat.
+Colour changes come from sampled stills. A timed transcript alone has no picture
+or sound track. The selected moment stays separate from this context.
+
+For supported Uoink transcript and Zing library searches, the local model
+styles three built-in sequences. Zing supplies the recording steps. Check
+the suggested layout against your recording before editing.
+
+Open the shot list for the crop, picture change, exact overlay, optional
+voiceover, sound and cut cue for each beat. Make those clips in your editor
+and export the numbered takes. Zing uses the finished clips for assembly.
+
 ## Get started
 
 Follow [Install](INSTALL.md) for Python, FFmpeg and the checkout. For this flow

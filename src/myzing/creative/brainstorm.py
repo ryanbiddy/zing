@@ -11,7 +11,7 @@ import tempfile
 
 from myzing.study import proc
 
-from . import evidence, focus, library, storyboard, taste, vision
+from . import direction, evidence, focus, library, storyboard, taste, vision
 
 ANGLES = {
     "observation": "Loop. Start mid-task with a short, useful line. Someone offscreen needs help. Trying to help them forces the actor to start all over again. Repeat the opening line to a different listener in the final beat. Cut there.",
@@ -177,14 +177,21 @@ def brief(spec, *, opened=None):
                           spoken=[[r["start"], r["text"][:120]] for r in _sample(f["speech"], 12)],
                           visible=[[r["start"], r["text"][:110]] for r in _sample(f["screen"], 6)],
                           possible_audio=[[r["start"], r["label"]] for r in _sample(f.get("cues", []), 8)]))
+    if spec["format"] in ("launch", "presenter"):
+        for film, row in zip(films, items):
+            track = direction.track(film, row.get("focus"))
+            if track:
+                row["edit_track"] = track
     return spec, films, items, anchors
 
 
 def packet(spec, rows, anchors):
     """The same portable, revision-checked evidence for agents and the reader."""
     card = rows[0].get("focus")
+    tracks = {r["film"]: r["edit_track"] for r in rows if "edit_track" in r}
     return dict(brief=spec, instructions=prompt(spec, rows), anchors=anchors,
-                schema=_schema(len(anchors), focused=bool(card)), **({"focus": card} if card else {}))
+                schema=_schema(len(anchors), focused=bool(card), graphics=direction.screen_only(spec)),
+                **({"edit_tracks": tracks} if tracks else {}), **({"focus": card} if card else {}))
 
 
 def check_packet(original, prepared):
@@ -235,7 +242,8 @@ def _search_demo(spec):
     return None
 
 
-def _schema(count, *, single=False, focused=False, sequence=None, silent=False, cameras=None, demo=None):
+def _schema(count, *, single=False, focused=False, sequence=None, silent=False, cameras=None, demo=None,
+            graphics=False):
     text = {"type": "string"}
     def obj(**props):
         return dict(type="object", properties=props, required=list(props), additionalProperties=False)
@@ -245,6 +253,9 @@ def _schema(count, *, single=False, focused=False, sequence=None, silent=False, 
     beat = obj(**heading, action=text, line={"type": "string", "enum": [""]} if silent else text,
                sound=text, exit=text, seconds=dict(type="integer", minimum=1, maximum=12),
                pose=dict(type="string", enum=list(storyboard.SETUPS)), source=dict(type="integer", minimum=1, maximum=count))
+    if graphics:
+        beat = obj(**{**beat["properties"], "pose": dict(type="string", enum=["screen"]),
+                      "layout": text, "overlay": text})
     if sequence:
         directions = {}
         for i, role in enumerate(sequence):
@@ -301,6 +312,9 @@ def _check_kit(spec, idea):
     if re.search(r"\b(?:sound(?: effect)?|sfx|song|music|track|recording|audio|clip|sample|chord) "
                  r"(?:taken |copied |sampled )?from (?:the )?(?:source|reference) \d+\b", staged + " " + audio):
         raise ValueError("Record a fresh sound with your own equipment. Borrow the timing of the cue only.")
+    if direction.screen_only(spec):
+        # A laptop pictured in a UI mockup is not a physical prop on set.
+        return
     # A silent prop may stand in for several voices in the treatment. It's
     # the actual performance and sound cues that would require a second voice.
     extra_voices = re.search(r"\b(?:two|three|four|several|multiple|other|another|second|different|[2-9]) "
@@ -410,6 +424,19 @@ def _check_dialogue(card, shots):
     def words(value):
         return re.findall(r"\w+", str(value).casefold().replace("’", "").replace("'", ""))
 
+    spoken = words(" ".join(s["line"] for s in shots))
+    captions = words(" ".join(s["text"] for s in shots))
+    # Notes can exist even when the movie has no speech. Check across beat
+    # boundaries, but leave short everyday phrases available to the performer.
+    for field in ("adapt", "why", "observation"):
+        note = words(card.get(field, ""))
+        width = min(len(note), 7)
+        if width < 5:
+            continue
+        spans = {tuple(note[i:i+width]) for i in range(len(note) - width + 1)}
+        if any(tuple(copy[i:i+width]) in spans for copy in (spoken, captions)
+               for i in range(len(copy) - width + 1)):
+            raise ValueError("A directing note became dialogue or overlay copy. Write new words or leave it empty.")
     original = words(card.get("quote", ""))
     # Allow short, everyday fragments. Catch a complete four- or five-word cue
     # or a longer run copied out of a passage, even with changed punctuation.
@@ -421,7 +448,6 @@ def _check_dialogue(card, shots):
         return {tuple(tokens[i:i+size]) for i in range(len(tokens) - size + 1)}
 
     reference = phrases(original)
-    spoken = words(" ".join(s["line"] for s in shots))
     if reference & phrases(spoken) or any(reference & phrases(words(s[key]))
                                            for s in shots for key in ("action", "text")):
         raise ValueError("Use new words for the dialogue. Keep the timing but change what the actor says.")
@@ -440,8 +466,6 @@ def _moment_prompt(spec, rows, pictures, angle, avoid, retry):
     if not card["checked"]:
         keys += ("quote", "screen", "cuts", "sound")
     reference = {k: card[k] for k in keys if card.get(k) or k in ("start", "end", "checked")}
-    if angle and card["checked"]:
-        reference.pop("observation", None)
     brief = dict(topic=spec["topic"], available=spec["resources"] or "One person at home with a phone to film with",
                  delivery=spec.get("voice") or "Natural, conversational")
     format_hint = {
@@ -503,6 +527,9 @@ def _moment_prompt(spec, rows, pictures, angle, avoid, retry):
         if form == "sketch" and re.search(r"\b(?:cup|mug|coffee|tea)\b", spec["resources"], re.I):
             direction += (" Use an empty cup. Keep it upright on the table. No liquids. Use its rim, handle "
                           "or shadow for the joke. Use only the items in the brief.")
+            if not re.search(r"\b(?:pens?|pencils?|markers?|stationery)\b", spec["resources"], re.I):
+                direction += (" Work with bare hands. Leave the cup on the desk. Any notebook stays closed. "
+                              "For example, a fingertip can tap the cover, trace a shape or point.")
             electronics = re.search(r"\b(?:laptop|keyboard|computer|tablet)\b", spec["resources"], re.I)
             if electronics:
                 direction += " Keep the cup well away from the electronics."
@@ -524,6 +551,8 @@ def _moment_prompt(spec, rows, pictures, angle, avoid, retry):
         # A source can ask for a cast or equipment outside the new brief.
         # Retain the timing and why it worked. Direct the action on this set.
         move = reference.pop("adapt", card["title"])
+        if retry:
+            move = card["title"]
         if _solo(spec) and re.search(r"\b(?:people|speakers|friends|performers|actors|voices)\b", move, re.I):
             move = ("Repeat the action in different parts of the same frame. Carry one original sound across "
                     "the change. Only one person performs the entire sequence.")
@@ -541,7 +570,8 @@ Direct four beats in this order: {", ".join(order)}.
 Beat 3 ({roles[2]}) uses source 1. Adapt the timing of {compact(move)} to the available equipment.
 {direction}
 Each heading names the physical action in 2–4 words. Direct a movement the actor can do in frame.
-Write fresh dialogue only in line. Use 0–9 natural words. Give each sound a source in the room or make it with your mouth.
+Write fresh dialogue only in line. Never speak the directing notes. Use 0–9 natural words.
+Give each sound a source in the room or make it with your mouth.
 Never ask for the reference audio. Keep source numbers in the source field only.
 Exit gives the word, noise or movement to cut on. Give each beat 3–6 seconds, a matching pose and a numeric source.
 End on the payoff, never a nod, smile or wave. No extra equipment, graphics, voices or people.
@@ -579,8 +609,13 @@ Return only the requested JSON.
 
 
 def prompt(spec, evidence_rows, pictures=False, *, angle=None, avoid=(), retry=False):
+    if direction.screen_only(spec):
+        return direction.instructions(spec, evidence_rows, angle, avoid, _search_demo(spec))
     if "focus" in spec:
-        return _moment_prompt(spec, evidence_rows, pictures, angle, avoid, retry)
+        script = _moment_prompt(spec, evidence_rows, pictures, angle, avoid, retry)
+        if not angle:
+            script += direction.context(evidence_rows)
+        return script
     style = {
         "sketch": """Write a deadpan POV sketch for one actor, one locked shot, about twenty seconds.
 The actor is certain they are doing a great job. The viewer spots the problem first.
@@ -608,6 +643,8 @@ demonstrate the process, and finish on a repeatable test. Do not invent credenti
             row = {k: row[k] for k in ("film", "mode", "seconds", "examples", "sound_credit", "possible_audio")}
             row["examples"] = [{k: v for k, v in e.items() if k != "action"} for e in row["examples"]]
         context.append(row)
+    if not angle:
+        style += direction.context(evidence_rows)
     delivery = ("Creator's style and delivery: " + json.dumps(spec["voice"], ensure_ascii=False)) if spec.get("voice") else ""
     return f"""You direct short films. {style}
 {delivery}
@@ -726,11 +763,22 @@ def _boards(spec, anchors, result, *, partial=False, card=None):
                 if row["source"] != 1:
                     raise ValueError("Use source 1 for the turning point of each pitch.")
                 name = "Turn · " + name
+            overlay = title if fixed and not i else ""
+            if direction.screen_only(spec):
+                if pose != "screen":
+                    raise ValueError("Use screen for every beat of a screen-only launch.")
+                place = "Screen edit"
+                camera = storyboard._text(row.get("layout"), "screen layout", 500, True)
+                overlay = storyboard._text(row.get("overlay"), "overlay", 180)
+                storyboard._text(row.get("sound"), "audio change", 350, True)
+                storyboard._text(row.get("exit"), "cut trigger", 350, True)
             line = storyboard._text(row.get("line"), "line", 400)
             frames = max(row["seconds"] * 30, len(line.split()) * 11 + 10)
             beats.append(dict(pick=anchors[row["source"]-1], pose=pose, title=name, place=place, camera=camera,
                               action=row.get("action"), line=line, sound=row.get("sound"), cut=row.get("exit"),
-                              text=title if fixed and not i else "", frames=frames, continuous=fixed and i > 0, flip=False))
+                              text=overlay, frames=frames, continuous=fixed and i > 0, flip=False))
+        if direction.screen_only(spec):
+            direction.check_search(_search_demo(spec), beats)
         data = dict(kind="zing-storyboard", version=1, product=title, aspect="9:16" if fixed else "16:9",
                     format=spec["format"], shots=beats)
         if card:
@@ -935,22 +983,31 @@ def generate(spec, *, model=None, projector=None, llama=None, on_step=None, open
             correction = ""
             attempts = 3 if card else 2
             for attempt in range(attempts):
-                sequence = _sequence(spec, angle, attempt > 0) if card else None
+                graphics = direction.screen_only(spec)
+                sequence = _sequence(spec, angle, attempt > 0) if card and not graphics else None
                 views = _cameras(spec, angle) if sequence else None
                 demo = _search_demo(spec) if views else None
-                evidence.save(schema, _schema(len(anchors), single=True, focused=bool(card),
-                                              sequence=sequence, silent=silent,
-                                              cameras=views, demo=demo))
+                contract = _schema(len(anchors), single=True, focused=bool(card), sequence=sequence,
+                                   silent=silent, cameras=views, demo=demo, graphics=graphics)
                 if on_step:
                     on_step(number, attempt + 1)
                 script = prompt(spec, rows, multimodal, angle=angle, avoid=avoid, retry=attempt > 0)
+                recording = _search_demo(spec) if graphics else None
+                if recording:
+                    inserts = direction.search_sequence(recording, angle)
+                    script, contract = direction.style_request(inserts, script)
+                evidence.save(schema, contract)
                 instructions.write_text(correction + script, encoding="utf-8")
                 result = proc.run(cmd, timeout=240)
                 if result.returncode:
                     raise ValueError("The local model stopped before finishing the pitches. Check the GGUF and llama.cpp setup.")
                 try:
                     draft = json.loads(result.stdout.strip().removesuffix("[end of text]").strip())
+                    if recording:
+                        draft = direction.style_board(inserts, draft)
                     story = _stage(draft, sequence, titles=[p["title"] for p in body.values()], cameras=views, demo=demo)
+                    if graphics:
+                        direction.local_cuts(story)
                     ending = [story["title"], story["final_picture"], story["beats"][-1]["line"]]
                     if card:
                         ending.append(story["beats"][-1]["action"])

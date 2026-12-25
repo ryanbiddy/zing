@@ -202,8 +202,10 @@ def write_claimed(plan, dest: Path, *, photos=None):
             lines.extend([f"## {i}. {stage['title']} · {s['start_frame']/FPS:.2f}–{s['end_frame']/FPS:.2f}s",
                           "", f"Take {take:02} · {stage['place']} · " +
                           ("Keep rolling" if stage["continuous"] else f"Record {take:02}.mp4"), ""])
-            for label, key in [("Camera", "camera"), ("Action", "action"), ("Say", "line"),
-                               ("On screen", "text"), ("Sound", "sound"), ("Exit", "cut")]:
+            labels = ("Camera", "Action", "Say", "On screen", "Sound", "Exit")
+            if stage["place"] == "Screen edit" and stage["pose"] == "screen":
+                labels = ("Layout", "Picture", "Voiceover", "Overlay", "Sound", "Cut on")
+            for label, key in zip(labels, ("camera", "action", "line", "text", "sound", "cut")):
                 if stage[key]:
                     lines.extend([f"**{label}**  {stage[key]}", ""])
             if ref["film"] != storyboard.ORIGINAL:
