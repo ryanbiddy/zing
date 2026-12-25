@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,7 @@ from PIL import Image
 from myzing import mcp_server, rights
 from myzing.channels import registry
 from myzing.cover.contract import inspect
-from myzing.factory import batch, command, edit, pick, pipeline, receipt, scenes, visuals
+from myzing.factory import batch, color, command, edit, pick, pipeline, receipt, scenes, visuals
 from myzing.factory.tools import FactoryError
 from myzing.lesson import LessonError
 from myzing.lesson import render as lesson
@@ -359,6 +360,55 @@ def test_an_older_plan_cannot_keep_showing_a_restricted_picture(tmp_path, monkey
     assert all(s["layout"] != "split" for s in read(d / "plan.json")["shots"])
 
 
+def test_a_finished_clip_with_a_restricted_picture_stops_the_run_too(tmp_path, monkeypatch):
+    from myzing.factory import render
+    d, read = old_split(tmp_path)
+    (d / "clip.mp4").write_bytes(b"rendered before the rule")
+    with pytest.raises(FactoryError, match=f"v1 is {NCND}"):
+        render.check_pictures(d, read(d / "plan.json"))
+    plan = read(d / "plan.json")
+    plan["shots"][0]["layout"] = "front"                # the speaker stands in front of the same picture
+    with pytest.raises(FactoryError, match=f"v1 is {NCND}"):
+        render.check_pictures(d, plan)
+    plan["shots"][0]["layout"] = "solo"                 # the picture is no longer shown
+    render.check_pictures(d, plan)
+
+
+def test_a_run_stops_at_a_finished_clip_that_shows_a_restricted_picture(tmp_path, media, monkeypatch):
+    from myzing.factory import render, source
+    from myzing.factory.judge import Judge
+    from test_factory_uhd import clip as make
+    root = tmp_path / "project"
+    pipeline.init(root, media, shapes=["9x16"])
+    d = make(root)
+    pipeline._write(root / "moments.json", {"scouted": True, "moments": [
+        {"start": 0, "end": 2, "hook": "A talk", "snapped": True}]})
+    monkeypatch.setattr(source, "transcribe_moments", lambda *args, **kwargs: [])
+    renders = []
+
+    def rendered(d, shape, pack):
+        renders.append(shape)
+        theme, assets, _ = render.pack_data(pack)
+        pipeline._write(d / "data.json", {"theme": theme, **assets, "color": {
+            "settings": color.normalize(config(root)), "active": False, "version": color.VERSION,
+            "look_version": color.LOOK_VERSION}})
+        (d / "clip.mp4").write_bytes(b"rendered")
+        return d / "clip.mp4"
+
+    monkeypatch.setattr(render, "render", rendered)
+
+    def run():
+        return pipeline.run(root, Judge(root), say=lambda message: None)
+
+    assert not run().get("failed") and not run().get("failed") and renders == ["9x16"]
+    saved = pipeline._read(d / "plan.json")
+    pipeline._write(d / "plan.json", {**saved, "shots": [{"from": 0, "layout": "split", "visual": "v1"}],
+                                      "visuals": {"v1": {"path": "v1.jpg", "license": NCND}}})
+    later = (d / "plan.json").stat().st_mtime + 60
+    os.utime(d / "clip.mp4", (later, later))            # the clip is newer than its plan, so nothing renders again
+    assert f"v1 is {NCND}" in run()["failed"]["clip01"] and renders == ["9x16"]
+
+
 def test_an_older_plan_keeps_a_picture_that_may_be_used(tmp_path, monkeypatch):
     d, read = old_split(tmp_path, "CC BY 4.0")
     monkeypatch.setattr(edit, "_context", lambda d: None)
@@ -378,3 +428,30 @@ def test_a_receipt_from_before_the_rule_gains_rights(tmp_path):
 def test_cover_cannot_be_both_permitted_and_unknown(tmp_path):
     report = json.dumps(cover(tmp_path, rights="unknown", permission=GRANT))
     assert "cannot be unknown" in report
+
+
+LONG = "Footage from a long description. " * 12 + f"License: {NCND}. " + "Thanks for watching. " * 20
+
+
+def test_a_license_late_in_a_long_text_still_counts(tmp_path, media):
+    assert len(LONG) > 600 and not rights.restricted(LONG[:300])
+    assert rights.brief("CC BY 4.0 " + "x" * 400) == ("CC BY 4.0 " + "x" * 400)[:300]
+    assert len(rights.brief(LONG)) <= 300 and rights.restricted(rights.brief(LONG))
+    media.with_suffix(".info.json").write_text(json.dumps({"license": LONG}), encoding="utf-8")
+    with pytest.raises(FactoryError, match=REFUSED):
+        pipeline.init(tmp_path / "p", media, rights="licensed")
+    assert rights.restricted(batch._settings(media, {})["license"])
+
+
+def test_a_restricted_license_late_in_a_channel_grant_still_counts(tmp_path, media, monkeypatch):
+    source = {"id": "club", "kind": "podcast", "name": "Club", "url": "", "rights": {"status": "licensed", "grant": LONG}}
+    monkeypatch.setattr(registry, "load", lambda slug: {"name": "Stories", "network": {}, "factory": {}, "sources": [source]})
+    settings = registry.project_settings("stories", "club")
+    with pytest.raises(ValueError, match=REFUSED):
+        rights.settle(settings["license"], rights=settings["rights"])
+
+
+def test_blank_permission_is_not_permission(tmp_path, media):
+    with pytest.raises(FactoryError, match="rights must be one of"):
+        pipeline.init(tmp_path / "p", media, rights=None, permission="   ")
+    assert rights.recheck({"permission": "  "}) == "unknown"

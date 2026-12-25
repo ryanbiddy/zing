@@ -407,6 +407,18 @@ def check_rights(cfg: dict) -> None:
         raise FactoryError(f"{exc}. This project's rights are in factory.json") from None
 
 
+def check_pictures(d: Path, plan: dict) -> None:
+    """Stop when a shot shows a picture whose license is NC or ND. Plans from before the rule can hold one."""
+    from .visuals import nc_or_nd
+    for s in plan.get("shots", []):
+        vid = s.get("visual")
+        blocked = nc_or_nd(d / "visuals", vid, plan.get("visuals", {}).get(vid) or {}) \
+            if s.get("layout") in ("split", "front") else ""
+        if blocked:
+            raise FactoryError(f"picture {vid} is {blocked[:80]}, which does not let a clip use it. Choose another with "
+                               f"'zing factory edit PROJECT {d.name} --visual {vid} INDEX'")
+
+
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -443,16 +455,11 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if story and type(cfg.get("scene_tag", True)) is not bool:
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
-    from .visuals import nc_or_nd, story_asset
+    from .visuals import story_asset
     story_graphics = [s["graphic"] for s in plan["shots"] if is_story_shot(s)]
     story_ids = {g[key] for g in story_graphics for key in ("photo", "logo") if g.get(key)}
     usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
-    for s in plan.get("shots", []):
-        vid = s.get("visual")
-        blocked = nc_or_nd(d / "visuals", vid, plan.get("visuals", {}).get(vid) or {}) if s.get("layout") == "split" else ""
-        if blocked:
-            raise FactoryError(f"picture {vid} is {blocked[:80]}, which does not let a clip use it. Choose another with "
-                               f"'zing factory edit PROJECT {d.name} --visual {vid} INDEX'")
+    check_pictures(d, plan)
     for s in shots:
         if is_story_shot(s):
             s["graphic"] = {k: v for k, v in s["graphic"].items() if k not in ("photo", "logo") or v in usable}

@@ -123,8 +123,8 @@ def _project(ref: str, folder: Path | None, *, allow_download: bool = False, pro
     try:
         settle(pipeline.source_license(path), rights=rights, permission=permission, record="--permission")
     except ValueError as exc:
-        if downloaded and created:
-            shutil.rmtree(folder)
+        if downloaded:                                   # leave nothing behind, so a retry with permission can start
+            shutil.rmtree(folder if created else folder / "source")
         refused = HandoffError("failed")
         refused.args = (f"{exc}.",)
         raise refused from None
@@ -177,9 +177,9 @@ def run(argv: list[str]) -> int:
             print(line, file=sys.stderr, flush=True)
 
         project, reused, downloaded = _project(ref, args.project, allow_download=args.allow_download, progress=progress,
-                                               rights=args.rights or ("permission" if args.permission else "unknown"),
+                                               rights=args.rights or ("permission" if args.permission.strip() else "unknown"),
                                                permission=args.permission)
-        if not args.json and not reused and not args.permission and args.rights in (None, "unknown"):    # Uoink's button cannot ask, so say it
+        if not args.json and not reused and not args.permission.strip() and args.rights in (None, "unknown"):    # Uoink's button cannot ask, so say it
             print("The rights to this video are unknown. The review page and each receipt will say so.",
                   file=sys.stderr, flush=True)
 

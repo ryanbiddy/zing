@@ -92,7 +92,7 @@ def source_license(media: Path) -> str:
         info = json.loads(Path(media).with_suffix(".info.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return ""
-    return str(info.get("license") or "")[:300] if isinstance(info, dict) else ""
+    return rights_rule.brief(info.get("license")) if isinstance(info, dict) else ""
 
 
 def init(project: Path, media: Path, *, transcript: Path | None = None, offset: float | None = None, name: str | None = None,
@@ -101,7 +101,7 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     project, media = Path(project).resolve(), Path(media).resolve()
     if not media.is_file():
         raise FactoryError(f"media not found: {media}")
-    if rights is None and settings.get("permission"):
+    if rights is None and str(settings.get("permission") or "").strip():
         rights = "permission"
     if not isinstance(rights, str) or rights not in campaign.RIGHTS:
         raise FactoryError(f"rights must be one of {', '.join(campaign.RIGHTS)}")
@@ -654,6 +654,7 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     scene_rows = scenes.inventory(d, scenes.planned(d)) if theme.get("scenes") else []
     if not render.story_cut(theme, scene_rows):       # the render data carries rows only for the speaker-and-stills cut
         scene_rows = []
+    render.check_pictures(d, _read(final_path))           # a finished clip renders nothing below, so check it here
     for shape in cfg["shapes"]:
         _checkpoint(stop)
         tag = render.suffix(shape, cfg["pack"])

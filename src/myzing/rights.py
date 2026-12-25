@@ -42,11 +42,21 @@ def restricted(*texts) -> bool:
     return False
 
 
+def brief(text) -> str:
+    """At most 300 characters of a license text, always including the NC or ND terms if it has any."""
+    text = str(text or "")
+    if restricted(text[:300]) or not restricted(text):
+        return text[:300]
+    parts = (text[i:i + 300] for i in range(0, len(text), 150))
+    return next((part for part in parts if restricted(part)), "NonCommercial or NoDerivatives terms")
+
+
 def recheck(record) -> str:
     """Apply the rule to a saved project, which may be older than the rule or edited by hand."""
     record = record if isinstance(record, dict) else {}
     permission = record.get("permission") or ""
-    return settle(record.get("license") or "", rights=record.get("rights") or (None if permission else "unknown"),
+    said = isinstance(permission, str) and permission.strip()
+    return settle(record.get("license") or "", rights=record.get("rights") or (None if said else "unknown"),
                   permission=permission, record="permission")
 
 

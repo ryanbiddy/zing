@@ -9,6 +9,8 @@ import time
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 
+from myzing.rights import brief
+
 from . import pipeline
 from .judge import Judge
 from .source import sibling_transcript
@@ -53,7 +55,7 @@ def _settings(media: Path, settings: dict) -> dict:
     transcript = sibling_transcript(media)
     defaults = {"name": info.get("title"), "url": info.get("webpage_url") or "", "date": date,
                 "tag": info.get("uploader") or info.get("channel") or "", "transcript": transcript,
-                "license": str(info.get("license") or "")[:300]}
+                "license": brief(info.get("license"))}
     return {**defaults, **{k: v for k, v in settings.items() if v is not None}}
 
 

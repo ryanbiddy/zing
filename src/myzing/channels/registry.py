@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from myzing.factory import campaign, pipeline, render
 from myzing.factory.tools import FactoryError
 from myzing.playbook import feeds
-from myzing.rights import restricted
+from myzing.rights import brief, restricted
 from myzing.storage import workspace_root
 
 KINDS = ("youtube", "podcast", "uoink", "folder", "own", "recordings")
@@ -399,11 +399,11 @@ def project_settings(slug: str, source_id: str | None = None, **settings) -> dic
         if src["kind"] == "recordings":
             settings["rights"] = effective_rights(src)      # a take is always the owner's own
         settings.setdefault("rights", effective_rights(src))
-        status, grant = src["rights"]["status"], src["rights"].get("grant", "")[:300]
+        status, grant = src["rights"]["status"], src["rights"].get("grant", "")
         if status == "licensed" and grant:
-            settings.setdefault("license", grant)          # so a new project gets the same license check
+            settings.setdefault("license", brief(grant))          # so a new project gets the same license check
         elif status == "permission" == settings["rights"]:
-            settings.setdefault("permission", grant)
+            settings.setdefault("permission", grant[:300])
         settings.setdefault("name", src["name"])
         settings["url"] = next((url for url in (settings.get("url"), src.get("url"))
                                 if url and url.startswith(("http://", "https://"))), "")
