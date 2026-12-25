@@ -55,8 +55,8 @@ planning does not repair them or run ASR.
 
 The search uses measured shots, words, raw keeper candidates and supplied
 dead-air intervals. Older studies store only a dead-air count; that count
-cannot establish where silence occurs. An optional `audio-map.json` beside a
-study supplies measured silence intervals after source and duration checks.
+cannot establish where silence occurs. An optional `audio-map.json` in the
+study's `gen/<id>/` folder, or beside its `breakdown.json`, supplies measured silence intervals after source and duration checks.
 Must-keeps take precedence over silence heuristics. Search is bounded to 2,400
 candidates, 96 retained states per expansion and 120 expansion steps per
 strategy. A search shortage is not proof that a human editor could not find

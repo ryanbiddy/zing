@@ -175,7 +175,8 @@ def measure(root: Path, *, media_dir: Path | None = None, download=False, force=
                                     model_workspace=model_workspace, local_models_only=True, caption_geometry=True)
                 write_json(target, b.to_dict())
                 outcome = "done"
-            geometries = sorted(work.rglob("caption-geometry.json"),
+            run = storage.generation_of(b)  # another run's text boxes are not this video's
+            geometries = sorted((p for p in work.rglob("caption-geometry.json") if run in (None, p.parent.name)),
                                 key=lambda p: p.stat().st_mtime_ns, reverse=True) if work.exists() else []
             if geometries and (force or retry or (not retry_failed and not sidecar.exists())):
                 write_json(sidecar, read_json(geometries[0]))

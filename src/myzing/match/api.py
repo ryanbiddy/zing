@@ -131,14 +131,14 @@ def _study(source, workspace, *, raw=False, fonts=False, max_seconds=None, verif
     frame_slack = 1 / b.meta.fps if b.meta.fps and b.meta.fps > 0 else 0
     if max_seconds and b.meta.duration > max_seconds + frame_slack + 1e-6:
         raise ValueError("Reference exceeds v0.1's 60-second limit; trim it and use a new project.")
-    b.provenance["source_sha256"] = before
     with storage.use_workspace(workspace):
         slug = reference_slug(str(source), ref_start, ref_end, reference_range)
-        storage.save_breakdown(b, slug=slug)
+        storage.annotate_study(slug, b, source_sha256=before)
         folder = storage.breakdown_dir(slug)
+        evidence = storage.study_folder(folder, b)
         media = storage.resolve_relpath(slug, b.meta.media_path)
-    files = [folder / "breakdown.json", media, *folder.rglob("*.jpg"), *folder.rglob("*.png")]
-    geometry = folder / "caption-geometry.json"
+    files = [folder / "breakdown.json", media, *evidence.rglob("*.jpg"), *evidence.rglob("*.png")]
+    geometry = evidence / "caption-geometry.json"
     if geometry.is_file():
         files.append(geometry)
     # The content hash keys later steps (director, inspection): a restudy that
@@ -158,7 +158,7 @@ def _audio(studied, enabled):
     if b.meta.duration > MAX_SECONDS:
         # The optional analyzer cannot cover a long interview. Keep its old
         # partial evidence under an explicit name, never as a complete map.
-        path = Path(studied["path"]).parent / "audio-map.json"
+        path = storage.study_folder(Path(studied["path"]).parent, b) / "audio-map.json"
         outputs = []
         if path.is_file():
             saved = read(path)
@@ -173,7 +173,7 @@ def _audio(studied, enabled):
         return {"outputs": [], "warnings": ["No audio stream; audio map unavailable."]}
     # The study tagged this same media file; reuse its windows instead of a second CED pass.
     mapped = analyze(studied["media"], breakdown=b, tags=b.provenance.get("audio_tags"))
-    path = Path(studied["path"]).parent / "audio-map.json"
+    path = storage.study_folder(Path(studied["path"]).parent, b) / "audio-map.json"
     mapped.source = projects.stored_path(Path(mapped.source), path.parent)
     write(path, mapped.to_dict())
     return {"outputs": [str(path)], "path": str(path), "warnings": mapped.warnings}

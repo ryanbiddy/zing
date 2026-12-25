@@ -20,7 +20,7 @@ from myzing.captions.grouping import join
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from myzing import storage
 from myzing.schemas import Breakdown, CaptionSpec, Clip, EDL, Word
@@ -478,17 +478,19 @@ def _matches_measured(
 
 
 def draft_for_slug(slug: str, direction: dict[str, Any], *,
-                   retry_word_timing: WordRetry | None = None) -> DraftResult:
+                   word_retry_for: Callable[[Path], WordRetry] | None = None) -> DraftResult:
     """Storage-integrated entry: load the breakdown + media for ``slug``
-    and write draft-edl.json next to them."""
+    and write draft-edl.json in its study folder. ``word_retry_for`` gets the
+    media path, so a retry listens to the video the breakdown measured."""
     breakdown = storage.load_breakdown(slug)
-    media = storage.find_media(slug)
+    media = storage.study_media(slug, breakdown)
     if media is None:
         raise AssembleError(
             f"no stored media for '{slug}' - re-run 'zing study' first"
         )
     target = storage.breakdown_dir(slug) / "draft-edl.json"
-    result = draft_edl(breakdown, direction, media, retry_word_timing=retry_word_timing)
+    result = draft_edl(breakdown, direction, media,
+                       retry_word_timing=word_retry_for(media) if word_retry_for else None)
     # The saved EDL travels with its media. Never serialize a workspace-
     # relative path: render interprets every relative src from the EDL.
     for clip in result.edl.clips:

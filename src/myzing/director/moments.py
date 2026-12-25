@@ -203,7 +203,7 @@ def suggest_moments(clip: ClipStudy, *, target=22., top=3, forbidden=()):
 def load_clip(source: str, *, project=None) -> ClipStudy:
     """Load an explicit study or find one exact cached local-source match."""
     from .asr_repair import repair_words
-    from .inventory import _intervals, audio_duration_notes, clip_dead_air
+    from .inventory import _intervals, audio_duration_notes, audio_map_path, clip_dead_air
     from myzing.study.source_map import planning_shots
     path = Path(source).expanduser().resolve()
     explicit = path / "breakdown.json" if path.is_dir() else path
@@ -264,13 +264,13 @@ def load_clip(source: str, *, project=None) -> ClipStudy:
                      asr_repair=repair, warnings=list(b.warnings))
     if repair["repairs"] or repair["quarantined"]:
         clip.warnings.append("Repaired or quarantined word timings are excluded from moment suggestions; only measured timings are ranked.")
-    audio_path = study.parent / "audio-map.json"
-    if audio_path.is_file():
+    audio_path = audio_map_path(study.parent, b, clip.warnings)
+    if audio_path is not None:
         from myzing.audio.models import AudioMap
         audio = AudioMap.from_dict(json.loads(audio_path.read_text(encoding="utf-8-sig")))
         if audio.truncated:
             raise ValueError("Audio map is truncated; complete its analysis before suggesting moments")
-        audio_source = (study.parent / audio.source).resolve()
+        audio_source = (audio_path.parent / audio.source).resolve()
         if audio_source not in {original.resolve(), (study.parent / b.meta.media_path).resolve()}:
             raise ValueError("audio-map source does not match this study")
         clip.warnings.extend(audio_duration_notes(audio.duration_seconds, clip.duration))

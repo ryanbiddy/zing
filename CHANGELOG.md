@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Keep the saved video when a second study of it fails. Each study now writes
+  into its own `gen/<id>/` folder inside the breakdown and becomes current
+  only when it finishes. Older studies keep working where they are.
+- When a kept copy cannot be used, download the video or stop with both
+  reasons. Zing no longer quietly studies an older cached copy instead.
+- Keep a judgment that arrives while the same video is being studied again.
+  `save_judgment` takes an optional `generation`; a judgment of a replaced
+  study is kept as history.
+- Refuse a second YouTube video whose id differs from a studied one only by
+  letter case, instead of overwriting the first study.
+- `zing doctor` lists disk space held by earlier and failed studies as
+  `study-files`. Nothing is deleted.
+
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt

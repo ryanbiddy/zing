@@ -8,10 +8,23 @@ environment variable — read at call time, never cached at import):
         <slug>/
           breakdown.json      # the Breakdown, canonical
           breakdown.md        # human-readable render (optional)
-          media.<ext>         # the analyzed media file (optional)
+          gen/<id>/           # one private folder per study run
+            media.<ext>       # the analyzed media file
+            frames/           # keyframes and hook stills
+            caption-geometry.json, breakdown.md
 
 Rules this module enforces (the rest of the codebase relies on them):
 
+- A study run writes only inside its own new ``gen/<id>/`` folder. It
+  becomes the current study when ``commit_study()`` replaces
+  ``breakdown.json``, which names its files as ``gen/<id>/...``. A run that
+  fails or is killed before that leaves the earlier study as it was, video
+  included. Nothing here deletes a study's folder.
+- A reader loads the record once and takes every file from that record
+  (``study_media()``, ``study_folder()``), so a re-study that lands in
+  between cannot mix two videos in one answer.
+- Studies made before this layout keep ``media.<ext>`` and ``frames/``
+  beside ``breakdown.json``. They are read as they are and never rewritten.
 - Storage owns slugs. ``slug_for()`` is deterministic: the same URL or the
   same file always maps to the same slug, so re-studying is an update, not
   a duplicate. No other lane invents slugs or paths.
@@ -30,7 +43,9 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
+import time
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
@@ -67,6 +82,14 @@ _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 class SlugError(ValueError):
     """A slug failed validation: path traversal attempt, characters outside
     the slug contract, or a value that resolves outside the workspace."""
+
+
+class StudyBusy(OSError):
+    """Another process holds this study's record, or its folder cannot be locked."""
+
+
+class StudyReplaced(ValueError):
+    """A newer study took this one's place while the caller was working."""
 
 
 def workspace_root() -> Path:
@@ -214,6 +237,46 @@ def _file_slug(path: Path) -> str:
     return f"{stem}-{digest}"
 
 
+def _url_identity(url: str) -> tuple[str, str] | None:
+    """(platform, id exactly as the platform wrote it) for a recognized URL."""
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    host = parsed.netloc.lower().removeprefix("www.")
+    parts = [p for p in parsed.path.split("/") if p]
+
+    if host.endswith("tiktok.com"):
+        if "video" in parts:
+            i = parts.index("video")
+            if i + 1 < len(parts):
+                return "tiktok", parts[i + 1]
+        if parts:  # vm.tiktok.com/<code> short links
+            return "tiktok", parts[-1]
+    elif host in ("youtu.be",) and parts:
+        return "youtube", parts[0]
+    elif host.endswith("youtube.com"):
+        if parts and parts[0] in ("shorts", "embed", "live") and len(parts) > 1:
+            return "youtube", parts[1]
+        vid = parse_qs(parsed.query).get("v", [""])[0]
+        if vid:
+            return "youtube", vid
+    elif host.endswith("instagram.com"):
+        if parts and parts[0] in ("reel", "reels", "p", "tv") and len(parts) > 1:
+            return "instagram", parts[1]
+    elif (
+        host in ("x.com", "twitter.com")
+        or host.endswith(".x.com")
+        or host.endswith(".twitter.com")
+    ):
+        # /user/status/<id>, /i/status/<id> — same status id must map to
+        # the same slug whether shared as x.com or twitter.com.
+        if "status" in parts:
+            i = parts.index("status")
+            if i + 1 < len(parts):
+                return "x", parts[i + 1]
+    return None
+
+
 def slug_for(url_or_path: str) -> str:
     """Deterministic slug for a video source (URL or local file path).
 
@@ -225,39 +288,10 @@ def slug_for(url_or_path: str) -> str:
     s = url_or_path.strip()
     parsed = urlparse(s)
     if parsed.scheme in ("http", "https") and parsed.netloc:
+        identity = _url_identity(s)
+        if identity is not None:
+            return f"{identity[0]}-{_sanitize(identity[1])}"
         host = parsed.netloc.lower().removeprefix("www.")
-        parts = [p for p in parsed.path.split("/") if p]
-
-        if host.endswith("tiktok.com"):
-            if "video" in parts:
-                i = parts.index("video")
-                if i + 1 < len(parts):
-                    return f"tiktok-{_sanitize(parts[i + 1])}"
-            if parts:  # vm.tiktok.com/<code> short links
-                return f"tiktok-{_sanitize(parts[-1])}"
-        elif host in ("youtu.be",) and parts:
-            return f"youtube-{_sanitize(parts[0])}"
-        elif host.endswith("youtube.com"):
-            if parts and parts[0] in ("shorts", "embed", "live") and len(parts) > 1:
-                return f"youtube-{_sanitize(parts[1])}"
-            vid = parse_qs(parsed.query).get("v", [""])[0]
-            if vid:
-                return f"youtube-{_sanitize(vid)}"
-        elif host.endswith("instagram.com"):
-            if parts and parts[0] in ("reel", "reels", "p", "tv") and len(parts) > 1:
-                return f"instagram-{_sanitize(parts[1])}"
-        elif (
-            host in ("x.com", "twitter.com")
-            or host.endswith(".x.com")
-            or host.endswith(".twitter.com")
-        ):
-            # /user/status/<id>, /i/status/<id> — same status id must map to
-            # the same slug whether shared as x.com or twitter.com.
-            if "status" in parts:
-                i = parts.index("status")
-                if i + 1 < len(parts):
-                    return f"x-{_sanitize(parts[i + 1])}"
-
         domain = _sanitize(host.split(":")[0])
         return f"{domain}-{_hash8(s.encode())}"
 
@@ -268,26 +302,118 @@ def slug_for(url_or_path: str) -> str:
 # Media placement
 # ---------------------------------------------------------------------------
 
-def media_target(slug: str, ext: str) -> Path:
-    """Where the media file for ``slug`` belongs (dir is created).
+GENERATIONS = "gen"
+SOURCE_RECORD = "source.json"  # a kept download that later trims are cut from
+_GENERATION_RE = re.compile(r"[0-9a-f]{8}")
 
-    Lane A downloads/copies to exactly this path: ``media.<ext>``.
-    """
+
+def new_generation(slug: str) -> Path:
+    """Create and return a private folder for one study run. Never reused."""
+    root = breakdown_dir(slug) / GENERATIONS
+    root.mkdir(parents=True, exist_ok=True)
+    while True:
+        folder = root / secrets.token_hex(4)
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            continue
+
+
+def generation_of(record: Breakdown | dict[str, Any]) -> str | None:
+    """The run a stored record describes; None for studies made before runs
+    had their own folder. A damaged marker is an error, never "old"."""
+    provenance = record.get("provenance") if isinstance(record, dict) else record.provenance
+    marker = provenance.get("study_media") if isinstance(provenance, dict) else None
+    if marker is None:
+        return None
+    generation = marker.get("generation") if isinstance(marker, dict) else None
+    if not isinstance(generation, str) or not _GENERATION_RE.fullmatch(generation):
+        raise ValueError("breakdown.json has a damaged study_media section - study the video again")
+    return generation
+
+
+def study_folder(folder: Path, record: Breakdown | dict[str, Any]) -> Path:
+    """Where the files measured with ``record`` live, given its study folder."""
+    generation = generation_of(record)
+    return folder / GENERATIONS / generation if generation else folder
+
+
+def _recorded_file(folder: Path, name: Any, size: Any) -> Path | None:
+    """The file a record names, or None when it is gone or another size.
+
+    Also None for an in-place local study: that file is the user's original,
+    not Zing's copy, and must never be linked or reused as a cache."""
+    if not isinstance(name, str) or not name or Path(name).is_absolute():
+        return None
+    path = folder / name
+    try:
+        return path if path.is_file() and path.stat().st_size == size else None
+    except OSError:
+        return None
+
+
+def study_media(slug: str, b: Breakdown) -> Path | None:
+    """The video ``b`` was measured from, or None if it is gone or changed."""
+    if generation_of(b) is None:
+        return _root_media(breakdown_dir(slug))
+    return _recorded_file(breakdown_dir(slug), b.meta.media_path,
+                          b.provenance["study_media"].get("byte_length"))
+
+
+def media_target(slug: str, ext: str) -> Path:
+    """Where media sits for a study without its own run folder (dir is
+    created): ``media.<ext>``. Study runs never write here."""
     ext = ext.lstrip(".").lower() or "mp4"
     d = breakdown_dir(validate_slug(slug))
     d.mkdir(parents=True, exist_ok=True)
     return d / f"media.{ext}"
 
 
-def find_media(slug: str) -> Path | None:
-    """The stored media file for ``slug``, or None if absent."""
-    d = breakdown_dir(validate_slug(slug))
+def served_view(folder: Path, record: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+    """(base folder, record) with the record's paths relative to that base.
+
+    ``base / "frames"`` is then this study's own frames folder, for new and
+    old studies alike. ``record`` is a Breakdown dict and is changed in place.
+    """
+    generation = generation_of(record)
+    if generation is None:
+        return folder, record
+    prefix = f"{GENERATIONS}/{generation}/"
+    record["meta"]["media_path"] = record["meta"]["media_path"].removeprefix(prefix)
+    for shot in record.get("shots", []):
+        shot["keyframe"] = shot["keyframe"].removeprefix(prefix)
+    return study_folder(folder, record), record
+
+
+def _root_media(d: Path) -> Path | None:
     if not d.is_dir():
         return None
     for p in sorted(d.iterdir()):
         if p.is_file() and p.stem == "media" and p.suffix.lower() in _MEDIA_EXTS:
             return p
     return None
+
+
+def find_media(slug: str) -> Path | None:
+    """The current media file for ``slug``, or None if absent.
+
+    Callers that already loaded the breakdown use ``study_media`` so both
+    come from the same record.
+    """
+    d = breakdown_dir(validate_slug(slug))
+    try:
+        record = _read_record(d)
+        if record is not None and generation_of(record) is not None:
+            return _recorded_file(d, record.get("meta", {}).get("media_path"),
+                                  record["provenance"]["study_media"].get("byte_length"))
+        if record is None and (kept := _read_record(d, SOURCE_RECORD)) is not None:
+            return _recorded_file(d, kept.get("file"), kept.get("byte_length"))
+    except ValueError:
+        # Unreadable record: a study with run folders cannot say which is current.
+        if (d / GENERATIONS).is_dir():
+            return None
+    return _root_media(d)
 
 
 def resolve_relpath(slug: str, rel: str) -> Path:
@@ -310,19 +436,18 @@ def resolve_relpath(slug: str, rel: str) -> Path:
 # lives ON DISK so a crashed helper leaves honest state, never an
 # in-memory-only lie. States: running | done | failed.
 
-def _replace(source, target):
-    import time
-    for attempt in range(50):
+def _replace(source, target, attempts: int = 50):
+    for attempt in range(attempts):
         try:
             os.replace(source, target)
             return
         except PermissionError:                      # Windows readers may briefly hold the old file open
-            if attempt == 49:
+            if attempt == attempts - 1:
                 raise
-            time.sleep(0.002)
+            time.sleep(min(0.002 * (1 + attempt // 50), 0.05))
 
 
-def _write_atomic(path: Path, data: str | bytes) -> None:
+def _write_atomic(path: Path, data: str | bytes, *, attempts: int = 50, flush: bool = False) -> None:
     import tempfile
     mode, encoding = ("wb", None) if isinstance(data, bytes) else ("w", "utf-8")
     temporary = None
@@ -331,7 +456,10 @@ def _write_atomic(path: Path, data: str | bytes) -> None:
                                          suffix=".part", delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(data)
-        _replace(temporary, path)
+            if flush:
+                stream.flush()
+                os.fsync(stream.fileno())
+        _replace(temporary, path, attempts)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -421,10 +549,209 @@ def render_dir(render_id: str) -> Path:
 # Breakdown persistence
 # ---------------------------------------------------------------------------
 
+LOCK_WAIT_S = 30.0
+_LOCKS_WORK: set[str] = set()  # workspaces where a second handle was refused
+
+
+@contextmanager
+def _record_lock(slug: str) -> Iterator[Path]:
+    """Hold the one writer lock on a study's record, across processes.
+
+    The operating system releases it when the holder exits or is killed.
+    Held for a load, a change and a replace; a commit also re-reads its
+    video. Never held while downloading, measuring or calling a peer.
+    """
+    from myzing.model_fetch import _try_lock, _unlock
+
+    d = breakdown_dir(slug)
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / ".commit.lock"
+    deadline = time.monotonic() + LOCK_WAIT_S
+    with path.open("a+b") as stream:
+        while not _try_lock(stream):
+            if time.monotonic() >= deadline:
+                raise StudyBusy(
+                    f"study '{slug}' is being saved by another process, or its folder does not support "
+                    "file locks; nothing was changed - try again, and keep the Zing workspace on a local disk"
+                )
+            time.sleep(0.05)
+        try:
+            root = str(breakdowns_root())
+            if root not in _LOCKS_WORK:
+                with path.open("a+b") as second:
+                    if _try_lock(second):
+                        _unlock(second)
+                        raise StudyBusy(
+                            f"{root} is on storage that ignores file locks, so two Zing processes could "
+                            "overwrite each other; nothing was changed - use a workspace on a local disk"
+                        )
+                _LOCKS_WORK.add(root)
+            yield d
+        finally:
+            _unlock(stream)
+
+
+def _read_record(d: Path, name: str = "breakdown.json") -> dict[str, Any] | None:
+    """A stored record as a dict, or None when there is none.
+
+    Raises ValueError for a damaged file and OSError for one that stays
+    unreadable, so neither is ever mistaken for "no study here".
+    """
+    for attempt in range(50):
+        try:
+            data = json.loads((d / name).read_bytes().decode("utf-8"))
+            break
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except PermissionError:  # Windows: a replace is in progress
+            if attempt == 49:
+                raise
+            time.sleep(0.002)
+    if not isinstance(data, dict):
+        raise ValueError(f"{name} is not a JSON object")
+    return data
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def refuse_other_source(slug: str, source_url: str, record: dict[str, Any] | None = None) -> None:
+    """Two URLs can share a folder: YouTube ids differ by letter case, folder
+    names do not. Refuse the second instead of replacing the first study."""
+    mine = _url_identity(source_url)
+    if mine is None:
+        return
+    if record is None:
+        try:
+            d = breakdown_dir(slug)
+            record = _read_record(d) or _read_record(d, SOURCE_RECORD)
+        except ValueError:
+            return  # damaged: it names no source to protect
+    meta = (record or {}).get("meta")
+    stored = meta.get("source_url") if isinstance(meta, dict) else (record or {}).get("source_url")
+    other = _url_identity(stored) if isinstance(stored, str) else None
+    if other is not None and other[0] == mine[0] and other != mine:
+        raise ValueError(
+            f"source_conflict: '{slug}' already holds a study of {stored}, a different video whose id "
+            "gives the same folder name. That study is unchanged; study this one in another --workspace"
+        )
+
+
+def publish_source(slug: str, source_url: str, media: Path) -> None:
+    """Make a finished download the one later trims of ``source_url`` reuse."""
+    with _record_lock(slug) as d:
+        record = {"schema": 1, "source_url": source_url, "file": media.relative_to(d).as_posix(),
+                  "byte_length": media.stat().st_size}
+        _write_atomic(d / SOURCE_RECORD, json.dumps(record, indent=2) + "\n", flush=True)
+
+
+def _check_run(d: Path, record: dict[str, Any]) -> None:
+    """Every file the record names exists in its own run folder, and the
+    video still has the bytes that were measured."""
+    folder = study_folder(d, record)
+    media, marker = record["meta"]["media_path"], record["provenance"]["study_media"]
+    if marker.get("external"):
+        path = Path(media) if Path(media).is_file() else None
+    else:
+        path = _recorded_file(d, media, marker.get("byte_length"))
+    if path is None or (path.parent != folder and not marker.get("external")):
+        raise ValueError("the studied video is missing or changed size during the study")
+    if _sha256(path) != marker.get("sha256"):
+        raise ValueError("the studied video changed during the study; wait for writes to finish and study it again")
+    named = [shot["keyframe"] for shot in record["shots"] if shot.get("keyframe")]
+    if "caption_geometry" in record["provenance"]:
+        named.append((folder / "caption-geometry.json").relative_to(d).as_posix())
+    for name in named:
+        if not (d / name).is_file() or folder not in (d / name).parents:
+            raise ValueError(f"a file this study names is missing: {name}")
+
+
+def _flush_folder(folder: Path) -> None:
+    """Push the run's files to disk before a record names them (best effort)."""
+    for path in folder.rglob("*"):
+        try:
+            if path.is_file():
+                with path.open("rb+") as stream:
+                    os.fsync(stream.fileno())
+        except OSError:
+            continue  # e.g. a read-only copy; the bytes were still verified
+
+
+def place_in_generation(b: Breakdown, folder: Path) -> None:
+    """Point a finished run's relative paths at its own folder."""
+    prefix = f"{GENERATIONS}/{folder.name}/"
+    if not Path(b.meta.media_path).is_absolute():
+        b.meta.media_path = prefix + b.meta.media_path
+    for shot in b.shots:
+        if shot.keyframe:
+            shot.keyframe = prefix + shot.keyframe
+
+
+def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
+    """Make a finished run (see ``new_generation``) the current study.
+
+    Replacing breakdown.json is the only step that changes what readers see.
+    If anything raises before or during it, the earlier study is untouched.
+    Nothing after it can fail the study or remove a file.
+    """
+    slug = validate_slug(slug)
+    folder = study_folder(breakdown_dir(slug), b)
+    (folder / "breakdown.md").write_text(markdown, encoding="utf-8")
+    _flush_folder(folder)
+    with _record_lock(slug) as d:
+        json_path = d / "breakdown.json"
+        try:
+            prior = _read_record(d)
+            damaged = False
+        except ValueError:
+            prior, damaged = None, True
+        if prior is not None:
+            refuse_other_source(slug, b.meta.source_url, prior)
+            _carry_judgment(b, prior)
+        payload = b.to_json(indent=2) + "\n"
+        _check_run(d, json.loads(payload))
+        if damaged:
+            shutil.copyfile(json_path, d / f"breakdown.json.damaged-{folder.name}")
+        elif prior is not None:
+            _copy_backup(json_path, d / "breakdown.json.bak")
+        _write_atomic(json_path, payload, attempts=700, flush=True)  # about 10 s of retries
+        try:
+            _write_atomic(d / "breakdown.md", markdown)
+        except OSError as exc:
+            b.warnings.append(f"study saved, but the breakdown.md copy could not be updated: {exc}; "
+                              f"read {GENERATIONS}/{folder.name}/breakdown.md")
+    return d
+
+
+def _carry_judgment(b: Breakdown, prior: dict[str, Any]) -> None:
+    """Judgment is the user's AI's work; a re-study keeps it and says which
+    run it was written about."""
+    provenance = prior.get("provenance") if isinstance(prior.get("provenance"), dict) else {}
+    if provenance.get("judgment_history"):
+        b.provenance["judgment_history"] = provenance["judgment_history"]
+    if b.judgment or not isinstance(prior.get("judgment"), dict) or not prior["judgment"]:
+        return
+    b.judgment = prior["judgment"]
+    try:
+        earlier = generation_of(prior) or "legacy"
+    except ValueError:
+        earlier = "unknown"
+    known = provenance.get("judgment_origin")
+    known = known if isinstance(known, dict) else {}
+    b.provenance["judgment_origin"] = {
+        section: known.get(section, {"generation": earlier, "bound": False}) for section in b.judgment}
+
+
 def save_breakdown(
     b: Breakdown, slug: str | None = None, markdown: str | None = None
 ) -> Path:
-    """Write a Breakdown to the workspace; returns its directory.
+    """Write a whole Breakdown that has no run folder; returns its directory.
+
+    For records made without the study engine (fixtures, seeded examples).
+    The engine uses ``commit_study``; everything else that touches a stored
+    study uses ``annotate_study`` or ``save_judgment``.
 
     - ``slug`` defaults to ``slug_for(meta.source_url)``; an explicit slug
       is caller input and gets the full ``validate_slug`` treatment.
@@ -433,10 +760,13 @@ def save_breakdown(
     - ``markdown``, when given, is written as breakdown.md.
     """
     slug = validate_slug(slug) if slug else slug_for(b.meta.source_url)
-    d = breakdown_dir(slug)
-    d.mkdir(parents=True, exist_ok=True)
-    json_path = d / "breakdown.json"
+    with _record_lock(slug) as d:
+        _save_whole(d, b, markdown)
+    return d
 
+
+def _save_whole(d: Path, b: Breakdown, markdown: str | None = None) -> None:
+    json_path = d / "breakdown.json"
     if json_path.exists():
         if not b.judgment:
             try:
@@ -450,7 +780,6 @@ def save_breakdown(
     _write_breakdown_json(d, b)
     if markdown is not None:
         _write_atomic(d / "breakdown.md", markdown)
-    return d
 
 
 def _write_breakdown_json(d: Path, b: Breakdown) -> None:
@@ -462,28 +791,99 @@ def load_breakdown(slug: str) -> Breakdown:
     """Load a stored Breakdown. Raises FileNotFoundError with the looked-up
     path when the slug has no breakdown (the caller turns this into an
     actionable message)."""
-    json_path = breakdown_dir(validate_slug(slug)) / "breakdown.json"
-    if not json_path.is_file():
+    d = breakdown_dir(validate_slug(slug))
+    record = _read_record(d)
+    if record is None:
         raise FileNotFoundError(
-            f"no breakdown for slug '{slug}' (looked in {json_path})"
+            f"no breakdown for slug '{slug}' (looked in {d / 'breakdown.json'})"
         )
-    return Breakdown.from_json(json_path.read_text(encoding="utf-8"))
+    return Breakdown.from_dict(record)
 
 
-def save_judgment(slug: str, judgment: dict[str, Any]) -> Breakdown:
+def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> Path:
+    """Add provenance to the stored study that ``b`` came from.
+
+    Only these fields change, on the record as it is now, so a judgment saved
+    meanwhile survives. Raises StudyReplaced if a newer study is current: a
+    note about one video never lands on another.
+    """
+    b.provenance.update(provenance)
+    with _record_lock(slug) as d:
+        if generation_of(b) is None:  # not from the engine: there is no run to match
+            _save_whole(d, b)
+            return d
+        current = load_breakdown(slug)
+        if generation_of(current) != generation_of(b):
+            raise StudyReplaced(f"'{slug}' was studied again meanwhile; the newer study is unchanged")
+        current.provenance.update(provenance)
+        _write_breakdown_json(d, current)
+    return d
+
+
+def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = None) -> Breakdown:
     """Merge judgment into a stored Breakdown and persist it.
 
     Top-level keys are sections; each provided section replaces the stored
     one wholesale (no deep merge — deep merges rot silently). Returns the
     updated Breakdown.
+
+    ``generation`` names the run the judgment is about. If a re-study has
+    replaced that run, the judgment goes to ``provenance.judgment_history``
+    instead of becoming advice about the new video.
     """
     if not isinstance(judgment, dict):
         raise TypeError(f"judgment must be a dict of sections, got {type(judgment).__name__}")
     validate_slug(slug)
-    b = load_breakdown(slug)
-    b.judgment.update(judgment)
-    _write_breakdown_json(breakdown_dir(slug), b)
+    load_breakdown(slug)  # an unknown slug must not create a folder
+    with _record_lock(slug) as d:
+        b = load_breakdown(slug)
+        current = generation_of(b)
+        if generation and generation != current:
+            b.provenance.setdefault("judgment_history", []).append(
+                {"generation": generation, "judgment": judgment})
+        else:
+            b.judgment.update(judgment)
+            if current:
+                b.provenance.setdefault("judgment_origin", {}).update(
+                    {section: {"generation": current, "bound": bool(generation)} for section in judgment})
+        _write_breakdown_json(d, b)
     return b
+
+
+def retained_runs() -> tuple[int, int]:
+    """(folders, bytes) of study runs that no current record names: earlier
+    studies, and runs that failed or were killed. Bytes shared with a current
+    study through a hard link are not counted, nor are the small stills in
+    ``frames/``."""
+    kept: dict[tuple[int, int], int] = {}
+    current: set[tuple[int, int]] = set()
+    folders = 0
+    for d in sorted(breakdowns_root().glob("*")):
+        root = d / GENERATIONS
+        if not root.is_dir():
+            continue
+        named = None
+        try:
+            if (record := _read_record(d)) is not None:
+                named = generation_of(record)
+            elif (kept_source := _read_record(d, SOURCE_RECORD)) is not None:
+                named = PurePosixPath(str(kept_source.get("file"))).parent.name
+        except (OSError, ValueError):
+            pass
+        for folder in root.iterdir():
+            folders += folder.name != named
+            for path in folder.glob("*"):
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                if not path.is_file():
+                    continue
+                if folder.name == named:
+                    current.add((stat.st_dev, stat.st_ino))
+                else:
+                    kept[stat.st_dev, stat.st_ino] = stat.st_size
+    return folders, sum(size for identity, size in kept.items() if identity not in current)
 
 
 def list_breakdowns() -> list[dict[str, Any]]:
@@ -520,8 +920,10 @@ def list_breakdowns() -> list[dict[str, Any]]:
                 index.append({"slug": d.name, "error": "no breakdown.json"})
             continue
         try:
-            raw = json.loads(json_path.read_text(encoding="utf-8"))
+            raw = _read_record(d) or {}
             meta = raw.get("meta", {})
+            media = (_recorded_file(d, meta.get("media_path"), raw["provenance"]["study_media"].get("byte_length"))
+                     if generation_of(raw) else _root_media(d))
             index.append({
                 "slug": d.name,
                 "platform": meta.get("platform", ""),
@@ -531,7 +933,7 @@ def list_breakdowns() -> list[dict[str, Any]]:
                 "source_url": meta.get("source_url", ""),
                 "shots": len(raw.get("shots", [])),
                 "words": len(raw.get("words", [])),
-                "has_media": find_media(d.name) is not None,
+                "has_media": media is not None,
                 "judgment_sections": sorted(raw.get("judgment", {})),
             })
         except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:

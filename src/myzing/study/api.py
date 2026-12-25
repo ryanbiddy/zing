@@ -35,6 +35,7 @@ from . import report
 from . import shots as shots_mod
 from . import transcribe as transcribe_mod
 from . import transitions as transitions_mod
+from .proc import MediaError
 
 
 def study(
@@ -93,6 +94,11 @@ def study(
             **{k: v for k, v in dict(ref_start=ref_start, ref_end=ref_end, reference_range=reference_range,
                                      analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side).items() if v is not None}
         )
+        if source_hash and ing.source_sha256 and ing.source_sha256 != source_hash:
+            raise MediaError(f"{Path(source).name} changed while it was being copied; "
+                             "wait for writes to finish and study it again")
+        if ing.study_media and not ing.meta.duration > 0 and storage.find_media(ing.slug):
+            raise MediaError("the new copy of this video has no measurable duration; the earlier study is unchanged")
         warnings: list[str] = list(ing.warnings)
         # A-S6: ingest provenance (kept-media evidence) merges first so
         # stage provenance never masks how the media was obtained.
@@ -272,11 +278,16 @@ def study(
             warnings=warnings,
             provenance=provenance,
         )
-        storage.save_breakdown(
-            breakdown,
-            slug=ing.slug,
-            markdown=report.render_markdown(breakdown),
-        )
+        if ing.study_media:
+            provenance["study_media"] = ing.study_media
+            storage.place_in_generation(breakdown, ing.breakdown_dir)
+            storage.commit_study(breakdown, ing.slug, report.render_markdown(breakdown))
+        else:
+            storage.save_breakdown(
+                breakdown,
+                slug=ing.slug,
+                markdown=report.render_markdown(breakdown),
+            )
         return breakdown
 
 

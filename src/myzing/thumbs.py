@@ -786,8 +786,9 @@ def generate_thumbnails(
         raise ThumbnailError(
             f"no studied video named '{slug}' - run 'zing study <video>' first"
         ) from exc
-    media_path = storage.find_media(slug)
-    if media_path is None and breakdown.meta.media_path:
+    media_path = storage.study_media(slug, breakdown)
+    marker = breakdown.provenance.get("study_media") or {}
+    if media_path is None and breakdown.meta.media_path and (not marker or marker.get("external")):
         candidate = storage.resolve_relpath(slug, breakdown.meta.media_path)
         if candidate.is_file():
             media_path = candidate

@@ -147,7 +147,7 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
                     raise ValueError(f"invalid shot intervals: {problem or 'overlap/order'}")
                 previous = shot.end
             item.shots = planning_shots(b)
-            geometry_path = path.parent / "caption-geometry.json"
+            geometry_path = storage.study_folder(path.parent, b) / "caption-geometry.json"
             if geometry_path.is_file():
                 from myzing.study.caption_geometry import CaptionGeometry
                 geometry = CaptionGeometry.from_dict(json.loads(geometry_path.read_text(encoding="utf-8-sig")))
@@ -164,8 +164,8 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
             if raw.get("dead_air_count") and not item.dead_air:
                 item.warnings.append("Study reports a dead-air count without intervals; no silence spans inferred.")
             # Optional user-saved map beside a study, in that source's coordinates.
-            audio_path = path.parent / "audio-map.json"
-            if audio_path.is_file():
+            audio_path = audio_map_path(path.parent, b, item.warnings)
+            if audio_path is not None:
                 audio = AudioMap.from_dict(json.loads(audio_path.read_text(encoding="utf-8-sig")))
                 audio_source = Path(relocate(audio.source, root, roots))
                 if not audio_source.is_absolute():
@@ -205,6 +205,23 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
             item.words, item.shots, item.keepers, item.dead_air = [], [], [], []
             item.warnings.append(f'{asset.id}: {exc}. Review timestamps or run zing study "{source}" --raw.')
     return result, notes
+
+
+def audio_map_path(folder: Path, b: Breakdown, warnings: list[str]) -> Path | None:
+    """The audio map for this study: its own, else one saved beside
+    breakdown.json, unless that one describes an earlier run's video."""
+    own, beside = storage.study_folder(folder, b) / "audio-map.json", folder / "audio-map.json"
+    if own.is_file():
+        return own
+    if own == beside or not beside.is_file():
+        return None
+    source = json.loads(beside.read_text(encoding="utf-8-sig")).get("source")
+    measured = (folder / source).resolve() if isinstance(source, str) else None
+    zing_copy = measured is not None and measured.is_relative_to(folder.resolve())
+    if zing_copy and measured != (folder / b.meta.media_path).resolve():
+        warnings.append("Ignored an audio map made for an earlier study of this video; run the audio analysis again to use one.")
+        return None
+    return beside
 
 
 def audio_duration_notes(audio_seconds: float, video_seconds: float) -> list[str]:

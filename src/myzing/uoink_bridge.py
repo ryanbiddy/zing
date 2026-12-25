@@ -650,7 +650,7 @@ def _container_title(path) -> str | None:
     return title or None
 
 
-def note_title(slug: str) -> tuple[str, str]:
+def note_title(slug: str, breakdown=None) -> tuple[str, str]:
     """(best real title, its source) for a pushed breakdown note.
 
     Order: the Uoink corpus item's title (recorded when the project resolved
@@ -658,8 +658,8 @@ def note_title(slug: str) -> tuple[str, str]:
     container's title tag; the project name; the file name; the slug.
     """
     try:
-        breakdown = storage.load_breakdown(slug)
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        breakdown = breakdown or storage.load_breakdown(slug)
+    except (OSError, ValueError, KeyError, TypeError):
         return slug, "slug"
     meta, provenance = breakdown.meta, breakdown.provenance or {}
     reference = provenance.get("project_reference") if isinstance(provenance.get("project_reference"), dict) else {}
@@ -697,7 +697,13 @@ def push_breakdown(slug: str) -> dict[str, Any]:
         storage.validate_slug(slug)  # F-02: slugs are caller input, never paths
     except storage.SlugError as e:
         return _err(f"invalid slug: {e} - use a slug from list_breakdowns()")
-    md_path = storage.breakdown_dir(slug) / "breakdown.md"
+    md_path, breakdown = storage.breakdown_dir(slug) / "breakdown.md", None
+    try:
+        # The text and the title below come from one record.
+        breakdown = storage.load_breakdown(slug)
+        md_path = storage.study_folder(md_path.parent, breakdown) / "breakdown.md"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no usable record: the note falls back to the slug as its title
     if not md_path.is_file():
         return _err(
             f"no breakdown.md for slug '{slug}' - study the video first "
@@ -706,7 +712,7 @@ def push_breakdown(slug: str) -> dict[str, Any]:
     text = md_path.read_text(encoding="utf-8")
 
     # A Uoink-kept file is named media.mp4, so its stem is not a title.
-    best, title_source = note_title(slug)
+    best, title_source = note_title(slug, breakdown)
     title = f"Zing breakdown: {redact(best)[:200]}"
 
     try:

@@ -169,8 +169,10 @@ def test_real_ingest_replaces_same_length_stale_cache_without_fetch(project, han
         cached = storage.media_target(slug, ".mp4")
     cached.write_bytes(b"x" * resolved.byte_length)
     attachment = study_reference(project)
-    assert api.hash_file(cached) == resolved.sha256
     data = json.loads(Path(attachment["breakdown_path"]).read_text())
+    studied = Path(attachment["breakdown_path"]).parent / data["meta"]["media_path"]
+    assert api.hash_file(studied) == resolved.sha256
+    assert cached.read_bytes() == b"x" * resolved.byte_length  # stale, unused and left alone
     assert data["meta"]["duration"] == 12
     assert data["provenance"]["project_reference"]["refetch"] is False
 

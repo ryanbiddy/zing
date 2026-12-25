@@ -159,8 +159,9 @@ def test_local_file_ingest(zing_workspace, tmp_path, monkeypatch):
     assert result.slug == storage.slug_for(str(src))
     assert result.media_path.name == "media.mp4"
     assert result.media_path.is_file()
-    assert result.breakdown_dir == storage.breakdown_dir(result.slug)
-    assert storage.find_media(result.slug) == result.media_path
+    assert result.breakdown_dir.parent == storage.breakdown_dir(result.slug) / "gen"
+    assert result.media_path.parent == result.breakdown_dir
+    assert storage.find_media(result.slug) is None  # not current until the study is saved
     m = result.meta
     assert m.platform == "file"
     assert m.title == "take one"
@@ -286,7 +287,7 @@ def test_foreign_codec_webm_is_normalized_to_single_mp4(
 
     assert result.media_path.name == "media.mp4"
     assert not (result.breakdown_dir / "media.webm").exists()  # original replaced
-    assert storage.find_media(result.slug) == result.media_path
+    assert [p.name for p in result.breakdown_dir.iterdir()] == ["media.mp4"]
     assert any("re-encoded to H.264" in w for w in result.warnings)
 
 

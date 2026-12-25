@@ -397,8 +397,10 @@ def _record_engagement_if_earned(breakdown: Any, slug: str) -> None:
     receipt = engagement.record_opened(
         source_handoff["source_ref"], source_handoff["sha256"]
     )
-    breakdown.provenance["engagement"] = receipt
-    storage.save_breakdown(breakdown, slug=slug)
+    try:
+        storage.annotate_study(slug, breakdown, engagement=receipt)
+    except storage.StudyReplaced:
+        pass  # the receipt is in the engagement spool; a newer study is not ours to edit
 
 
 ENGINE_MISSING = (
@@ -814,7 +816,11 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
             hint=hint,
         )
     try:
-        b = storage.load_breakdown(slug)
+        # The base folder and the paths come from one record, so a study that
+        # lands while we answer cannot pair these shots with another's frames.
+        base, data = storage.served_view(
+            storage.breakdown_dir(slug), storage.load_breakdown(slug).to_dict()
+        )
     except FileNotFoundError:
         if state == "failed":
             return {
@@ -827,14 +833,11 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
         return {**_missing_slug_err(slug), "state": "absent"}
     except (OSError, ValueError) as e:
         return {**_err(f"could not read breakdown '{slug}': {e}"), "state": "failed"}
-    data = b.to_dict()
     if detail == "summary":
         data = _summarize_breakdown(data)
-    # Paths inside a Breakdown (meta.media_path, shots[].keyframe) are
-    # relative to the breakdown's own directory (portable on disk) — but an
-    # MCP client only sees this JSON, so serve the base dir alongside or
-    # those paths are dead ends for filesystem-capable clients.
-    b_dir = str(storage.breakdown_dir(slug))
+    # An MCP client only sees this JSON, so serve the folder its relative
+    # paths (meta.media_path, shots[].keyframe) start from alongside.
+    b_dir = str(base)
     if state == "failed":
         # The most recent (re-)study failed but an earlier study succeeded:
         # serve that last-good measurement, explicitly marked, so the
@@ -901,7 +904,11 @@ def h_save_judgment(
     judgment: dict[str, Any],
     section: str = "study",
     model: str = "",
+    generation: str = "",
 ) -> dict[str, Any]:
+    # ``generation`` (optional): provenance.study_media.generation from the
+    # breakdown that was judged. A judgment of a study that has since been
+    # replaced is then kept as history instead of describing the new video.
     bad = _check_slug(slug)
     if bad:
         return bad
@@ -938,9 +945,12 @@ def h_save_judgment(
     body["_meta"] = stamp
 
     try:
-        updated = storage.save_judgment(slug, {section: body})
+        updated = storage.save_judgment(slug, {section: body}, generation or None)
+        superseded = bool(generation) and storage.generation_of(updated) != generation
     except FileNotFoundError as e:
         return _err(f"{e} - study the video first (study_video)")
+    except (OSError, ValueError) as e:
+        return _err(f"judgment not saved: {e}")
     receipt: dict[str, Any] = {
         "slug": slug,
         "section_written": section,
@@ -948,7 +958,14 @@ def h_save_judgment(
         "prompt_version": prompt_version,
         "path": str(storage.breakdown_dir(slug) / "breakdown.json"),
     }
-    if section == "direct":
+    if superseded:
+        receipt["superseded"] = True
+        receipt["hint"] = (
+            "this video was studied again after the breakdown you judged; your "
+            "judgment is kept in provenance.judgment_history and the current "
+            "study is unchanged - read get_breakdown again to judge it"
+        )
+    elif section == "direct":
         # S3: a direction judgment renders to the file a creator reads.
         # The judgment is already saved — a render failure must not
         # pretend otherwise, so it degrades to an honest note.
@@ -1631,11 +1648,11 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
         return bad
     try:
         b = storage.load_breakdown(slug)
+        media = storage.study_media(slug, b)
     except FileNotFoundError:
         return _missing_slug_err(slug)
-    except ValueError as e:  # corrupt breakdown.json stays errors-as-data
+    except (OSError, ValueError) as e:  # corrupt breakdown.json stays errors-as-data
         return _err(str(e))
-    media = storage.find_media(slug)
     if media is None:
         return _err(
             f"breakdown '{slug}' exists but its media file is gone "

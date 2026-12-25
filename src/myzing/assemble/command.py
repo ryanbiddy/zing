@@ -58,10 +58,7 @@ def run(argv: list[str]) -> int:
             else:
                 from myzing.assemble.word_retry import local_word_retry
 
-                media = storage.find_media(args.slug)
-                if media is None:
-                    raise AssembleError(f"no stored media for '{args.slug}' - re-run 'zing study' first")
-                result = draft_for_slug(args.slug, direction, retry_word_timing=local_word_retry(
+                result = draft_for_slug(args.slug, direction, word_retry_for=lambda media: local_word_retry(
                     media, args.retry_word_timing_model,
                 ))
             target = storage.breakdown_dir(args.slug) / "draft-edl.json"
