@@ -24,6 +24,13 @@ search system fonts or download missing files. Match reuses the saved geometry
 and media; it does not rerun OCR or change the breakdown's judgment. The media
 SHA-256 must agree with the geometry's recorded hash.
 
+If the font host has a server error or the connection drops, fetch waits a few
+seconds and tries that file again, for up to about 90 seconds per file. It does
+not retry a missing file (404), a file whose hash is wrong, or an address your
+computer cannot find, which can mean you are offline. When it gives up it names
+the font and the address. Fonts it already saved are kept, so run the same command again
+to get the rest.
+
 ## Library and provenance
 
 Anton and IBM Plex Sans are bundled. The remaining files are cached under
@@ -148,7 +155,7 @@ $env:ZING_TEST_FETCH_FONTS = "1"
 $env:ZING_FONT_TEST_REPORT = "$PWD/zing-workspace/p8-accuracy"
 uv run --frozen pytest -q tests/test_font_match_ffmpeg.py
 $env:ZING_REQUIRE_FFMPEG = "1"
-uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 465
+uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 467
 ```
 
 Reruns are deterministic with the same files and runtime versions; different

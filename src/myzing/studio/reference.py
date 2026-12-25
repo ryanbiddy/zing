@@ -29,7 +29,7 @@ def quick_read(source, **trim):
         # its Python finally blocks run. The process supervisor first reaps
         # every owned child, then this temporary sample can be removed safely.
         with tempfile.TemporaryDirectory(prefix="zing-reference-") as workspace:
-            run_owned([sys.executable, "-m", __name__], json.dumps({"source": source, "workspace": workspace, **trim}),
+            run_owned([sys.executable, "-P", "-m", __name__], json.dumps({"source": source, "workspace": workspace, **trim}),
                       cancel=cancel, progress=receive)
     except Cancelled:
         result["warnings"].append(f"Reference quick read reached its {BUDGET_SECONDS}s limit; unfinished measurements are unknown.")

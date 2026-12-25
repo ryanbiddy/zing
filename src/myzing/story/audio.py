@@ -12,6 +12,7 @@ from array import array
 from pathlib import Path
 
 from myzing.factory.tools import ffmpeg, run
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from . import StoryError
 from .contract import cue_time, local_photo
@@ -221,7 +222,7 @@ def _music_samples(directory: Path, music: dict, timings: dict, scratch: Path,
 def _decode_music(source, timings, scratch, rate, channels):
     decoded = scratch / "music.wav"
     run(ffmpeg(), "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
-        "-stream_loop", "-1", "-i", source,
+        "-format_whitelist", MEDIA_DEMUXERS, "-stream_loop", "-1", "-i", source,
         "-t", timings["duration"], "-vn", "-ac", channels, "-ar", rate,
         "-c:a", "pcm_s16le", "-threads", 1, decoded, capture_output=True,
         timeout=60 + timings["duration"] * 2)

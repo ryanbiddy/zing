@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 from pathlib import Path
 
+from myzing.study.proc import MEDIA_DEMUXERS
+
 LIMIT_SECONDS = 60
 
 
@@ -126,7 +128,7 @@ def _vfr_window(source, start, end, origin=0.):
     import tempfile
     import threading
     from myzing.study.proc import MediaError
-    command = ["ffprobe", "-v", "error", "-select_streams", "v:0",
+    command = ["ffprobe", "-v", "error", "-format_whitelist", MEDIA_DEMUXERS, "-select_streams", "v:0",
                "-read_intervals", f"{start+origin}%{end+origin+1}",
                "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", str(source)]
     first, last, count = None, None, 0
