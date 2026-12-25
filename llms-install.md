@@ -69,7 +69,7 @@ Run `zing connect` to list apps or `zing connect claude-desktop` to print a conf
 
 The server command is `zing serve-mcp`, with stdio transport. It requires the
 `mcp` extra. Prefer the config printed above: it uses this environment's exact
-Python interpreter with `-m myzing.cli serve-mcp`, which avoids client PATH
+Python interpreter with `-P -m myzing.cli serve-mcp`, which avoids client PATH
 problems. Merge only Zing's entry into the client's existing settings, preserve
 other servers, and give that entry the `ZING_HOME` and `UOINK_URL` values above.
 Use the resolved absolute workspace path, not a shell expression in JSON.

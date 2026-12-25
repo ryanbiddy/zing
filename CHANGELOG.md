@@ -17,6 +17,9 @@ These notes cover changes from PRs #401 through #611, newest first.
   over loud music used to be dropped with no sign. The times are in the
   terminal, `zing factory status` and the dashboard.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
+- Ignore programs and Python modules that sit in the folder you run Zing from. If your
+  AI app starts Zing with `python -m myzing.cli`, run `zing connect` again and replace the
+  saved entry so it gets the same protection.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - On Windows, keep other programs from listening on the factory dashboard's port while it is open.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep

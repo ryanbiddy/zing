@@ -216,7 +216,7 @@ def server_entry() -> dict:
     if home:
         env["ZING_HOME"] = str(Path(home).expanduser().absolute())
     return {"command": str(Path(sys.executable).absolute()),  # Keep venv symlinks.
-            "args": ["-m", "myzing.cli", "serve-mcp"], "env": env}
+            "args": ["-P", "-m", "myzing.cli", "serve-mcp"], "env": env}
 
 
 def deeplink(client: str) -> str:
