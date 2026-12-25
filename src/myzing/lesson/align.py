@@ -9,6 +9,7 @@ import wave
 from pathlib import Path
 
 from myzing.factory.tools import ffmpeg, run
+from myzing.study.proc import MEDIA_DEMUXERS
 from . import LessonError
 
 
@@ -28,6 +29,8 @@ def align(directory, lesson, recording, human):
             "error",
             "-protocol_whitelist",
             "file,pipe",
+            "-format_whitelist",
+            MEDIA_DEMUXERS,
             "-i",
             Path(recording).resolve(),
             "-ac",
