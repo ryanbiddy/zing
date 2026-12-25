@@ -93,10 +93,10 @@ def test_a_playlist_renamed_to_mp4_is_refused(tmp_path, monkeypatch):
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
 def test_less_common_audio_files_still_open(tmp_path):
     from myzing.audio.media import decode_mono
-    for ending in ("caf", "au", "w64", "ac3", "wv", "tta", "voc", "sox", "sf"):
+    for ending in ("caf", "au", "w64", "ac3", "wv", "tta", "voc", "sox", "sf", "loas"):
         song = tmp_path / f"song.{ending}"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", *(
-            ["-f", "ircam"] if ending == "sf" else []), str(song)], check=True)
+            {"sf": ["-f", "ircam"], "loas": ["-c:a", "aac", "-f", "latm"]}.get(ending, [])), str(song)], check=True)
         assert len(decode_mono(song)[0]) > 20_000, ending
     # FFmpeg reads these two but cannot write them.
     tone = bytes(range(0, 100, 2)) * 441
