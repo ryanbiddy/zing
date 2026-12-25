@@ -66,11 +66,17 @@ def moment_words(words: list[dict], start: float, end: float, off: float) -> lis
     out = []
     for w in words:
         if start < (w["s"] + w["e"]) / 2 < end:             # most of the word is heard in the cut
-            w = {**w, "s": w["s"] - off, "e": w["e"] - off}
-            if out and w["w"].startswith(",") and re.match(r"^,\d", w["w"]) and out[-1]["w"].rstrip(",").isdigit():
-                out[-1]["w"] += w["w"]                      # "18" ",000" -> "18,000"
-                out[-1]["e"] = w["e"]
-                continue
+            out.append({**w, "s": w["s"] - off, "e": w["e"] - off})
+    return joined(out)
+
+
+def joined(words: list[dict]) -> list[dict]:
+    """The words as captions show them: "18" ",000" is one number."""
+    out = []
+    for w in words:
+        if out and re.match(r"^,\d", w["w"]) and out[-1]["w"].rstrip(",").isdigit():
+            out[-1] = {**out[-1], "w": out[-1]["w"] + w["w"], "e": w["e"]}
+        else:
             out.append(w)
     return out
 
@@ -149,7 +155,6 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
             **({"spans": spans} if len(spans) > 1 else {})}
     (d / "words.json").write_text(json.dumps(info, indent=0), encoding="utf-8")
     (d / "words-heard.json").unlink(missing_ok=True)
-    (d / "word-fixes.json").unlink(missing_ok=True)
     cams(d)
     return info
 

@@ -427,13 +427,15 @@ def test_a_project_from_an_older_version_gets_its_edges_checked(root):
     assert moments(root, first) == [first]                      # from the pick again, not from the last result
 
 
-def test_new_word_times_reach_a_clip_that_is_not_cut_yet(root):
+def test_new_word_times_reach_an_old_clip_that_is_not_cut_yet_and_no_other(root):
     first, = moments(root, {"hook": "a", "start": 3717.98, "end": 3719.26})
     pipeline._write(root / "words.json", [{**w, "s": 3717.85} if 3717.8 < w["s"] < 3718 else w for w in REAL_WORDS])
-    again, = moments(root, first)
+    assert moments(root, first) == [first]                      # settled: it keeps its own words
+    older = {k: v for k, v in first.items() if k != "heard"}    # saved by a version that did not keep them
+    again, = moments(root, older)
     assert again["start"] < 3717.85 < first["start"]
     pipeline._write(root / "clip01" / "cams.json", {})          # cut already: finished work is left alone
-    assert moments(root, first) == [first]
+    assert moments(root, older) == [older]
 
 
 def test_no_transcript_no_cut(root):

@@ -30,6 +30,8 @@ SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": 
             "color_temperature": 0.0, "color_tint": 0.0}
 BENCH = 8                                           # the scout also lists up to this many runners-up to make by hand
 TASTE = 12                                          # past Post/No calls the scout learns from
+KEPT = ("The words of this clip changed after its copy and plan were made, so it was not cut again. Your edits are kept. "
+        "To start it over, trim it, or redo its copy and plan.")
 HAND = (3.0, 180.0)                                 # a clip picked by hand: shortest and longest, in seconds
 LAUNCH = {"moments": 2, "shapes": ["16x9", "1x1", "9x16"], "pack": "launch"}   # a launch film is landscape first
 
@@ -80,9 +82,17 @@ def _write(path: Path, value) -> None:
 def _stage(path: Path):
     try:
         return _read(path)
-    except json.JSONDecodeError:
-        path.unlink(missing_ok=True)
+    except json.JSONDecodeError:                    # torn: made again, and the old one kept beside it
+        path.replace(_free(path.with_name(path.name + ".torn")))
         return None
+
+
+def _free(path: Path) -> Path:
+    """This name, or the first numbered one that is not taken."""
+    n, out = 1, path
+    while out.exists():
+        n, out = n + 1, path.with_name(f"{path.name}{n + 1}")
+    return out
 
 
 def init(project: Path, media: Path, *, transcript: Path | None = None, offset: float | None = None, name: str | None = None,
@@ -294,7 +304,7 @@ def _sync_transcript(project: Path, media: Path, cfg: dict, segments: list[dict]
     return segments
 
 
-def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None) -> list[dict]:
+def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None, only: set[int] | None = None) -> list[dict]:
     path = project / "moments.json"
     brief = campaign.read(project)
     mode = cfg.get("mode", "context")
@@ -314,8 +324,10 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
         moments = moments + found[:n]                # clips picked by hand before the scout keep their numbers
         data = {**data, "moments": moments, "bench": found[n:], "scouted": True}
         _write(path, data)
-    # a clip that is not cut yet gets its edges from the words as they are now, whatever an earlier run or version saved
-    todo = {i: scout.picked(m) for i, m in enumerate(moments) if _stage(project / f"clip{i + 1:02d}" / "cams.json") is None}
+    # A clip is settled once: "heard" holds its own words from then on, so nothing done for another clip can change it.
+    # One an older version saved without them, and not cut yet, starts again from its pick.
+    todo = {i: scout.picked(m) for i, m in enumerate(moments) if (not only or i + 1 in only) and "heard" not in m
+            and _stage(project / f"clip{i + 1:02d}" / "cams.json") is None}
     if not todo:
         return moments
     _checkpoint(stop)
@@ -346,11 +358,20 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
                                HAND if m.get("by") == "hand" or m.get("trimmed") else None)
             except scout.Unsure as exc:                 # keep the pick as asked for; this clip stops, the others go on
                 m = {**m, "timing_error": str(exc)}
-        if moments[i].get("snapped") and scout.parts(m) != scout.parts(moments[i]):
-            _forget_answers(project, f"clip{i + 1:02d}")
+        if "heard" in m and _outdated(project, f"clip{i + 1:02d}", m["heard"]):
+            m = {**scout.picked(m), "timing_error": KEPT}
         moments[i] = {**m, "snapped": True}
     _write(path, {**data, "moments": moments})
     return moments
+
+
+def _outdated(project: Path, clip: str, heard: list[dict]) -> bool:
+    """Whether the clip has copy, a plan or answers that were made for other words than these."""
+    d = project / clip
+    if not (d / "post.json").is_file() and not any((project / "answers").glob(f"{clip}-*.json")):
+        return False
+    made_for = _read(d / "words-heard.json") or _read(d / "words.json") or {}
+    return [w["w"] for w in made_for.get("words", [])] != [w["w"] for w in cut.joined(heard)]
 
 
 def _timed(start: float, end: float, words: list[dict], transcript: list[dict]) -> bool:
@@ -491,23 +512,34 @@ def trim(project: Path, clip: str, start, end) -> str:
     if m.get("spans"):
         raise FactoryError(f"{clip} is a film made of several parts; trim it with redo scout instead")
     a, b = check_range(project, start, end)
-    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "scout_start", "scout_end", "timing_error")},
+    data["moments"][i - 1] = {**{k: v for k, v in m.items() if k not in ("snapped", "heard", "scout_start", "scout_end", "timing_error")},
                               "start": a, "end": b, "trimmed": True}
+    _set_aside(project, clip)
     _write(project / "moments.json", data)
-    _forget_answers(project, clip)
-    shutil.rmtree(project / clip, ignore_errors=True)
-    ratings = _read(project / "ratings.json", {})
-    if ratings.pop(clip, None) is not None:
-        _write(project / "ratings.json", ratings)
     return clip
 
 
-def _forget_answers(project: Path, clip: str) -> None:
-    """The clip's words changed, so every judgment on them goes."""
-    for kind in ("plan", "copy", "pick", "context"):
-        Judge(project).forget(f"{clip}-{kind}")
-    for name in ("plan-raw.json", "plan.json", "post.json", "context.json"):
-        (project / clip / name).unlink(missing_ok=True)
+def _set_aside(project: Path, clip: str) -> None:
+    """Move a clip's folder, answers and rating to versions/, so it can be made again without losing anything."""
+    n = 1
+    while (old := project / "versions" / f"{clip}-{n}").exists():
+        n += 1
+    old.parent.mkdir(exist_ok=True)
+    if (project / clip).is_dir():
+        try:
+            (project / clip).rename(old)
+        except OSError as exc:                      # Windows: a video from the folder is open somewhere
+            raise FactoryError(f"{clip} is in use, so nothing was changed. Close its video and try again.") from exc
+        shutil.rmtree(old / "frames", ignore_errors=True)       # pictures taken from cut.mp4, which stays
+    for path in sorted((project / "answers").glob(f"{clip}-*.json")):
+        (old / "answers").mkdir(parents=True, exist_ok=True)
+        path.replace(old / "answers" / path.name)
+    for path in (project / "pending").glob(f"{clip}-*"):
+        path.unlink(missing_ok=True)
+    ratings = _read(project / "ratings.json", {})
+    if clip in ratings:
+        _write(old / "rating.json", ratings.pop(clip))
+        _write(project / "ratings.json", ratings)
 
 
 def _forget_context(d: Path, judge: Judge | None = None) -> None:
@@ -515,9 +547,10 @@ def _forget_context(d: Path, judge: Judge | None = None) -> None:
     (d / "context.json").unlink(missing_ok=True)
 
 
-def _context(d: Path, judge: Judge, say=print, m: dict | None = None) -> None:
+def _context(d: Path, judge: Judge, say=print, m: dict | None = None, again: bool = False) -> None:
+    """Ask what the clip leaves out. ``again`` checks the saved answer still fits, after a new cut."""
     path = d / "context.json"
-    if path.is_file() or not (d / "words.json").is_file() or not (d / "plan.json").is_file():
+    if (path.is_file() and not again) or not (d / "words.json").is_file() or not (d / "plan.json").is_file():
         return
     m = m or load_moments(d.parent)["moments"][int(d.name[4:]) - 1]
     words = _read(d / "words.json")
@@ -527,6 +560,11 @@ def _context(d: Path, judge: Judge, say=print, m: dict | None = None) -> None:
               "text": {"before": spans[0]["text"]["before"], "after": spans[-1]["text"]["after"]}}
     if len(spans) > 1:
         result["spans"] = [{"window": s["window"], "text": s["text"]} for s in spans]
+    if again and path.is_file():
+        saved = _stage(path) or {}
+        if all(saved.get(k) == result.get(k) for k in ("window", "text", "spans")):
+            return
+        _forget_context(d, judge)
     if not any(text.strip() for s in spans for text in s["text"].values()):
         result["skipped"] = "No transcript around this clip."
     else:
@@ -564,8 +602,7 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
         raise FactoryError(m["timing_error"])
     d = project / f"clip{i:02d}"
     task = f"clip{i:02d}"
-    if _stage(d / "cams.json") is None:
-        _forget_context(d, judge)
+    if again := _stage(d / "cams.json") is None:
         say(f"{task}: cutting " + ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in scout.parts(m)))
         cut.cut(d, media, words, m["start"], m["end"], **({"spans": scout.parts(m)} if m.get("spans") else {}))
     w = _read(d / "words.json")
@@ -632,15 +669,16 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
                 found = pick.chosen(visdir, reqs, manifest, saved["picks"])
     final_path = d / "plan.json"
     inputs = [project / "answers" / f"{task}-{kind}.json" for kind in ("plan", "pick")] + [visdir / "picks.json"]
+    inputs.append(d / "words.json")                 # cut again: its caption fixes go back on
     final = _stage(final_path)
     requested = scenes.requests(raw, heard["words"], pack)
     if (final is None or requested != final.get("scenes", [])
             or any(p.is_file() and p.stat().st_mtime > final_path.stat().st_mtime for p in inputs)):
-        plan.finalize(d, raw, found, cfg.get("brand"), cfg.get("news"))
-        _forget_context(d, judge)
+        if plan.finalize(d, raw, found, cfg.get("brand"), cfg.get("news")) != final:
+            _forget_context(d, judge)
     try:
         _checkpoint(stop)
-        _context(d, judge, say, m)
+        _context(d, judge, say, m, again)
     except NeedsAnswer:
         waiting.append(f"{task}-context")
     post = _read(d / "post.json")
@@ -702,16 +740,15 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
         _checkpoint(stop)
         render.warn_uhd(project, say)
         try:
-            moments = _moments(project, judge, media, cfg, say, **({"stop": stop} if stop else {}))
+            moments = _moments(project, judge, media, cfg, say, only=only, **({"stop": stop} if stop else {}))
         except NeedsAnswer:
             return _finish(project, judge, "waiting")
-        words = scout.timed(_read(project / "words.json", []))
         for i, m in enumerate(moments, 1):
             _checkpoint(stop)
             if only and i not in only:
                 continue
             try:
-                _clip(project, i, m, judge, media, cfg, words, say, **({"stop": stop} if stop else {}))
+                _clip(project, i, m, judge, media, cfg, m.get("heard", []), say, **({"stop": stop} if stop else {}))
             except _Stopped:
                 raise
             except MissingModelError as exc:
@@ -854,14 +891,11 @@ def redo(project: Path, task: str) -> None:
     clip, _, kind = task.partition("-")
     d = project / clip
     if task == "scout":
-        for path in project.glob("clip[0-9][0-9]"):
-            _forget_context(path, Judge(project))
+        made = {p.name[:6] for folder in (project, project / "answers", project / "pending")
+                for p in folder.glob("clip[0-9][0-9]*") if re.fullmatch(r"clip\d{2}(-.*)?", p.name)}
+        for name in sorted(made):
+            _set_aside(project, name)
         (project / "moments.json").unlink(missing_ok=True)
-        for p in project.glob("clip[0-9][0-9]"):
-            shutil.rmtree(p, ignore_errors=True)
-        for folder in ("answers", "pending"):
-            for p in (project / folder).glob("clip[0-9][0-9]-*"):
-                p.unlink(missing_ok=True)
     elif task == "jev":
         (project / "answers" / "jev.json").unlink(missing_ok=True)
         (project / "rank.json").unlink(missing_ok=True)

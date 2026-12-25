@@ -209,7 +209,7 @@ def test_trim_forgets_cached_and_pending_context(tmp_path):
     assert j.cached("clip02-context") == {"flags": []}
 
 
-def test_a_new_cut_forgets_the_old_context(tmp_path, monkeypatch):
+def test_a_new_cut_checks_the_context_again_when_it_changed(tmp_path, monkeypatch):
     d = clip(tmp_path)
     j = Answer(d.parent, {"flags": [flag()]})
     pipeline.run(d.parent, j, say=lambda m: None)
@@ -221,6 +221,11 @@ def test_a_new_cut_forgets_the_old_context(tmp_path, monkeypatch):
     write(d.parent / "moments.json", moments)
     monkeypatch.setattr(pipeline.cut, "cut", lambda *args, **kwargs: write(d / "cams.json", {}))
     j.value = {"flags": []}
+    pipeline.run(d.parent, j, say=lambda m: None)
+    assert len(j.prompts) == 1 and read(d / "context.json")["flags"] == [flag()]        # nothing around it changed
+    (d / "cams.json").unlink()
+    write(d.parent / "transcript.json", [{**s, "text": s["text"].replace("more testing", "a rebuild")}
+                                         for s in read(d.parent / "transcript.json")])
     pipeline.run(d.parent, j, say=lambda m: None)
     assert len(j.prompts) == 2 and read(d / "context.json")["flags"] == []
 

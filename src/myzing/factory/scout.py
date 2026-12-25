@@ -136,7 +136,7 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
     ``lines`` is the transcript the moment was picked from; ``words`` come from another speech pass, whose times can sit a
     second away. The two are lined up (lineup.py) and an edge counts only when both agree on it. ``bounds`` is the
     shortest and longest a clip may run. Raises Unsure when the words cannot be confirmed; it never returns times it has
-    not checked. The pick itself is kept in scout_start and scout_end (scout_spans for a film): see ``picked``."""
+    not checked. ``heard`` is the words it plays. The pick itself is kept in scout_start and scout_end (scout_spans for a film): see ``picked``."""
     if lines is not None and not lines:
         raise Unsure("This project has no transcript to check the clip against. Redo the scout to make one.")
     words, lines = timed(words), lines or []
@@ -158,6 +158,8 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
             if all(p.last == p.own for p in picks):
                 raise
             cuts = _fit([(p.first, p.own) for p in picks], words, low, high)   # no room for the rest of the sentence
+    heard = [w for w in words if any(a <= w["s"] and w["e"] <= b for a, b in cuts)]
+    moment = {**moment, "heard": heard}
     if moment.get("spans"):
         played = [{**s, "start": a, "end": b} for s, (a, b) in zip(spans, cuts)]
         return {**moment, "scout_spans": moment["spans"], "spans": played, "start": cuts[0][0], "end": cuts[-1][1]}
@@ -166,7 +168,7 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
 
 def picked(moment: dict) -> dict:
     """The moment as it was picked, before snap."""
-    out = {k: v for k, v in moment.items() if k not in ("scout_start", "scout_end", "scout_spans", "snapped", "timing_error")}
+    out = {k: v for k, v in moment.items() if k not in ("scout_start", "scout_end", "scout_spans", "heard", "snapped", "timing_error")}
     if moment.get("scout_spans"):
         out.update(spans=moment["scout_spans"], start=moment["scout_spans"][0]["start"], end=moment["scout_spans"][-1]["end"])
     elif "scout_start" in moment and "scout_end" in moment:

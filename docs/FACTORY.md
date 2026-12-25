@@ -554,7 +554,14 @@ the post. The **context check** looks for cuts and hooks that change the meaning
   (plan $0.055, pick $0.03, copy $0.02, context check $0.03), so about $1.30 for eight clips.
 
 Every answer is cached in `answers/`. `zing factory redo <project> clip03-plan` forgets
-one judgment and what was built from it.
+one judgment and what was built from it. Trimming a clip and `redo scout` lose nothing:
+the clips made so far move to `versions/clipNN-1/` (then `-2` and so on). `clipNN/` is
+always the current one. Delete `versions/` when you no longer want them.
+
+A run only works on the clips it was asked for. Once a clip's words are settled it
+keeps them, so work on another clip can't change it. If the words of a clip with copy,
+a plan or saved answers would come out differently, the clip stops and says so instead
+of starting over.
 
 ## Check the context
 
@@ -574,8 +581,8 @@ keep windows for each span in `spans`. Status reports a `context_flags` count.
 Missing nearby transcript skips the check. A bad judge answer writes an `error`
 with no flags and logs the failure. Neither case is shown as a clean check.
 
-Answers are cached as `clipNN-context`. Trims, new cuts and hook edits clear the
-old check. To ask again, run `zing factory redo talk clip03-context`, then run
+Answers are cached as `clipNN-context`. Trims, hook edits and a new cut with other
+words around it clear the old check. To ask again, run `zing factory redo talk clip03-context`, then run
 the project. The existing number and quote fact checks still run.
 
 ## Input limits
@@ -620,8 +627,9 @@ See [framing](FRAMING.md) for the crop limits and unchanged explicit choices.
 - **Make a clip** on the review page: read the transcript, click the line a clip starts
   on and the line it ends on (3 s to 3 min), nudge either end a line at a time, and give
   it a hook or let the plan write one. **Trim** on a clip loads its range to move its in
-  and out points; the clip is cut, planned and rendered again from the new words, so
-  its old plan, copy and rating go. Every clip goes through the same fact checks.
+  and out points; the clip is cut, planned and rendered again from the new words. The
+  old clip moves to `versions/clipNN-1/` with its plan, copy, answers and rating. Every
+  clip goes through the same fact checks.
 - `--moments 0` scouts nothing: only the clips you pick.
 
 ```bash

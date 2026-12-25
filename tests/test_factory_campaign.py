@@ -246,6 +246,7 @@ def test_scout_snap_keeps_the_margin(tmp_path, mode, high):
                                           {"w": "end.", "s": high - .1, "e": high + .1}])
     got = pipeline._moments(root, Answers(root), tmp_path / "episode.mp4", pipeline._read(root / "factory.json"),
                            lambda m: None)
+    assert [w["w"] for w in got[0].pop("heard")] == ["Start", "the"]
     assert got == [{**moment, "end": pytest.approx(high - .55), "scout_start": 0, "scout_end": high - .5, "snapped": True}]
     short = {"hook": "Fits", "start": 0, "end": 16.2}
     words = [{"w": "Start", "s": 1, "e": 2}, {"w": "end.", "s": 15, "e": 16.15}]
