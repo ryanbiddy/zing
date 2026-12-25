@@ -430,6 +430,12 @@ def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] |
     return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
 
 
+def site(text: str) -> str:
+    """The website named in ``text``, or "". A version such as the 4.0 in "CC BY 4.0" is not one."""
+    match = re.search(r"(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b", text, re.I)
+    return match[1] if match else ""
+
+
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -550,9 +556,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if v.get("page", vid in pages and v.get("fit") == "contain"):
             visuals[vid]["page"] = True
         if theme.get("look"):
-            url = v.get("source_url") or v.get("url") or credit
-            match = re.search(r"(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", url, re.I)
-            visuals[vid].update(card=bool(card), domain=match[1] if match else "")
+            visuals[vid].update(card=bool(card), domain=site(v.get("source_url") or v.get("url") or credit))
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
     if theme.get("look") == "newsroom":

@@ -201,6 +201,33 @@ def test_a_long_credit_stays_on_one_line(shape, card):
     assert wrap == "nowrap" and wide <= room*.95 and size >= 12
 
 
+CREDITS = [    # what the plan holds, then what is printed
+    ("\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive", "\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive"),
+    ("\u201cRainwater\u201d by A. Person, CC BY 3.0, via example.org", "\u201cRainwater\u201d by A. Person, CC BY 3.0, via example.org"),
+    ("https://www.example.org/news/story-1.html", "example.org"),
+    ("https://example.org/a/b \u00b7 upscaled", "example.org \u00b7 upscaled"),
+    ("A. Person / Example Archive", "A. Person / Example Archive"),
+]
+
+
+@pytest.mark.parametrize("card", [True, False])
+@pytest.mark.parametrize("credit,printed", CREDITS)
+def test_a_credit_is_printed_whole(credit, printed, card):
+    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
+    for found, want in ((render.site(credit), printed), ("example.com", f"example.com \u00b7 {printed}")):
+        value = clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={
+            "v1": {"src": "v.jpg", "w": 1400, "h": 1400, "card": card, "credit": credit, "domain": found}})
+        got = scene(value, "await window.seek(4); console.log(JSON.stringify($('credit').textContent));")
+        assert got == ("Source: " if card and found else "") + want
+
+
+@pytest.mark.parametrize("text,want", [
+    ("CC BY-SA 4.0", ""), ("NASA/JSC", ""), ("photo by A. Person, CC BY 2.5", ""), ("", ""),
+    ("https://www.example.co.uk/a.html", "example.co.uk"), ("Example (example.org), CC BY 4.0", "example.org")])
+def test_a_license_version_is_not_a_website(text, want):
+    assert render.site(text) == want
+
+
 def test_a_logo_under_the_captions_sits_below_the_credit():
     shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
     value = clip("pop", "9x16", [{"from": 0, "to": 8, **FACE}], shots,
