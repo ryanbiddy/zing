@@ -18,7 +18,8 @@ from contextlib import contextmanager
 MEDIA_DEMUXERS = (
     "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegvideo,mpegts,"
     "asf,flv,ogg,mxf,mp3,wav,aac,flac,aiff,"
-    "caf,au,w64,ac3,eac3,amr,ape,wv,tta,voc,nistsphere,h264,hevc,m4v,ivf,gif"
+    "caf,au,w64,ac3,eac3,amr,ape,wv,tta,voc,nistsphere,iff,ircam,sox,dsf,"
+    "dts,truehd,rm,dv,h264,hevc,m4v,obu,ivf,gif"
 )
 
 

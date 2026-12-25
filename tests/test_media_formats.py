@@ -1,6 +1,7 @@
 """FFmpeg reads a file someone sent as media, never as a list of other files to open."""
 import ast
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -54,18 +55,24 @@ def speech(monkeypatch):
 
 
 def readers(monkeypatch):
+    """Each reader, with the error it gives for a file it cannot read."""
     from myzing.audio import media as audio
     from myzing.channels import watch
+    from myzing.color import ColorError
     from myzing.color import media as color
     from myzing.factory import learn
+    from myzing.factory.tools import FactoryError
     from myzing.layout import media as layout
+    from myzing.layout.detector import LayoutError
     from myzing.render import framing, pipeline
-    from myzing.study import ingest
-    return {
-        "study": ingest.probe, "layout": layout.probe_duration, "colour": color.probe, "render": pipeline.probe_media,
-        "framing": framing.probe_dimensions, "learn": learn._duration, "channel": watch._duration,
-        "speech": speech(monkeypatch), "music": audio.decode_mono,
-    }
+    from myzing.render.validation import EDLValidationError
+    from myzing.study import ingest, proc
+    return [
+        (ingest.probe, proc.MediaError), (layout.probe_duration, LayoutError), (color.probe, ColorError),
+        (pipeline.probe_media, pipeline.RenderError), (framing.probe_dimensions, EDLValidationError),
+        (learn._duration, FactoryError), (watch._duration, subprocess.CalledProcessError),
+        (speech(monkeypatch), subprocess.CalledProcessError), (audio.decode_mono, audio.AudioError),
+    ]
 
 
 @pytest.mark.skipif(not reads_dash(), reason="needs an FFmpeg that reads DASH manifests")
@@ -77,8 +84,27 @@ def test_a_playlist_renamed_to_mp4_is_refused(tmp_path, monkeypatch):
     fake.write_text(MANIFEST, encoding="utf-8")
     opened = subprocess.run(["ffprobe", "-v", "error", str(fake)], capture_output=True)
     assert opened.returncode == 0  # plain FFmpeg follows the manifest to clip.mp4
-    for name, read in readers(monkeypatch).items():
+    for read, refusal in readers(monkeypatch):
         read(tmp_path / "clip.mp4")
-        with pytest.raises(Exception) as refused:
+        with pytest.raises(refusal):
             read(fake)
-        assert "ImportError" not in refused.typename, name
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+def test_less_common_audio_files_still_open(tmp_path):
+    from myzing.audio.media import decode_mono
+    for ending in ("caf", "au", "w64", "ac3", "wv", "tta", "voc", "sox", "sf"):
+        song = tmp_path / f"song.{ending}"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", *(
+            ["-f", "ircam"] if ending == "sf" else []), str(song)], check=True)
+        assert len(decode_mono(song)[0]) > 20_000, ending
+    # FFmpeg reads these two but cannot write them.
+    tone = bytes(range(0, 100, 2)) * 441
+    voice = struct.pack(">IIIHBBI", len(tone), 0, 0, 22_050, 1, 0, 65_536)
+    body = b"8SVXVHDR" + struct.pack(">I", len(voice)) + voice + b"BODY" + struct.pack(">I", len(tone)) + tone
+    (tmp_path / "song.8svx").write_bytes(b"FORM" + struct.pack(">I", len(body)) + body)
+    header = (b"NIST_1A\n   1024\nchannel_count -i 1\nsample_rate -i 22050\nsample_n_bytes -i 2\n"
+              b"sample_byte_format -s2 01\nsample_coding -s3 pcm\nend_head\n")
+    (tmp_path / "song.sph").write_bytes(header.ljust(1024) + tone * 2)
+    for name in ("song.8svx", "song.sph"):
+        assert len(decode_mono(tmp_path / name)[0]) > 20_000, name
