@@ -194,6 +194,24 @@ def test_a_card_moves_down_only_for_the_title_that_was_placed_above_it():
     assert head["bottom"] <= top or head["top"] >= top + height
 
 
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
+@pytest.mark.parametrize("faces", [[[.02, .1, .4, .5]], [[.08, .18, .31, .28], [.39, .26, .7, .46], [.75, .08, .98, .47]]],
+                         ids=["upper-left", "three"])
+def test_the_source_line_over_an_editorial_headline_is_placed_with_it(faces, shape):
+    case = dict(src=(1080, 1920) if shape == "9x16" else (1080, 1080) if shape != "16x9" else (1920, 1080),
+                cams=[{"from": 0, "to": 8, "mode": "wide", "faces": 1}], faces=lambda t: faces)
+    value = clip(case, shape, "editorial", title="Moon", sourceTag="Houston We Have a Podcast")
+    line, boxes, W = scene(value, r"""
+      await window.seek(1);
+      const m = $('kicker').innerHTML, n = k => parseFloat(m.match(new RegExp(` ${k}="([-\\d.]+)"`))[1]), size = n('font-size');
+      const text = D.sourceTag.toUpperCase(), S = geometry('solo').spk, [tx, ty, s] = $('spkImg').style.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+      console.log(JSON.stringify([[n('x'), n('y')-size*.74, n('x')+textWidth(text, size, 'ZingCaption', 700)+n('letter-spacing')*text.length, n('y')+size*.2],
+        headlineLayout().shown ? D.titleFaces[30].map(b => [S.x+b[0]*D.srcSize[0]*s+tx, S.y+b[1]*D.srcSize[1]*s+ty, S.x+b[2]*D.srcSize[0]*s+tx, S.y+b[3]*D.srcSize[1]*s+ty]) : [], SW]));
+    """)
+    assert 0 <= line[0] and line[2] <= W+1
+    assert not any(hit(line, face) for face in boxes)
+
+
 @pytest.mark.parametrize("shape", ["9x16", "1x1"])
 def test_faces_are_read_from_the_frame_that_is_drawn(shape):
     """123/30*30 is a hair under 123, so the footage holds one frame longer than the arithmetic says."""
