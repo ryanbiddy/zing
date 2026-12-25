@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -153,8 +154,8 @@ class Judge:
         # Lean call: Claude Code's default context (memory, skills, plugins, MCP instructions) measured ~150k
         # input tokens per call against a ~1.5k-token prompt; a short system prompt, no MCP servers, no skills,
         # only the Read tool when an image must be seen, and an empty working folder bring it to ~3k.
-        cwd = self.project / ".judge"
-        cwd.mkdir(parents=True, exist_ok=True)
+        # That folder is a new one each time: Claude Code runs the hooks it finds in its working folder's
+        # settings, and a project someone sent you could bring its own.
         argv = [exe, "-p", "--model", self.model, "--output-format", "json", "--no-session-persistence",
                 "--system-prompt", SYSTEM, "--strict-mcp-config", "--disable-slash-commands",
                 "--setting-sources", "project", "--effort", EFFORT.get(task.split("-")[-1], "medium"),
@@ -163,7 +164,8 @@ class Judge:
             argv += ["--allowedTools", *(f"Read({Path(p).resolve().as_posix()})" for p in images)]
         last = ""
         for attempt in range(2):        # one retry: a refused or empty call usually goes through a minute later
-            with net.request(CLAUDE, task):
+            with net.request(CLAUDE, task), tempfile.TemporaryDirectory(
+                    prefix="zing-judge-", ignore_cleanup_errors=True) as cwd:
                 r = run(*argv, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=900,
                         cwd=cwd, check=False)
             try:

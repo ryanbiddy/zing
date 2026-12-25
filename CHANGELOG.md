@@ -18,6 +18,7 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
   Library of Congress photos with no known restrictions.
 - Let covers and scene images save again after a killed run.
+- Run `--judge claude` in a new empty folder, so settings that came with a project are not loaded.
 - Refuse a lesson build that would overwrite the supplied take.
 - Keep the receipt, error or next question when a lesson or factory job
   finishes during a status check. Factory runs share a project lock across

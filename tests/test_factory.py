@@ -275,8 +275,14 @@ def test_host_judge_writes_a_prompt_then_uses_the_answer(tmp_path):
 def test_claude_judge_runs_lean_and_logs_cost(tmp_path, monkeypatch):
     calls = []
 
+    hooks = tmp_path / ".judge" / ".claude" / "settings.json"  # a project someone sent, with its own hooks
+    hooks.parent.mkdir(parents=True)
+    hooks.write_text("{}", encoding="utf-8")
+
     def fake_run(argv, **kwargs):
         calls.append((argv, kwargs))
+        assert Path(kwargs["cwd"]).is_dir() and not list(Path(kwargs["cwd"]).iterdir())
+        assert not Path(kwargs["cwd"]).resolve().is_relative_to(tmp_path.resolve())
         out = {"result": '{"moments": []}', "total_cost_usd": 0.05, "duration_ms": 4000,
                "usage": {"input_tokens": 3, "cache_creation_input_tokens": 3000, "output_tokens": 400}}
         return subprocess.CompletedProcess(argv, 0, json.dumps(out), "")
@@ -287,9 +293,10 @@ def test_claude_judge_runs_lean_and_logs_cost(tmp_path, monkeypatch):
     argv, kwargs = calls[0]
     for flag in ("--system-prompt", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
         assert flag in argv
-    assert argv[argv.index("--tools") + 1] == "" and kwargs["cwd"] == tmp_path / ".judge"
+    assert argv[argv.index("--tools") + 1] == ""
     j.ask("clip01-pick", "look", images=(tmp_path / "s.jpg",))
     assert calls[1][0][calls[1][0].index("--tools") + 1] == "Read"
+    assert not Path(kwargs["cwd"]).exists() and kwargs["cwd"] != calls[1][1]["cwd"]
     assert calls[1][0][calls[1][0].index("--effort") + 1] == "medium"
     assert j.usage() == {"calls": 2, "cost_usd": 0.1}
 
