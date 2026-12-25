@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path, PureWindowsPath
 
 from myzing.study.proc import MEDIA_DEMUXERS
-from . import campaign, color, cutout, depth, scenes, tools, upscale
+from . import campaign, color, cutout, depth, scenes, tools, upscale, volume
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
 
@@ -638,11 +638,12 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
         f.unlink()
     capture(data, data_file, frames)
     duration = data["duration"]
+    sound = volume.level(d / "cut.mp4", audio_filter(data), duration)
     uhd = data.get("scale", 1) == 2
     part = out.with_name(f"_{out.stem}.part{out.suffix}")
     try:
         run(ffmpeg(), "-v", "error", "-y", "-framerate", 30, "-i", numbered(frames, "%05d.jpg"), "-i", d / "cut.mp4",
-            "-map", "0:v", "-map", "1:a", "-af", audio_filter(data), "-t", duration,
+            "-map", "0:v", "-map", "1:a", "-af", sound, "-t", duration,
             "-c:v", "libx264", "-crf", 20, "-preset", "medium" if uhd else "slow",
             *(["-profile:v", "high", "-level:v", "5.1", "-maxrate", "40M", "-bufsize", "80M",
                "-vf", "scale=in_range=pc:out_range=tv", "-color_range", "tv"] if uhd else ["-maxrate", "12M", "-bufsize", "24M"]),

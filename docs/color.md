@@ -269,7 +269,7 @@ uv run --frozen pytest -ra
 Set `ZING_REQUIRE_FFMPEG=1`, then run:
 
 ```sh
-uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 467
+uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 479
 ```
 
 The original synthetic RGB chart is graded with teal-orange at strength 0.87.

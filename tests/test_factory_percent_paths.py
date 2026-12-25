@@ -36,6 +36,7 @@ def test_cut_writes_frames_inside_a_percent_folder(folder, monkeypatch):
     assert seen == [folder / "frames" / "00001.jpg"]
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_render_reads_captured_frames_inside_a_percent_folder(folder, monkeypatch):
     def run(*argv, **kwargs):
         assert patterns(argv) == [folder / "out" / "00001.jpg"]
@@ -89,6 +90,7 @@ def test_cover_frame_is_extracted_into_its_own_folder(numbered_folder, monkeypat
     assert got == asked
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_pick_thumbnail_and_contact_sheet_stay_in_their_folder(numbered_folder, monkeypatch):
     from myzing.factory import pick, tools
     seen = []

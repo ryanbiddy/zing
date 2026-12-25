@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import render
+from . import render, volume
 from .tools import FactoryError, ffmpeg, numbered, run
 
 
@@ -134,7 +134,7 @@ def export(clipdir: Path, shape: str = "9x16", pack: str = "desk", *, out: Path 
                 run(ffmpeg(), "-v", "error", "-y", "-framerate", fps, "-i", numbered(images, "%05d.png"), "-frames:v", frames,
                     "-an", *codec, out / file)
             run(ffmpeg(), "-v", "error", "-y", "-i", d / "cut.mp4", "-map", "0:a:0", "-vn", "-af",
-                render.audio_filter(data), "-t", duration,
+                volume.level(d / "cut.mp4", render.audio_filter(data), duration), "-t", duration,
                 "-ar", 48000, "-ac", 2, "-c:a", "pcm_s24le", out / "audio.wav")
             reference = work / "reference"
             render.capture(data, work / "reference.json", reference, samples=samples)

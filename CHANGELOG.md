@@ -13,6 +13,8 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Bring factory clips to -14 LUFS, the level social video usually plays at, with peaks held
+  below -1 dBTP. A quiet episode made quiet clips. Exported sound gets the same level.
 - Try a font download again when the server has an error or the connection
   drops. If it still fails, `zing fonts fetch` names the font and the address.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
