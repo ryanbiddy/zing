@@ -14,11 +14,16 @@ if _sys.platform == "win32":
         def _outside_current_folder(which):
             @_functools.wraps(which)
             def find(cmd, mode=_os.F_OK | _os.X_OK, path=None):
-                # Listing "." last stops Python from adding it first.
-                path = _os.environ.get("PATH", _os.defpath) if path is None else path
-                found = which(cmd, mode, _os.pathsep.join((path, _os.curdir)))
-                here = found and not _os.path.dirname(cmd) and _os.path.dirname(found) in ("", _os.curdir)
-                return None if here else found
+                name = _os.fsdecode(cmd)
+                path = _os.fsdecode(_os.environ.get("PATH", _os.defpath) if path is None else path)
+                if _os.path.dirname(name) or _os.curdir in path.split(_os.pathsep):
+                    found = which(name, mode, path)  # the caller named the folder
+                else:
+                    # Listing "." last stops Python from adding it first.
+                    found = which(name, mode, _os.pathsep.join((path, _os.curdir)))
+                    if found and _os.path.dirname(found) in ("", _os.curdir):
+                        found = None
+                return _os.fsencode(found) if found and isinstance(cmd, bytes) else found
             return find
 
         _shutil.which = _outside_current_folder(_shutil.which)

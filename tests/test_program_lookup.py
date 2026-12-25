@@ -30,15 +30,16 @@ def test_a_program_in_the_current_folder_is_not_used(tmp_path):
         import myzing, shutil, subprocess
         from myzing.study import proc
         assert shutil.which("ffprobe") is None and shutil.which("ffprobe.exe") is None
-        assert shutil.which("ffprobe", path=".") is None
+        assert shutil.which(b"ffprobe") is None and shutil.which("ffprobe", path="missing") is None
         assert shutil.which("ffprobe", path=r"%s").lower().endswith(r"tools\\ffprobe.exe")
-        assert shutil.which(r".\\ffprobe.exe")  # a folder the caller named is still used
+        assert shutil.which(b"ffprobe", path=br"%s").lower().endswith(b"ffprobe.exe")
+        assert shutil.which(r".\\ffprobe.exe") and shutil.which("ffprobe", path=".")  # the caller named the folder
         for run in (proc.run, subprocess.run):
             try:
                 run(["ffprobe", "-version"])
             except (FileNotFoundError, proc.ToolMissing):
                 print("refused")
-    """ % tools
+    """ % (tools, tools)
     assert run_in(tmp_path, code) == ["refused", "refused"]
 
 
