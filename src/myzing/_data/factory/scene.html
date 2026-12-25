@@ -169,7 +169,7 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 const D = window.DATA, FPS = D.fps, W = D.words;
 // Without a short tag, the project's own name says where the clip is from: cut to one line beside the picture, whole on the end card.
 const cutName = (text, room) => {   // whole words while they fit; room counts a plain capital as 1
-  const wide = c => /[MW@%&]/i.test(c) ? 1.5 : /[\s.,:;'’|!IiLl1j()-]/.test(c) ? .6 : c.codePointAt(0) > 0x2e7f ? 1.6 : 1;
+  const wide = c => /[MW@%&]/i.test(c) ? 1.5 : /[\s.,:;'’|!Ii()-]/.test(c) ? .6 : c.codePointAt(0) > 0x2e7f ? 1.6 : 1;
   let used = 0, end = 0;
   const chars = [...text];
   for (; end<chars.length && used+wide(chars[end]) <= room; end++) used += wide(chars[end]);

@@ -70,7 +70,7 @@ def test_packs_with_a_source_line_show_the_name_on_one_line(name, line):
 
 @pytest.mark.parametrize("shape", ["9x16", "1x1", "16x9"])
 @pytest.mark.parametrize("look", ["desk", "story", "editorial", "newsroom"])
-@pytest.mark.parametrize("name", ["W"*32, "WWWWWWW MMMMMMM WWWWWWW MMMMMMM WWWWWWW", "x"*240, "\u7a7a"*60, "word "*80])
+@pytest.mark.parametrize("name", ["W"*32, "WWWWWWW MMMMMMM WWWWWWW MMMMMMM WWWWWWW", "x"*240, "\u7a7a"*60, "word "*80, "l"*24 + " " + "L"*24, "1j"*20])
 def test_no_name_is_too_wide_or_too_long_to_show(look, shape, name):
     cards = [{"from": 0, "to": 2, "layout": "solo"}, {"from": 2, "to": 4, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}]
     line, card, W = scene(data(shape=shape, theme=render.theme(look), sourceName=name, shots=cards), """
