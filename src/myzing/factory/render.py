@@ -606,8 +606,8 @@ def flatten_backdrop(frames: Path):
 
 def audio_filter(data: dict) -> str:
     if "audioUntil" in data:
-        end = data["audioUntil"]
-        return f"atrim=end={end:.3f},afade=t=out:st={max(0, end - .15):.3f}:d=0.15,apad"
+        end = data["audioUntil"]                    # the end of the last word, which must be heard whole
+        return f"atrim=end={end + .15:.3f},afade=t=out:st={end:.3f}:d=0.15,apad"
     return f"apad,afade=t=out:st={data['duration'] - .3:.2f}:d=0.3"
 
 

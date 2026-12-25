@@ -55,7 +55,7 @@ def test_a_whole_take_keeps_its_last_words_without_a_full_stop():
     words = [{"w": "So", "s": 0.0, "e": 0.3}, {"w": "this", "s": 0.4, "e": 0.6}, {"w": "worked.", "s": 0.7, "e": 1.0}] + [
         {"w": "done." if i == 23 else f"word{i}", "s": 1.0 + i, "e": 1.5 + i} for i in range(30)]
     moment = {"hook": "h", "start": 0.0, "end": 30.5}
-    assert scout.snap(moment, words)["end"] == 24.55                # a clip snaps back to its last full stop
+    assert scout.snap(moment, words)["end"] == 30.55                # a clip never loses picked words to end on a full stop
     whole = scout.snap({**moment, "whole": True}, words)
     assert whole["start"] == 0.35 and whole["end"] == 30.55
 

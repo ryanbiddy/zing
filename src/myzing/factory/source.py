@@ -5,6 +5,7 @@ Segments are [{s, e, text}] for scouting; words are [{w, s, e}] in episode secon
 from __future__ import annotations
 
 import json
+import math
 import re
 import tempfile
 import wave
@@ -70,10 +71,13 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
             data = data.get("words") if isinstance(data, dict) else data
             if not isinstance(data, list) or not data or any(not isinstance(x, dict) for x in data):
                 raise ValueError
-            if "w" in data[0] or "start" in data[0]:     # {w,s,e} words or Zing Words {text,start,end}
-                words = []
+            words = [] if "w" in data[0] or "start" in data[0] else None     # {w,s,e} words or Zing Words {text,start,end}
+            if words is not None:
                 for x in data:
-                    w = {"w": str(x["w"] if "w" in x else x["text"]).strip(),
+                    said = x["w"] if "w" in x else x["text"]
+                    if said is None or not str(said).strip():
+                        continue
+                    w = {"w": str(said).strip(),
                          "s": round(float(x["s"] if "s" in x else x["start"]) + offset, 3),
                          "e": round(float(x["e"] if "e" in x else x["end"]) + offset, 3)}
                     if words and joins_previous(w["w"]):
@@ -81,8 +85,13 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
                         words[-1]["e"] = w["e"]
                     else:
                         words.append(w)
-                return segments_from_words(words), words
-            return [{"s": float(x["s"]) + offset, "e": float(x["e"]) + offset, "text": x["text"]} for x in data], None
+            else:
+                rows = [{"s": float(x["s"]) + offset, "e": float(x["e"]) + offset, "text": x["text"]}
+                        for x in data if str(x["text"] or "").strip()]
+            timed = rows if words is None else words
+            if not timed or not all(math.isfinite(x["s"]) and math.isfinite(x["e"]) for x in timed):
+                raise ValueError
+            return (rows, None) if words is None else (segments_from_words(words), words)
         except (ValueError, TypeError, KeyError, OverflowError):
             raise ValueError(f"{path.name} is not a transcript Zing can read. Use .srt, .vtt, or JSON words or segments.") from None
     segments = parse_captions(text, offset)

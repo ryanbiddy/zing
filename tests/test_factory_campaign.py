@@ -187,7 +187,8 @@ def test_scout_checks_each_bound_and_the_sum_of_launch_spans():
         scout.check({"moments": [film]}, brief={"max_seconds": 19})
     words = [{"w": "Start", "s": 0, "e": 1}, {"w": "end.", "s": 11, "e": 12}]
     assert scout.snap(moment, words)["end"] > 10
-    assert scout.snap(moment, words, {"max_seconds": 10}) == moment
+    held = scout.snap(moment, words, {"max_seconds": 10})                    # "end." does not fit, so it stops after "Start"
+    assert held["start"] == 0 and held["end"] == 1.05
 
 
 def test_tags_append_once_in_brief_order_and_keep_context_links():
@@ -239,15 +240,18 @@ def test_scout_snap_keeps_the_margin(tmp_path, mode, high):
     root = project(tmp_path, brief=brief, mode=mode, moments=1)
     moment = {"hook": "Fits", "start": 0, "end": high - .5}
     pipeline._write(root / "moments.json", {"scouted": True, "moments": [moment]})
+    pipeline._write(root / "transcript.json", [{"s": 0, "e": high + .2, "text": "Start the end."}])    # "end." runs over
     pipeline._write(root / "words.json", [{"w": "Start", "s": .05, "e": 1},
                                           {"w": "the", "s": high - 1, "e": high - .6},
                                           {"w": "end.", "s": high - .1, "e": high + .1}])
     got = pipeline._moments(root, Answers(root), tmp_path / "episode.mp4", pipeline._read(root / "factory.json"),
                            lambda m: None)
-    assert got == [{**moment, "snapped": True}]
+    assert [w["w"] for w in got[0].pop("heard")] == ["Start", "the"]
+    assert got == [{**moment, "end": pytest.approx(high - .55), "scout_start": 0, "scout_end": high - .5, "snapped": True}]
     short = {"hook": "Fits", "start": 0, "end": 16.2}
     words = [{"w": "Start", "s": 1, "e": 2}, {"w": "end.", "s": 15, "e": 16.15}]
-    assert scout.snap(short, words, brief, mode=mode) == short
+    kept = scout.snap(short, words, brief, mode=mode)                        # the quiet around the words makes up 16 s
+    assert kept["start"] <= 1 and kept["end"] >= 16.15 and kept["end"] - kept["start"] == pytest.approx(16)
 
 
 @pytest.mark.parametrize("brief,mode,bounds", [

@@ -166,7 +166,7 @@ class Studio:
         return self.queue(label, job)
 
     def transcript(self) -> dict:
-        segments = _read(self.project / "transcript.json") or []
+        segments = pipeline._lines(self.project)
         return {"segments": [{"s": s["s"], "e": s["e"], "text": s["text"]} for s in segments]}
 
     def rate(self, body: dict) -> dict:

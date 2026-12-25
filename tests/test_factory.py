@@ -72,7 +72,7 @@ def test_scout_prompt_and_answer_check():
 
 def test_snap_drops_filler_and_ends_on_a_sentence():
     ws = words("So yeah the engine failed on the pad and we lost it. Then the crew walked away safe.")
-    snapped = scout.snap({"start": 0.0, "end": 5.0, "hook": "h"}, ws)
+    snapped = scout.snap({"start": 0.0, "end": ws[11]["e"], "hook": "h"}, ws)
     assert snapped["start"] == pytest.approx(ws[2]["s"] - 0.05)       # "the", after "So yeah"
     assert snapped["end"] == pytest.approx(ws[11]["e"] + 0.05)        # "it."
     assert snapped["scout_start"] == 0.0
@@ -336,7 +336,9 @@ def test_host_run_stops_at_the_scout_and_answers_are_validated(tmp_path):
 def test_host_run_asks_plan_and_copy_together(tmp_path, monkeypatch):
     status = project(tmp_path)
     root = Path(status["project"])
-    (root / "words.json").write_text(json.dumps(words("We built a rocket.", 1.0)), encoding="utf-8")
+    (root / "transcript.json").write_text(json.dumps([{"s": 1, "e": 2.5, "text": "We built a rocket."},
+                                                      {"s": 2.6, "e": 3.3, "text": "It flew."}]), encoding="utf-8")
+    (root / "words.json").write_text(json.dumps(words("We built a rocket. It flew.", 1.0)), encoding="utf-8")
     pipeline.answer(root, "scout", {"moments": [{"start": 1, "end": 2.5, "hook": "Rocket"}]})
 
     def fake_cut(d, media, ws, start, end):

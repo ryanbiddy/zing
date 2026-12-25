@@ -15,6 +15,9 @@ from .tools import FactoryError, ffmpeg, ffprobe, numbered, run
 
 FPS = 30
 SILENCE_DB, SILENCE_S, KEEP_S = -32, 0.3, 0.06
+FADE_S = 0.02
+HEARD_S = 0.15                  # a word with less sound than this outside a silence is a quiet word, not a finished one
+WORD_S = 1.0                    # past this, silence inside a word's time is the pause after it, which word timing ran into
 PAD = 0.25                      # around each span of a multi-span moment
 
 
@@ -26,13 +29,34 @@ def silences(wav: Path, start: float, end: float) -> list[tuple[float, float]]:
     return [(a, b) for a, b in zip(marks[::2], marks[1::2]) if b - a > SILENCE_S]
 
 
+def pauses(gaps: list[tuple[float, float]], words: list[dict]) -> list[tuple[float, float]]:
+    """The gaps that are safe to shorten: never any part of a word, however quietly it was said, and not where the transcript
+    has another word that the word timing missed."""
+    out, missed = [], [(a["s"], b["s"]) for a, b in zip(words, words[1:]) if a.get("more")]
+    gaps = [(a, b) for a, b in gaps if not any(a < e and s < b for s, e in missed)]
+    for a, b in gaps:
+        for w in sorted(words, key=lambda w: w["s"]):
+            start, end = _said(w)
+            if w["s"] < b and w["e"] > a and max(0, a - w["s"]) + max(0, w["e"] - b) < HEARD_S:
+                end = w["e"]
+            if start < b and end > a:
+                out.append((a, start))
+                a = max(a, end)
+        out.append((a, b))
+    return [(a, b) for a, b in out if b - a > SILENCE_S]
+
+
+def _said(w: dict) -> tuple[float, float]:
+    return w["s"], min(w["e"], w["s"] + WORD_S)
+
+
 def keep_ranges(gaps: list[tuple[float, float]], s0: float, e0: float) -> list[list[float]]:
     ranges, cur = [], s0
     for a, b in gaps:
         ranges.append([cur, a + KEEP_S])
         cur = b - KEEP_S
     ranges.append([cur, e0])
-    return [r for r in ranges if r[1] - r[0] > 0.05]
+    return [r for r in ranges if r[1] - r[0] > 0.05 or len(ranges) == 1]
 
 
 def remap(t: float, ranges: list[list[float]]) -> float:
@@ -48,16 +72,30 @@ def remap(t: float, ranges: list[list[float]]) -> float:
 
 
 def moment_words(words: list[dict], start: float, end: float, off: float) -> list[dict]:
+    return joined(_moved(words, start, end, off))
+
+
+def _moved(words: list[dict], start: float, end: float, off: float) -> list[dict]:
+    """The words mostly heard between two times, which now start at ``off``."""
+    return [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if start < (w["s"] + w["e"]) / 2 < end]
+
+
+def joined(words: list[dict]) -> list[dict]:
+    """The words as captions show them: "18" ",000" is one number."""
     out = []
     for w in words:
-        if w["s"] >= start - 0.05 and w["e"] <= end + 0.35:
-            w = {**w, "s": w["s"] - off, "e": w["e"] - off}
-            if out and w["w"].startswith(",") and re.match(r"^,\d", w["w"]) and out[-1]["w"].rstrip(",").isdigit():
-                out[-1]["w"] += w["w"]                      # "18" ",000" -> "18,000"
-                out[-1]["e"] = w["e"]
-                continue
+        if out and re.match(r"^,\d", w["w"]) and out[-1]["w"].rstrip(",").isdigit():
+            out[-1] = {**out[-1], "w": out[-1]["w"] + w["w"], "e": w["e"]}
+        else:
             out.append(w)
     return out
+
+
+def fades(words: list[dict], start: float, end: float) -> tuple[float, float]:
+    """Fade lengths at a join: 20 ms of quiet, or the 2 ms that stops a click when a word starts or ends right there."""
+    before = min((w["s"] - start for w in words if w["e"] > start), default=FADE_S)
+    after = min((end - w["e"] for w in words if w["s"] < end), default=FADE_S)
+    return tuple(max(.002, min(FADE_S, room)) for room in (before, after))
 
 
 def _duration(path: Path) -> float:
@@ -68,6 +106,8 @@ def _duration(path: Path) -> float:
 
 def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float,
         spans: list[list[float]] | None = None) -> dict:
+    """Cut the moment out of the source. ``words`` are the words it plays, as ``scout.snap`` settled them: every one of them
+    is in the cut, whole, or this stops."""
     from myzing.layout.detector import require_model
     require_model()
     d = Path(clipdir)
@@ -83,7 +123,7 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
         run(ff, "-v", "error", "-y", "-ss", off, "-i", source, "-t", e - off + pad, "-c:v", "libx264", "-crf", "14",
             "-preset", "fast", "-r", FPS, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", piece)
         shift = base - off
-        got = moment_words(words, s, e, -shift)          # seg time from here on
+        got = _moved(words, s, e, -shift)          # seg time from here on
         if not got:
             raise FactoryError(f"no transcript words between {s:.1f}s and {e:.1f}s")
         ws += got
@@ -97,14 +137,20 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
             p.unlink(missing_ok=True)
         (d / "pieces.txt").unlink(missing_ok=True)
     run(ff, "-v", "error", "-y", "-i", seg, "-ac", "1", "-ar", "16000", d / "seg.wav")
-    ranges = [r for a, b, _ in windows for r in keep_ranges(silences(d / "seg.wav", a, b), a, b)]
+    ranges = [r for a, b, _ in windows for r in keep_ranges(pauses(silences(d / "seg.wav", a, b), ws), a, b)]
+    for w in ws:
+        s, e = _said(w)
+        if not any(a <= s + .001 and e <= b + .001 for a, b in ranges):
+            raise FactoryError(f'"{w["w"]}" would be cut through, so nothing was cut. Trim the clip to a nearby line.')
+    ws = joined(ws)
     for w in ws:
         w["os"], w["oe"] = round(remap(w["s"], ranges), 3), round(remap(w["e"], ranges), 3)
     total = sum(e - s for s, e in ranges)
     parts, labels = [], []
     for i, (s, e) in enumerate(ranges):
+        fade_in, fade_out = fades(ws, s, e)
         parts.append(f"[0:v]trim={s:.3f}:{e:.3f},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={s:.3f}:{e:.3f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:d=0.02,afade=t=out:st={max(0, e - s - 0.02):.3f}:d=0.02[a{i}]")
+                     f"afade=t=in:d={fade_in:.3f},afade=t=out:st={max(0, e - s - fade_out):.3f}:d={fade_out:.3f}[a{i}]")
         labels.append(f"[v{i}][a{i}]")
     graph = ";".join(parts) + ";" + "".join(labels) + f"concat=n={len(ranges)}:v=1:a=1[v][a]"
     script = d / "silences.txt"
@@ -126,7 +172,6 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
             **({"spans": spans} if len(spans) > 1 else {})}
     (d / "words.json").write_text(json.dumps(info, indent=0), encoding="utf-8")
     (d / "words-heard.json").unlink(missing_ok=True)
-    (d / "word-fixes.json").unlink(missing_ok=True)
     cams(d)
     return info
 

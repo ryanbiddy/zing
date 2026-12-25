@@ -173,18 +173,19 @@ uv run --frozen zing factory run "$T/long"
 for c in clip01 clip02 clip03; do
   uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(sys.argv[2], w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/$c/words.json" $c
 done
-# clip01 37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
-# clip02 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
-# clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
+# clip01 ['I', 'really', 'love'] ['about', 'that', 'stuff']
+# clip02 ['kayla', 'this', 'has'] ['Thanks', 'for', 'listening.']
+# clip03 ['Some', 'of', 'us'] ['for', 'the', 'moonwalking']
 ```
 
-Compare the words. A second run gave clip 1 a length of 37.069 with the same
-words.
+Those are the words of real cuts made on 2026-12-25 from that run's saved
+transcript and word timings.
 
 Pass: every clip's caption words start on the first word of its first
 sentence and end on the last word of its last one. The clip that ends the
-episode ends on the host's last word. Clip 2 passes. Clips 1 and 3 do not, see
-"Known failing".
+episode ends on the host's last word. The caption words come from the same
+timings as the cut, so also check the sound: play the first and last seconds of
+each `clipNN/cut.mp4`, or transcribe the file with another speech model.
 
 Answering the plan and copy prompts and running again renders the clips. That
 half is unverified, see below.
@@ -247,14 +248,77 @@ The third column is the model's own no-speech score, so read these lines as
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
 
-### Failing: cuts that start late and end on a stray word
+### Failing: clip edges, third review
 
-From "A long source, to the last word", two of three cuts. Clip 1 was asked to start on "I really love the spacewalk training" and starts
-on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
-Both end with the first word of the next sentence, given no length. Clip 3 was
-also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
-Whether the stray word shows in the burned captions is not known until a
-render.
+Reproduced at `3dfa194b`. Do not merge or release the edge code until 1 to 4
+pass. "Main" is `8636bf66`.
+
+1. **A re-cut changes edited copy.** Correct a caption from "win." to "Wynn.",
+   then edit the post copy to say "It was a big win.", damage `cams.json` and
+   run again. The copy now says "It was a big Wynn." and no old version is
+   kept. Main keeps the edit.
+2. **A whole take trimmed by an older Zing plays everything.** Main's trim
+   leaves `whole` on the clip and does not mark it trimmed. Resumed here, a trim
+   to "We won." plays "Hey. We won. Next." Main plays the trim.
+3. **An edge can reach a word ten seconds away.** Transcript `We won.` 1-4,
+   `Thanks.` 13-14. Word pass `We` 1-2, `won` 3-4, `Again.` 11-12, `Thanks.`
+   13-14. A pick of 1-4 plays to 12. Main ends at 4.
+4. **An older film stops once, then plays the wrong start.** With the scout's
+   saved answer gone, the first run says to redo the scout. The second run cuts
+   it on "love the spacewalk", not "I really love". Main is wrong every time.
+5. **The finished sound is not what was checked.** Each join in a cut adds up to
+   a frame, so captions and the end fade run early. A real clip with 14 joins was
+   87 ms off by its end. A made-up one with 29 joins was 0.66 s off, and the
+   fade removed its last words. In a film, about 20 ms of the word before each
+   part plays. A word longer than a second can lose its quiet end. Main has all
+   three.
+6. **Changed numbers and some "not"s pass.** "fifteen" and "fifty", "15" and
+   "50" inside a clip, "-5" and "5", "can" and "cant". So does a whole "No."
+   that only the transcript has, inside a pick made by time. Main is wrong too.
+7. **A trim stopped half way splits a clip's old version.** Its copy lands in
+   `versions/clip01-1` and its plan answer and rating in `versions/clip01-2`.
+8. `--clips ,` means every clip. A torn `plan.json` in one clip stops a run for
+   another. A transcript row that ends before it starts is accepted. A rating
+   for a clip that has no folder yet moves to the new clip after `redo scout`.
+   Main has all four.
+
+### Clip edges: what is checked
+
+`tests/test_factory_clip_property.py` makes up talks where every word is known
+and runs the real factory with only FFmpeg faked:
+
+```bash
+uv run --frozen python tests/test_factory_clip_property.py . 500 90000         # any new first number
+uv run --frozen python tests/test_factory_clip_property.py . 500 90000 hard    # with the two blind spots below
+```
+
+It says `0 wrong` on the first today. **That is not proof that a clip is right,
+and it passed with every failure above in the tree.** It checks the cut's own
+list of ranges, never the sound. Moving every audio cut by 250 ms still gives
+`0 wrong`. It never edits, trims, interrupts or upgrades a project, and its
+talks have no numbers.
+
+**Real cuts.** The three clips in "A long source, to the last word" were cut
+again on 2026-12-25. Zing timed the words with `large-v2`. `small.en`, which had
+no part in the cut, heard the picked first and last words in all three finished
+files. So did `base`, except that it missed the name that opens clip 2.
+**Unverified: by ear.** Nobody has listened to one yet. Keep this line until
+someone has.
+
+**Not caught.**
+
+- A word the timing missed whose sound sits inside the time of the word before
+  it, and a word said twice of which each pass lost a different copy. With both
+  put in on purpose (`hard`), 2 to 5 of about 3,750 made-up picks were wrong.
+- A word both speech passes missed. It can sit in the quiet at an edge. Clip 3
+  above is one: a drawn-out "And" just before "Some of us" is in neither pass,
+  and about 50 ms of its end opens the clip.
+- Zing knows "not", "never" and the like in English only.
+- A pause next to a word that only the transcript has is left in, because the
+  missed word may be there. Clip 1 above keeps one of 1.8 seconds.
+
+**Stops too often?** On 64 stretches picked in real projects, 15 stopped. Most
+stops are a word at the edge that one pass did not have.
 
 ### Unverified: everything that renders
 
@@ -265,6 +329,12 @@ starting. The hold read:
 ```text
 Hold renders, transcription and local models. Everything else can run.
 ```
+
+One clip has been rendered since, on 2026-12-25 at `3dfa194b`: clip 1 of the
+long-source case in 9:16 and 1:1, with a plan written by hand. The last word
+plays at full level and has its caption. In the 9:16 file the yellow headline
+covers the speaker's eyes in the opening wide shot. Nobody has played it with
+sound.
 
 A change that touches captions, rendering, credits or re-runs is unverified
 until someone takes the long-source case through its render and adds what

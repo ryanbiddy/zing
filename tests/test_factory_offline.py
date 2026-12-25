@@ -331,10 +331,12 @@ def test_offline_pipeline_finishes_with_an_empty_ledger(tmp_path, monkeypatch):
     def render(d, shape, pack):
         (d / f"clip{pipeline.render.suffix(shape, pack)}.mp4").write_bytes(VIDEO)
 
+    monkeypatch.setattr(source, "transcribe_moments", lambda media, pieces: [
+        {"w": w, "s": 1 + 2 * i, "e": 2 + 2 * i} for i, w in enumerate("We built a rocket.".split())])
     monkeypatch.setattr(pipeline.cut, "cut", cut)
     monkeypatch.setattr(pipeline.render, "render", render)
     assert pipeline.run(root, ask, say=lambda m: None)["state"] == "waiting"
-    pipeline.answer(root, "scout", {"moments": [{"start": 1, "end": 8, "hook": "Rocket"}]})
+    pipeline.answer(root, "scout", {"moments": [{"start": 0, "end": 30, "hook": "Rocket"}]})
     pipeline.run(root, ask, say=lambda m: None)
     pipeline.answer(root, "clip01-copy", {k: "Rocket." for k in pipeline.postcopy.FIELDS})
     pipeline.answer(root, "clip01-plan", {"hook": "Rocket", "shots": [{"from": 0, "layout": "split", "visual": "v1"}],

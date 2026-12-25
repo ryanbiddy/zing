@@ -354,7 +354,8 @@ def finalize(clipdir: Path, plan: dict, found: dict[str, dict], brand: dict | No
     applied = []
     for f in fixes:
         i = f["index"]
-        matches = [words[i]] if 0 <= i < len(words) and (words[i]["os"], words[i]["oe"]) == (f["os"], f["oe"]) else [
+        matches = [words[i]] if 0 <= i < len(words) and (
+            (words[i]["os"], words[i]["oe"]) == (f["os"], f["oe"]) or words[i]["w"] == f["heard"]) else [
             w for w in words if w["os"] == f["os"] and w["oe"] == f["oe"]]
         if len(matches) == 1:
             matches[0]["w"] = f["meant"]

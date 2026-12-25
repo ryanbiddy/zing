@@ -437,7 +437,7 @@ def test_repeated_word_fix_keeps_the_original_heard_text(ready):
     assert pipeline._read(d / "plan.json")["fixes"] == fixes
 
 
-def test_recut_discards_old_words_and_manual_fixes(ready, monkeypatch):
+def test_a_recut_drops_old_words_and_keeps_the_fixes_typed_by_hand(ready, monkeypatch):
     d, _, _ = ready
     monkeypatch.setattr("myzing.layout.detector.require_model", lambda: d / "model")
     edit.word(d.parent, d.name, 3, "ship.")
@@ -447,11 +447,10 @@ def test_recut_discards_old_words_and_manual_fixes(ready, monkeypatch):
     monkeypatch.setattr(cut, "cams", lambda *a: {})
     words = [{"w": w, "s": 100 + i, "e": 100.5 + i} for i, w in enumerate("They built a shuttle.".split())]
     got = cut.cut(d, d.parent / "ep.mp4", words, 100, 104)
-    assert not (d / "words-heard.json").exists() and not (d / "word-fixes.json").exists()
-    plan.finalize(d, pipeline._read(d / "plan-raw.json"), {})
-    assert pipeline._read(d / "words.json") == got
+    assert not (d / "words-heard.json").exists() and (d / "word-fixes.json").exists()
     assert [w["w"] for w in got["words"]] == [w["w"] for w in words]
-    assert pipeline._read(d / "plan.json")["fixes"] == []
+    plan.finalize(d, pipeline._read(d / "plan-raw.json"), {})
+    assert [w["w"] for w in pipeline._read(d / "words.json")["words"]] == "They built a ship.".split()
 
 
 @pytest.mark.parametrize("stderr", ["x" * 600 + "render failed", ("x" * 600 + "render failed").encode(),
