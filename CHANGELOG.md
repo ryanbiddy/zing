@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
+
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt
