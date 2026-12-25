@@ -174,7 +174,7 @@ for c in clip01 clip02 clip03; do
   uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(sys.argv[2], w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/$c/words.json" $c
 done
 # clip01 38.289 ['I', 'really', 'love'] ['about', 'that', 'stuff']
-# clip02 33.664 ['kayla', 'this', 'has'] ['Thanks', 'for', 'listening.']
+# clip02 33.654 ['kayla', 'this', 'has'] ['Thanks', 'for', 'listening.']
 # clip03 166.735 ['Some', 'of', 'us'] ['for', 'the', 'moonwalking']
 ```
 
@@ -247,6 +247,19 @@ The third column is the model's own no-speech score, so read these lines as
 "a voice is there", not as exact words. A second model family found the same
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
+
+### Failing: some cuts still lose or repeat words
+
+From review, on made-up word times, not from the steps above:
+
+- A pick close to the three-second minimum can lose its last word: "I did
+  not." is cut to "I did".
+- When the careful speech pass missed a picked line, the clip can take the
+  next sentence instead. In a film made of spans that sentence plays twice.
+- Text with no spaces between words, such as Japanese, can lose its opening
+  and gain the next sentence.
+- A whole recorded take loses a last word that is missing from the quick
+  transcript.
 
 ### Unverified: everything that renders
 
