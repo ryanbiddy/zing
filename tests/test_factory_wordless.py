@@ -42,7 +42,8 @@ def test_gaps_cover_the_start_the_middle_and_the_end():
 
 
 def test_lines_without_words_or_times_do_not_hide_a_gap():
-    rows = [{"s": 30, "e": 10}, {"s": 0, "e": 60, "text": " "}, {"s": float("nan"), "e": 5}, {"s": 0, "text": "no end"}, "no"]
+    rows = [{"s": 30, "e": 10}, {"s": 0, "e": 60, "text": " "}, {"s": float("nan"), "e": 5}, {"s": 0, "text": "no end"}, "no",
+            {"s": 0, "e": 60, "text": None}]
     assert wordless.gaps(rows, 60) == [(0.0, 60)]
     assert wordless.key(rows) == wordless.key([])
 
@@ -166,6 +167,12 @@ def test_a_failed_scan_is_tried_again_after_the_scout(monkeypatch, tmp_path):
     pipeline.run(d, Judge(d), say=said.append)
     pipeline._write(d / "moments.json", {"moments": [], "scouted": True})
     calls = heard(monkeypatch, [(50, 70)])
+    good = (d / "transcript.json").read_text(encoding="utf-8")
+    for text in ("{corrupt", "7"):                        # nothing to compare with: leave the old note, never stop
+        (d / "transcript.json").write_text(text, encoding="utf-8")
+        assert pipeline._moments(d, Judge(d), tmp_path / "ep.mp4", pipeline._read(d / "factory.json"), said.append) == []
+    (d / "transcript.json").write_text(good, encoding="utf-8")
+    assert not calls
     pipeline._moments(d, Judge(d), tmp_path / "ep.mp4", pipeline._read(d / "factory.json"), said.append)
     assert len(calls) == 1 and "0:50 to 1:10" in said[-1] and pipeline.status(d)["warnings"] == [said[-1]]
     (d / "wordless.json").unlink()                        # a project scouted before this check has no record
@@ -184,6 +191,7 @@ def test_a_damaged_record_stops_nothing(monkeypatch, tmp_path, text):
     (d / "wordless.json").write_text(text, encoding="utf-8")
     assert pipeline.status(d)["warnings"] == []
     assert pipeline.run(d, Judge(d), say=lambda line: None)["state"] == "waiting"
+    assert "0:50 to 1:10" in pipeline.status(d)["warnings"][0]       # scanned again
 
 
 def test_a_damaged_transcript_does_not_break_status(monkeypatch, tmp_path):

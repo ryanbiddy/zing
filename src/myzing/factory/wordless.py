@@ -24,7 +24,7 @@ SHOWN = 4
 
 def _lines(segments: list[dict]) -> list[tuple[float, float]]:
     """Start and end of every line that has words and usable times."""
-    return sorted((s["s"], s["e"]) for s in segments if isinstance(s, dict) and str(s.get("text", "-")).strip()
+    return sorted((s["s"], s["e"]) for s in segments if isinstance(s, dict) and str(s.get("text", "-") or "").strip()
                   and all(isinstance(s.get(k), (int, float)) and math.isfinite(s[k]) for k in "se") and s["s"] <= s["e"])
 
 
@@ -57,9 +57,11 @@ def sound(media: Path, start: float, end: float) -> list[tuple[float, float]]:
             at = start + float(line.split("pts_time:")[1].split()[0])
         elif "Peak_level=" in line and float(line.split("=")[1]) > SILENCE_DB:
             a, b = max(start, at), min(end, at + STEP_S)
+            if b <= a:
+                continue
             if out and a - out[-1][1] < SILENCE_S:
                 out[-1] = (out[-1][0], max(b, out[-1][1]))
-            elif b > a:
+            else:
                 out.append((a, b))
     return out
 
