@@ -33,6 +33,8 @@ These notes cover changes from PRs #401 through #611, newest first.
   Studio explains when an episode can send transcript text to Claude Code
   or search public archives for pictures. Speech setup explains that skipping
   speech also affects later projects.
+- Read every video and song you point Zing at as media only. A playlist file renamed to `.mp4`
+  is refused in study, factory, cover, color, layout, lesson, story and music.
 - Create missing output folders when generating release notes.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).

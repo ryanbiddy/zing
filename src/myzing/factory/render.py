@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
@@ -29,7 +30,7 @@ def warn_uhd(project: Path, say=print) -> None:
     if scale(cfg) == 1:
         return
     src = json.loads((project / "source.json").read_text(encoding="utf-8"))
-    got = run(ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+    got = run(ffprobe(), "-v", "error", "-format_whitelist", MEDIA_DEMUXERS, "-select_streams", "v:0", "-show_entries", "stream=width,height",
               "-of", "json", src["media"], capture_output=True, text=True, encoding="utf-8")
     video = json.loads(got.stdout)["streams"][0]
     short = min(video["width"], video["height"])
@@ -496,7 +497,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             fd.mkdir(parents=True, exist_ok=True)
             for f in fd.glob("*.jpg"):
                 f.unlink()
-            run(ffmpeg(), "-v", "error", "-y", "-i", moved or p, "-t", "20", "-vf", "fps=30" if moved or uhd else "fps=30,scale=1280:-2",
+            run(ffmpeg(), "-v", "error", "-y", "-format_whitelist", MEDIA_DEMUXERS, "-i", moved or p, "-t", "20", "-vf", "fps=30" if moved or uhd else "fps=30,scale=1280:-2",
                 "-q:v", "3", numbered(fd, "%05d.jpg"))
             w, h = Image.open(fd / "00001.jpg").size
             visuals[vid] = {"dir": fd.resolve().as_uri(), "frames": len(list(fd.glob("*.jpg"))), "w": w, "h": h,

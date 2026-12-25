@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from myzing.composition.framing import CropBounds, CropKeyframe, Framing
+from myzing.study.proc import MEDIA_DEMUXERS
 from .crop_planner import select_framing, track_framing
 from .chooser import choose_layout, choose_stable, check_overlap
 from .detector import LayoutError, YuNetDetector, load_cv2
@@ -136,7 +137,7 @@ def _sample_window(video, folder, start, end, interval, limit):
                f"scale=w='max(1,round(iw*sar*{factor}))':h='max(1,round(ih*{factor}))',setsar=1,showinfo")
     command = ["ffmpeg", "-hide_banner", "-loglevel", "info", "-nostdin", "-y",
                *(["-ss", f"{start:.9f}"] if start > 0 else []), "-t", f"{end - start:.9f}",
-               "-protocol_whitelist", "file,pipe", "-i", str(video.resolve()), "-map", "0:v:0", "-vf", filters,
+               "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-i", str(video.resolve()), "-map", "0:v:0", "-vf", filters,
                "-fps_mode", "vfr", "-frames:v", str(limit), "-an", "-sn", str(folder / "frame-%04d.png")]
     try:
         result = proc.run(command, timeout=max(30, (end - start) * 3))
@@ -228,7 +229,7 @@ def analyze_subjects(video: Path, duration: float, directory: Path, cut_times=()
                     continue
                 path = Path(temp) / f"cut-{i:04d}.png"
                 result = proc.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{time:.9f}",
-                                   "-protocol_whitelist", "file,pipe", "-i", str(video.resolve()),
+                                   "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-i", str(video.resolve()),
                                    "-frames:v", "1", "-vf",
                                    "scale=w='max(1,round(iw*sar*min(1,min(640/(iw*sar),640/ih))))':h='max(1,round(ih*min(1,min(640/(iw*sar),640/ih))))',setsar=1",
                                    str(path)], timeout=30)

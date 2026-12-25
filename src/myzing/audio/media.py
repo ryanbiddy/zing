@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from myzing.study.proc import MEDIA_DEMUXERS
+
 SAMPLE_RATE = 22050
 MAX_SECONDS = 600.0
 
@@ -68,7 +70,7 @@ def run_ffmpeg(args: list[str], *, timeout: float = 120) -> subprocess.Completed
 def input_args(path: Path, seconds: float) -> list[str]:
     # Input -t bounds work; atrim in the loudness path bounds meter coverage.
     # The whitelist prevents playlists or containers from fetching remote media.
-    return ["-protocol_whitelist", "file,pipe", "-t", f"{seconds:.9f}",
+    return ["-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-t", f"{seconds:.9f}",
             "-i", str(path), "-map", "0:a:0", "-vn", "-sn", "-dn"]
 
 
