@@ -437,7 +437,8 @@ def dashboard(project, monkeypatch):
         port = sock.getsockname()[1]
     thread = threading.Thread(target=serve.serve, args=(project, port), kwargs={"say": say}, daemon=True)
     thread.start()
-    assert ready.wait(5)
+    # Startup budget only: a loaded macOS runner took over 5 s to bring the server up.
+    assert ready.wait(30), "dashboard server did not start within 30 s"
     yield port, printed
     servers[0].shutdown()
     thread.join(5)
