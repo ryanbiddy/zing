@@ -57,7 +57,8 @@ SEEN = r"""
     const t = f/30;
     await window.seek(t);
     const S = geometry(shotAt(t).layout).spk, [tx, ty, s] = $('spkImg').style.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
-    const faces = (D.titleFaces[f] || []).map(b => [S.x+b[0]*D.srcSize[0]*s+tx, S.y+b[1]*D.srcSize[1]*s+ty,
+    const drawn = +$('spkImg').dataset.src.match(/(\d+)\.jpg/)[1];   // the footage that was really put up
+    const faces = (D.titleFaces[drawn-1] || []).map(b => [S.x+b[0]*D.srcSize[0]*s+tx, S.y+b[1]*D.srcSize[1]*s+ty,
       S.x+b[2]*D.srcSize[0]*s+tx, S.y+b[3]*D.srcSize[1]*s+ty]);
     out.push({t, faces, title:STYLE ? bounds('hook', +$('hook').style.opacity > 0)
       : +$('pill').style.opacity > 0 ? (() => { const p = $('pill'), w = p.firstChild.offsetWidth, x = SW/2+(parseFloat(p.style.left) || 0)-(parseFloat(p.style.left) ? 90*(ASPECT === '9x16') : 0);
@@ -162,11 +163,46 @@ def test_picture_card_and_title_stay_apart_wherever_the_title_goes():
 
 def test_title_stays_off_a_face_in_the_picture_shown_with_it():
     face = [.1, .1, .9, .55]
-    value = clip(NOBODY, visuals={"v1": {"src": "visual.jpg", "w": 1080, "h": 1920, "faces": [face]}})
+    value = clip(NOBODY, visuals={"v1": {"src": "visual.jpg", "w": 1080, "h": 1920, "faces": [[face]]}})
     value["shots"] = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"},
                       {"from": 3, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
     got = scene(value, "await window.seek(4); const h = headlineLayout(); console.log(JSON.stringify([h.top, h.bottom, h.until]));")
     assert got[2] == 5.5 and (got[1] <= face[1]*1920 or got[0] >= face[3]*1920)
+
+
+def test_title_waits_out_only_the_frames_of_a_clip_that_show_a_face():
+    """A face late in a cutaway says nothing about its earlier frames."""
+    everywhere = [[0, 0, 1, 1]]
+    value = clip(NOBODY, visuals={"v1": {"dir": "vis/v1", "frames": 90, "w": 1080, "h": 1920,
+                                         "faces": [[]]*60 + [everywhere]*30}})
+    value["shots"] = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"},
+                      {"from": 3, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    assert scene(value, "console.log(JSON.stringify(headlineLayout().until));") == pytest.approx(5, abs=.05)
+
+
+def test_a_card_moves_down_only_for_the_title_that_was_placed_above_it():
+    """Editorial's source line rides above its headline, so the pair can start higher than the headline does."""
+    case = dict(cams=TOP["cams"], faces=lambda t: [[.42, .025, .58, .23]])
+    value = clip(case, look="editorial", sourceTag="Show", visuals={
+        "v1": {"src": "visual.jpg", "w": 900, "h": 800, "card": True, "faces": [[[.12, .3, .56, .58]]]}})
+    value["shots"] = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"},
+                      {"from": 3, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    head, top, height = scene(value, """
+      await window.seek(4);
+      console.log(JSON.stringify([headlineLayout(), parseFloat($('top').style.top), parseFloat($('top').style.height)]));
+    """)
+    assert head["bottom"] <= top or head["top"] >= top + height
+
+
+@pytest.mark.parametrize("shape", ["9x16", "1x1"])
+def test_faces_are_read_from_the_frame_that_is_drawn(shape):
+    """123/30*30 is a hair under 123, so the footage holds one frame longer than the arithmetic says."""
+    case = dict(cams=NOBODY["cams"], faces=lambda t: [[.38, .12, .51, .3]] if 90 <= round(t*30) <= 122 else [])
+    value = clip(case, shape, visuals={"v1": {"src": "visual.jpg", "w": 1080, "h": 1920}})
+    value["shots"] = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"}, {"from": 3, "to": 4.1, "idx": 1, "layout": "split", "visual": "v1"},
+                      {"from": 4.1, "to": 8, "idx": 2, "layout": "solo"}]
+    states = scene(value, SEEN)
+    check([s for s in states if not 3 <= s["t"] < 4.1])
 
 
 def test_scene_data_reads_the_faces_of_every_title_frame(tmp_path, monkeypatch):

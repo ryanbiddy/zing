@@ -559,9 +559,14 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     faces = title_faces(d, min(title_until, duration), cam["frames"]) if title_until > 0 else None
     for vid in {s.get("visual") for s in shots if s["from"] < title_until} & set(visuals):
         v = visuals[vid]                               # the title stays off faces in the pictures shown with it too
-        pictures = sorted((d / "vis" / vid).glob("*.jpg"))[::5] if "dir" in v else [Path(url2pathname(urlsplit(v["src"]).path))]
-        seen = [f for found in detect_faces(pictures) or [] for f in found]
-        if seen:
+        if "dir" in v:                                 # a clip: one list per frame it can show by then
+            pictures = [d / "vis" / vid / f"{i:05d}.jpg" for i in range(1, v["frames"] + 1)]
+            if not v.get("move"):
+                pictures = pictures[:math.ceil(title_until * 30)]
+        else:
+            pictures = [Path(url2pathname(urlsplit(v["src"]).path))]
+        seen = detect_faces(pictures)
+        if seen and any(seen):
             v["faces"] = seen
     source = d.parent / "source.json"
     W, H = SHAPES[shape]

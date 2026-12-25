@@ -602,6 +602,13 @@ function geometry(layout) {
   if (layout === 'solo') return {spk:full, cap, hook:'pill', pill};
   return {[layout==='split'?'top':'gfx']:full, cap, hook:'pill', pill};
 }
+// which frame of the footage, and of a moving picture, is on screen at t
+const footageFrame = t => Math.min(D.frames, Math.max(1, Math.floor(t*FPS)+1));
+function visualFrame(v, shot, t) {
+  const tin = t-shot.from, d = shot.to-shot.from;
+  return (v.move && !STYLE ? Math.min(v.frames-1, Math.floor(lin(tin, 0, Math.min(d, D.duration-shot.from))*(v.frames-1)))
+    : Math.floor(tin*FPS) % v.frames) + 1;
+}
 // zoom and focus of a picture at t: [zoom, x, y, whole]
 function visualMove(v, shot, t) {
   if (STILL || v.fit === 'contain') return [1, .5, .5, v.fit === 'contain'];
@@ -990,7 +997,7 @@ function drawPop(t, visible=true) {
 // drawn. Faces, captions and picture cards block a place. Hair and on-screen text only make it worse.
 const boxHit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 function facesAt(t) {   // face boxes in fractions of the source; the camera's own face stands in where none was found
-  const f = Math.min(D.frames, Math.max(1, Math.floor(t*FPS+1e-6)+1))-1, seen = D.titleFaces?.[f], cam = camAt(t);
+  const seen = D.titleFaces?.[footageFrame(t)-1], cam = camAt(t);
   if (seen?.length || !cam || cam.mode !== 'face') return seen || [];
   const w = cam.fh*.8*D.srcSize[1]/D.srcSize[0];
   return [[cam.cx-w/2, cam.cy-cam.fh/2, cam.cx+w/2, cam.cy+cam.fh/2]];
@@ -1024,9 +1031,10 @@ function titleBlocks(t, shot, G) {   // what a title may not cover at t (hard), 
     if (cam?.text_box) { const [l, top, right, bottom] = cam.text_box;
       soft.push([G.spk.x+l*iw*r.s+r.tx, G.spk.y+top*ih*r.s+r.ty, G.spk.x+right*iw*r.s+r.tx, G.spk.y+bottom*ih*r.s+r.ty]); }
   }
-  if (up && v.faces?.length && !flat) {
+  const pictured = up && !flat && v.faces?.[v.frames ? visualFrame(v, shot, t)-1 : 0];
+  if (pictured?.length) {
     const b = {...G.top, ...(G.win || {})};
-    add(v.faces, b, visualCrop(v, b.w, b.h, ...(STYLE ? [1, .5, .5, false] : visualMove(v, shot, t))), v.w, v.h);
+    add(pictured, b, visualCrop(v, b.w, b.h, ...(STYLE ? [1, .5, .5, false] : visualMove(v, shot, t))), v.w, v.h);
   }
   const card = flat ? cardBox(v) : null;
   return {hard, soft, card:card && [card.x, card.y-24*k, card.x+card.w, card.y+card.h+80*k]};   // the credit under it too
@@ -1171,7 +1179,7 @@ function headlineLayout() {   // the headline's shape and the one place it keeps
   if (headline) return headline;
   const k = SH9/1920, left = 72*SW/1080, usual = headlineShape(), {news,desk,wide,s} = usual;
   const home = wide ? 64*s : (news || desk ? 300 : 360)*k;
-  const put = (shape, x, top, until) => ({...shape, x, top, bottom:top+shape.height, until, shown:until > 0});
+  const put = (shape, x, top, until, push=true) => ({...shape, x, top, bottom:top+shape.height, until, push, shown:until > 0});   // push: a card moves down for it
   if (news || D.scenes || !headlineText()) return headline = put(usual, left, home, HEADLINE_UNTIL);   // newsroom keeps a strip of its own for it
   const frames = [], tag = desk || !D.sourceTag ? 0 : 70*(wide ? s : k);   // editorial's source line rides above its headline
   for (let f=0; f<Math.min(HEADLINE_UNTIL, D.duration)*FPS-1e-6; f++) {
@@ -1196,7 +1204,7 @@ function headlineLayout() {   // the headline's shape and the one place it keeps
   }
   const got = findPlace(frames, blocks, home-tag, low, ASPECT === '9x16' ? 1440*k : SH9-40*s, readTime(headlineText()));
   if (!got) return headline = put(usual, left, home, 0);
-  return headline = put(got.shape, got.x, got.y+tag, got.n === frames.length ? HEADLINE_UNTIL : got.n/FPS);
+  return headline = put(got.shape, got.x, got.y+tag, got.n === frames.length ? HEADLINE_UNTIL : got.n/FPS, got.y < cardTurn());
 }
 function drawHeadline(t, card, end) {
   const {news,desk,wide,s,family,weight,x,top,lay,lead,width,height,until} = headlineLayout(), hook = $('hook'), kicker = $('kicker');
@@ -1472,7 +1480,7 @@ async function seekLook(t) {
   const spk = $('spk'), top = $('top'), gfx = $('gfx'), dim = $('dim'), scrim = $('scrim');
   window.exportFront = false;
   place(spk,G.spk); place(top,null); place(gfx,null); place(dim,null);
-  const f = Math.min(D.frames,Math.max(1,Math.floor(t*FPS)+1)), [iw,ih] = D.srcSize;
+  const f = footageFrame(t), [iw,ih] = D.srcSize;
   await setImg($('spkImg'),`${D.framesDir}/${String(f).padStart(5,'0')}.jpg`);
   applyCrop($('spkImg'),iw,ih,speakerCrop(cam,G.spk,t));
   spk.style.filter = STYLE === 'editorial' && card ? 'grayscale(1)' : 'none';
@@ -1482,10 +1490,10 @@ async function seekLook(t) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
     let b = G.top;
     if (flat) { const head = headlineLayout();
-      b = cardBox(v, t<head.until && head.top < cardTurn() ? head.bottom+24*s : 0); }
+      b = cardBox(v, t<head.until && head.push ? head.bottom+24*s : 0); }
     place(top,b); top.style.border = STYLE === 'editorial' && flat ? `${2*s}px solid #F2F0EB` : '0';
     place($('topWin'),{x:0,y:0,w:b.w,h:b.h});
-    const frame = v.frames ? `${v.dir}/${String(Math.floor((t-shot.from)*FPS)%v.frames+1).padStart(5,'0')}.jpg` : v.src;
+    const frame = v.frames ? `${v.dir}/${String(visualFrame(v, shot, t)).padStart(5,'0')}.jpg` : v.src;
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
     const credit = $('credit'), domain = v.domain || '';
@@ -1544,7 +1552,7 @@ window.seek = async function(t) {
   // speaker
   spk.classList.toggle('front', !!G.front);
   if (G.spk) {
-    const f = Math.min(D.frames, Math.max(1, Math.floor(t*FPS)+1));
+    const f = footageFrame(t);
     const src = `${D.framesDir}/${String(f).padStart(5,'0')}.jpg`;
     await Promise.all([setImg($('spkImg'), src), setImg($('spkBlur'), src),
                        G.front ? setImg($('matte'), `${D.mattesDir}/${String(f).padStart(5,'0')}.png`) : null]);
@@ -1569,8 +1577,7 @@ window.seek = async function(t) {
     let vsrc = v.src;
     const d = shot.to-shot.from;
     // a depth move plays once across the shot; stock video loops
-    if (v.frames) { const k = (v.move ? Math.min(v.frames-1, Math.floor(lin(tin, 0, Math.min(d, D.duration-shot.from))*(v.frames-1)))
-                                      : Math.floor(tin*FPS) % v.frames) + 1;
+    if (v.frames) { const k = visualFrame(v, shot, t);
                     vsrc = `${v.dir}/${String(k).padStart(5,'0')}.jpg`; }
     await Promise.all([setImg($('topImg'), vsrc), setImg($('topBlur'), vsrc)]);
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
