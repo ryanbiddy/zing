@@ -19,7 +19,10 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Keep your work when a clip is made again. Trimming a clip and `redo scout` move the
   old clip, its copy, plan, answers and rating to `versions/`. A run no longer touches
   clips it was not asked for.
-- Keep quiet words when long pauses are removed.
+- Keep every word whole when long pauses are removed and when the sound fades at the
+  end. The fade used to start inside the last word.
+- Check the opening and closing words of a whole recorded take too, and play the trim
+  after you trim one.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep

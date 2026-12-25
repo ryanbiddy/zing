@@ -72,7 +72,7 @@ def test_scout_prompt_and_answer_check():
 
 def test_snap_drops_filler_and_ends_on_a_sentence():
     ws = words("So yeah the engine failed on the pad and we lost it. Then the crew walked away safe.")
-    snapped = scout.snap({"start": 0.0, "end": 5.0, "hook": "h"}, ws)
+    snapped = scout.snap({"start": 0.0, "end": ws[11]["e"], "hook": "h"}, ws)
     assert snapped["start"] == pytest.approx(ws[2]["s"] - 0.05)       # "the", after "So yeah"
     assert snapped["end"] == pytest.approx(ws[11]["e"] + 0.05)        # "it."
     assert snapped["scout_start"] == 0.0

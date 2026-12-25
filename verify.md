@@ -178,13 +178,14 @@ done
 # clip03 ['Some', 'of', 'us'] ['for', 'the', 'moonwalking']
 ```
 
-Compare the words. These come from running the edge code on that run's saved
-word timings. The cuts themselves have not been made again, see "Known failing".
+Those are the words of real cuts made on 2026-12-25 from that run's saved
+transcript and word timings.
 
 Pass: every clip's caption words start on the first word of its first
 sentence and end on the last word of its last one. The clip that ends the
-episode ends on the host's last word. Last time these
-were really cut, clips 1 and 3 failed, see "Known failing".
+episode ends on the host's last word. The caption words come from the same
+timings as the cut, so also check the sound: play the first and last seconds of
+each `clipNN/cut.mp4`, or transcribe the file with another speech model.
 
 Answering the plan and copy prompts and running again renders the clips. That
 half is unverified, see below.
@@ -247,57 +248,47 @@ The third column is the model's own no-speech score, so read these lines as
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
 
-### Failing: clip edges, second review
+### Clip edges: what is checked, and what is not
 
-These fail today on the edge code in this tree. Do not merge or release it
-until they pass. The word times are the whole input, so each one can be fed to
-`scout.snap` or saved as a project's `transcript.json` and `words.json`.
+The rule: the words you hear in the finished clip are the words that were
+picked, or the clip stops and says why. `tests/test_factory_clip_property.py`
+checks it on made-up talks where every word is known. It runs the real factory
+with only FFmpeg faked and works out what is audible from the last file the cut
+writes and the render's own audio filter. Run it after any change to
+`scout.py`, `lineup.py`, `cut.py` or the render's audio, on talks the suite has
+not seen:
 
-1. **A re-run deletes edited work.** Two clips, the first with edited post copy
-   and no `cams.json`. Change the first clip's last word time, then run only
-   clip 2. Clip 1 loses `post.json`, `plan.json`, `plan-raw.json`,
-   `context.json` and its saved answers. Expected: nothing a person edited goes,
-   and a clip that was not asked for is not touched. Main keeps them.
-2. **A film saved by an older Zing stays wrong.** Older versions saved a film's
-   moved edges and not the original pick. Checked again, a film picked on "I
-   really love the spacewalk" still starts on "love the spacewalk", with no
-   message. Expected: the picked words, or a stop.
-3. **Running on to the full stop adds a word.** Transcript `We decided` 0-4,
-   `to wait.` 4.3-6, `Go home.` 6.1-9. Word pass `We` 0-1, `decided` 1-4, `to`
-   4.3-4.8, `wait. Go` 4.8-7, `home.` 7.1-9. A pick of 0-4 plays "We decided to
-   wait. Go". Expected: a stop, or an end on "decided". Main is wrong too.
-4. **A pick by time loses a clause.** `They left.` to 21 s, then `I did not
-   approve this plan today` 21.5-30. A pick made by hand of 0-25 plays only
-   "They left." Expected: "I did not approve" plays, or a stop. Main is wrong
-   too.
-5. **Whole takes.** If the word pass misses the first sentence, the cut starts
-   on the second. Main does too. A whole take trimmed to 1-5 plays 0-7. Main is
-   right there.
-6. **Extra room plays a neighbour.** Transcript `Yeah.` 0-0.8, `We won.` 1-4.
-   Word pass `We` 1-2, `won.` 2-3. A pick of 1-4 made by hand is cut 0.05-3.05,
-   over the "Yeah." Expected: the cut starts after it. Main is right.
-7. **Good word times are thrown away.** Supplied word times with a pause of
-   more than 6 s before the pick start a new transcription, and offline the run
-   stops. Main uses them. Also, one transcript row with `"text": null` stops
-   every clip.
+```bash
+uv run --frozen python tests/test_factory_clip_property.py . 500 90000         # any new first number
+uv run --frozen python tests/test_factory_clip_property.py . 500 90000 hard    # with the two blind spots below
+```
 
-### Unverified: clip edges by ear
+Pass: `0 wrong` on the first. The first argument is the checkout to score, so
+the same file scores an older version too. It makes no sound and renders
+nothing. Expect about a third refused, because the talks have many words heard
+wrong on purpose.
 
-At `a2861a02`, two of the three cuts in "A long source, to the last word"
-started a word late and ended on the first word of the next sentence. The code
-that picks a clip's first and last words has been replaced since. On that run's
-saved word timings all three now start and end on the right words. The cuts have
-not been made again and nobody has listened to one. Keep this entry until
+**Real cuts.** The three clips in "A long source, to the last word" were cut
+again on 2026-12-25. Zing timed the words with `large-v2`. `small.en`, which had
+no part in the cut, heard the picked first and last words in all three finished
+files. So did `base`, except that it missed the name that opens clip 2.
+**Unverified: by ear.** Nobody has listened to one yet. Keep this line until
 someone has.
 
-- A word both speech passes missed cannot be seen. It can sit in the quiet at
-  an edge.
-- A word both passes got wrong in different ways, next to a repeat of the same
-  word, can still put an edge on the wrong copy. In made-up talks with 5 to 10%
-  of words wrong, 0 to 2 cuts in 1,000 did.
+**Not caught.**
+
+- A word the timing missed whose sound sits inside the time of the word before
+  it, and a word said twice of which each pass lost a different copy. With both
+  put in on purpose (`hard`), 2 to 5 of about 3,750 made-up picks were wrong.
+- A word both speech passes missed. It can sit in the quiet at an edge. Clip 3
+  above is one: a drawn-out "And" just before "Some of us" is in neither pass,
+  and about 50 ms of its end opens the clip.
 - Zing knows "not", "never" and the like in English only.
-- Zing stops a clip it cannot confirm. On 64 stretches picked in real projects,
-  22 stopped.
+- A pause next to a word that only the transcript has is left in, because the
+  missed word may be there. Clip 1 above keeps one of 1.8 seconds.
+
+**Stops too often?** On 64 stretches picked in real projects, 15 stopped. Most
+stops are a word at the edge that one pass did not have.
 
 ### Unverified: everything that renders
 

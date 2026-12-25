@@ -96,8 +96,17 @@ LINE = [    # id, heard, transcript around it, picked line, what plays
     ("not last", GO + "I|10|10.3 did.|10.3|11" + END, "I did not.", (10, 12), HOLD),
     ("not last, only heard", GO + "I|10|10.3 did|10.3|11 not|11|12" + END, "I did", (10, 11), HOLD),
     # the edge word itself differs
-    ("first word differs", GO + "Harano|10|10.6 flew|10.6|11 home.|11|12" + END, "Arano flew home.", (10, 12), HOLD),
-    ("last word differs", GO + "best|10|10.6 for|10.6|11 humanity.|11|12" + END, "Best for human.", (10, 12), HOLD),
+    ("first word differs", GO + "Harano|10|10.6 flew|10.6|11 home.|11|12" + END, "Arano flew home.", (10, 12), "Harano flew home."),
+    ("first word is another", GO + "They|10|10.6 flew|10.6|11 home.|11|12" + END, "Arano flew home.", (10, 12), HOLD),
+    ("last word differs", GO + "best|10|10.6 for|10.6|11 humanity.|11|12" + END, "Best for human.", (10, 12), "best for humanity."),
+    ("last two differ", GO + "I|10|10.2 sat|10.2|10.4 with|10.4|10.6 Brunel|10.6|11 Bub.|11|12" + END, "I sat with Burnell Bubb.", (10, 12),
+     "I sat with Brunel Bub."),
+    ("one word for two", GO + "the|10|10.6 moonwalking.|10.6|12" + END, "The moon walking.", (10, 12), "the moonwalking."),
+    ("two words for one", GO + "Jupyter|10|10.6 Book|10.6|11 runs.|11|12" + END, "JupyterBook runs.", (10, 12), "Jupyter Book runs."),
+    ("one more at the edge", GO + "the|10|10.3 the|10.4|10.8 problem|10.8|11.2 is.|11.3|12" + END, "The problem is.", (10, 12),
+     "the the problem is."),
+    ("a word only heard, inside our sentence", GO + "But|10|10.3 one|10.4|10.8 night|10.8|11.2 fell.|11.3|12" + END,
+     "One night fell.", (10, 12), "But one night fell."),
     ("nothing heard", GO + END, "It was missing.", (10, 13), HOLD),
     ("half of it heard", GO + "The|10|10.2 end.|13.6|14" + END, "The rocket flew over all of the houses to the end.", (10, 14), HOLD),
     # leading fillers
@@ -170,7 +179,20 @@ YOU_KNOW = said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14))
     pytest.param("We|10|11 are|11|12 done.|12|13 Go|14|15 home.|15|16", said(("We are done. Go home.", 10, 16)), [(10.3, 13.2)],
                  "We are done.", id="by time, just after a word began"),
     pytest.param("We|10|11 are|11|12 gone.|12|13 Go|14|15 home.|15|16", said(("We are done. Go home.", 10, 16)), [(10.9, 13.2)],
+                 "are gone.", id="by time, on a word spelled differently"),
+    pytest.param("We|10|11 are|11|12 off.|12|13 Go|14|15 home.|15|16", said(("We are done. Go home.", 10, 16)), [(10.9, 13.2)],
                  HOLD, id="by time, on a word the transcript lacks"),
+    # the cases of the second review
+    pytest.param("We|0|1 decided|1|4 to|4.3|4.8 wait._Go|4.8|7 home.|7.1|9", said(("We decided", 0, 4), ("to wait.", 4.3, 6),
+                 ("Go home.", 6.1, 9)), [(0, 4)], "We decided", id="the full stop is inside a timed word"),
+    pytest.param("They|20|20.4 left.|20.4|21 I|21.5|22 did|22|23 not|23|24 approve|24|25 this|25.2|26 plan|26|27 today.|27|30",
+                 said(("They left.", 20, 21), ("I did not approve this plan today.", 21.5, 30)), [(20, 25)],
+                 "They left. I did not approve this plan today.", id="by time, never back to an earlier full stop"),
+    pytest.param("They|20|20.4 left.|20.4|21 I|21.5|22 did|22|23 not|23|24 approve|24|25", said(("They left.", 20, 21),
+                 ("I did not approve this plan today", 21.5, 30)), [(20, 25)], HOLD,
+                 id="by time, and the line goes on with words that were not heard"),
+    pytest.param("They|20|20.4 left.|20.4|21", said(("They left.", 20, 21), ("I did not approve this plan today", 21.5, 30)),
+                 [(20, 25)], HOLD, id="by time, and the rest was not heard"),
     pytest.param("It|0|1 cost|1|2 18,000.|2|4 We|5|6 left.|7|8", said(("It cost 18,000. We left.", 0, 8)), [(0, 4)],
                  "It cost 18,000.", id="by time, ending on a number"),
     pytest.param("I|0|1 did|1|3 not|3|4.1 go.|5|6", said(("I did not go.", 0, 6)), [(0, 4)], "I did not go.",
@@ -268,14 +290,13 @@ def test_a_sentence_that_does_not_fit_ends_where_it_was_picked():
     ("We|0.2|1 did|1|2 it.|3|4.3 finally|4.3|5", "We did it.", 5, "We did it. finally"),    # said after the last full stop
     ("We|0.2|1 did|1|2 it.|3|4.3", "We did it.", 5, "We did it."),
     ("So|0.2|0.4 we|0.5|1 did|1|2 it.|3|4.3", "So we did it.", 5, "we did it."),
-    ("did|1|2 it.|3|4.3", "We did it finally.", 5, "did it."),       # "We" and "finally" play too; captions cannot show them
 ])
 def test_a_whole_take_plays_everything_in_it(words, line, end, want):
     words, lines = heard(words), said((line, 0, end))
     got = snap(pick((0, end), whole=True), words, lines)
     assert played(words, got) == [want] and got["end"] >= end
-    if line.startswith("We") and want.startswith("did"):
-        assert got["start"] == 0
+    assert outcome(words[1:] if words[0]["w"] == "We" else words[2:], lines, [(0, end)], whole=True) is HOLD    # opening missed
+    assert got["end"] <= end + .05                          # and stops with the recording
     assert outcome([], lines, [(0, end)], whole=True) is HOLD
     assert outcome(heard("won.|179|180.5"), said(("We won.", 0, 180)), [(0, 180)], HAND, whole=True) is HOLD
 
@@ -322,9 +343,12 @@ def test_every_line_of_a_real_talk_is_right_or_held():
         got = outcome(REAL_WORDS, REAL_LINES, [(line["s"], line["e"])])
         if got is not HOLD:
             a, b = content(got), content(line["text"])
+            if line["s"] == 3632.27:                # the transcript lost "Lots of", which the word pass has
+                assert a[:2] == ["lots", "of"]
+                a = a[2:]
             assert (a[0], a[-1]) == (b[0], b[-1]), (line, got)
         tally[got is HOLD] += 1
-    assert tally == {False: 27, True: 6}
+    assert tally == {False: 28, True: 5}
 
 
 # ---------------------------------------------------------------- made-up talks, where the truth is known
@@ -471,7 +495,9 @@ def test_a_quiet_word_is_not_a_pause():
     assert cut.pauses([(1, 4)], heard("not|2|2.5")) == [(1, 2), (2.5, 4)]
     assert cut.pauses([(1, 4)], heard("not|1.1|1.4 now|1.5|3.8")) == []
     assert cut.pauses([(1, 4)], heard("not|.9|2")) == [(2, 4)]               # hardly any of it was loud enough to count
-    assert cut.pauses([(1, 4)], heard("loud|0.5|1.9")) == [(1, 4)]          # said, then silence the word timing ran into
+    assert cut.pauses([(1, 4)], heard("loud|0.5|1.9")) == [(1.5, 4)]        # silence the word timing ran into, past a second
+    assert cut.pauses([(1, 4)], heard("train|0.5|1.4")) == [(1.4, 4)]       # its end was too soft to count as sound
+    assert cut.pauses([(1, 2)], heard("one|0.5|1.2 two|1.8|2.5")) == [(1.2, 1.8)]
     assert cut.keep_ranges([], 0, .04) == [[0, .04]]                         # a one-word part of a film
 
 
@@ -485,3 +511,90 @@ def test_fades_leave_the_first_and_last_word_alone():
     assert cut.fades(heard("hi|1|2"), .95, 2.05) == (.02, .02)
     assert cut.fades(heard("hi|1|2"), .995, 2) == (pytest.approx(.005), .002)
     assert cut.fades([], 0, 1) == (.02, .02)
+
+
+# ---------------------------------------------------------------- what an older project or another tool left behind
+FILM = [{"start": 3656.24, "end": 3666.58, "role": "hook"}, {"start": 3717.98, "end": 3719.26, "role": "end"}]
+MOVED = [{**s, "start": s["start"] + 1, "end": s["end"] + 1} for s in FILM]
+
+
+def old_film(root, *answers):
+    pipeline._write(root / "answers" / "scout.json", {"moments": list(answers)})
+    return moments(root, {"hook": "a", "start": MOVED[0]["start"], "end": MOVED[-1]["end"], "spans": MOVED, "snapped": True})[0]
+
+
+def test_an_older_film_goes_back_to_the_parts_that_were_picked(root):
+    got = old_film(root, {"hook": "b", "spans": MOVED}, {"hook": "a", "spans": [{k: s[k] for k in ("start", "end")} for s in FILM]})
+    parts = played(REAL_WORDS, got)
+    assert parts[0].startswith("I really love") and parts[1] == "This has been really, really fun,"
+    assert got["scout_spans"] == FILM
+
+
+@pytest.mark.parametrize("answers", [(), ({"hook": "a", "spans": FILM[:1]},), ({"hook": "a", "spans": FILM},) * 2])
+def test_an_older_film_whose_parts_are_unknown_stops(root, answers):
+    got = old_film(root, *answers)
+    assert "Redo the scout" in got["timing_error"] and got["spans"] == MOVED
+
+
+def test_a_trimmed_whole_take_plays_the_trim(root):
+    pipeline._write(root / "transcript.json", said(("Hey.", 0, .9), ("We won today.", 1, 5), ("Next.", 6, 7)))
+    pipeline._write(root / "words.json", heard("Hey.|0.1|.8 We|1|2 won|2|3 today.|3|4.9 Next.|6|6.9"))
+    pipeline._write(root / "moments.json", {"scouted": True, "moments": [{"hook": "a", "start": 0, "end": 7, "whole": True}]})
+    pipeline.trim(root, "clip01", 1, 5)
+    got, = pipeline._moments(root, None, root / "talk.mp4", {"moments": 1}, lambda m: None)
+    assert [w["w"] for w in got["heard"]] == ["We", "won", "today."] and "whole" not in got
+    words, lines = heard("Hey.|0|.7 We|11|12 won.|14|15 Next.|17|18"), said(("We won.", 11, 15))
+    older = snap(pick((11, 15), whole=True, trimmed=True), words, lines)
+    assert [w["w"] for w in older["heard"]] == ["We", "won."]           # trimmed by a version that left "whole" on it
+
+
+def test_word_times_that_came_with_the_transcript_are_enough(root):
+    """The fixture fails if it transcribes again."""
+    words = heard("Hello.|0|1 We|20|21 won.|21|22 Bye.|40|41")
+    pipeline._write(root / "words.json", words)
+    pipeline._write(root / "transcript.json", said(("Hello.", 0, 14), ("We won.", 20, 22), ("Bye.", 26, 41)))
+    assert played(words, moments(root, {"hook": "a", "start": 20, "end": 22})[0]) == ["We won."]
+
+
+def test_an_empty_transcript_row_stops_nothing(root):
+    pipeline._write(root / "transcript.json", [{"s": 1, "e": 2, "text": None}, *REAL_LINES, {"s": 5000, "e": 5001, "text": " "}, None])
+    assert played(REAL_WORDS, moments(root, {"hook": "a", "start": 3717.98, "end": 3719.26})[0]) == ["This has been really, really fun,"]
+
+
+@pytest.mark.parametrize("rows,want", [
+    ([{"s": 0, "e": 1, "text": None}, {"s": 1, "e": 2, "text": "Hi."}, {"s": 2, "e": 3, "text": " "}], ["Hi."]),
+    ([{"w": "Hi.", "s": 0, "e": 1}, {"w": None, "s": 1, "e": 2}, {"w": "Bye.", "s": 2, "e": 3}], ["Hi.", "Bye."]),
+    ([{"start": 0, "end": 1, "text": None}, {"start": 1, "end": 2, "text": "Hi."}], ["Hi."]),
+])
+def test_empty_rows_are_dropped_when_a_transcript_is_loaded(tmp_path, rows, want):
+    path = tmp_path / "talk.json"
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    assert [line["text"] for line in pipeline.source.load_transcript(path)[0]] == want
+
+
+@pytest.mark.parametrize("rows", [[{"s": 0, "e": 1, "text": None}], [{"s": 0, "e": float("nan"), "text": "Hi."}]])
+def test_a_transcript_with_nothing_usable_is_refused(tmp_path, rows):
+    path = tmp_path / "talk.json"
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="not a transcript Zing can read"):
+        pipeline.source.load_transcript(path)
+
+
+def test_the_render_fades_after_the_last_word():
+    from myzing.factory import render
+    assert render.audio_filter({"audioUntil": 18.0, "duration": 20}) == "atrim=end=18.150,afade=t=out:st=18.000:d=0.15,apad"
+
+
+def test_a_cut_that_would_lose_part_of_a_word_stops(tmp_path, monkeypatch):
+    monkeypatch.setattr("myzing.layout.detector.require_model", lambda: None)
+    for name, value in (("run", None), ("ffmpeg", "ffmpeg"), ("silences", []), ("pauses", [(1.2, 1.9)])):
+        monkeypatch.setattr(cut, name, lambda *a, value=value, **k: value)
+    with pytest.raises(cut.FactoryError, match="cut through"):
+        cut.cut(tmp_path, tmp_path / "talk.mp4", heard("We|0|1 won.|1|2"), 0, 2)
+
+
+def test_a_pause_is_kept_where_only_the_transcript_has_a_word():
+    words = heard("We|0|1 won.|4|5")
+    got = snap(pick((0, 5)), words, said(("We really won.", 0, 5)))
+    assert [w.get("more") for w in got["heard"]] == [True, None]
+    assert cut.pauses([(1, 4)], got["heard"]) == [] and cut.pauses([(1, 4)], words) == [(1, 4)]

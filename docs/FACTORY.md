@@ -280,8 +280,10 @@ have the same first word and the same last word, agree on what comes just
 outside them, have the same "not"s, and share at least half of the words in
 between. Otherwise that clip stops and the others go on. No option skips this.
 
-In between, the two passes can still spell a word differently. The clip plays
-what was said, and the captions show the slower pass.
+The two passes can spell a word differently ("human", "humanity") and still
+agree, if it was heard at the same time and the words beside it match. Numbers
+and "not"s must be the same. The clip plays what was said, and the captions show
+the slower pass.
 
 The message shows what each pass has at that spot. **Trim** the clip to a line
 before or after it, then run again. A film can't be trimmed; redo the scout.
@@ -289,16 +291,17 @@ Zing also stops a clip when two voices overlap at an edge and when two parts of
 a film would play the same words. Uploaded captions stop more clips than Zing's
 own transcript, because captions are often tidied up.
 
+A clip that stops mid-sentence runs on to the next full stop when it is close and
+both passes heard it. It never moves back to an earlier one. Removing pauses and
+the fade at the end never touch a word. A whole recorded take has the same check
+at its opening and closing words.
+
 A project made with an older Zing gets the same check the next time it runs, for
 every clip that is not cut yet. Clips already cut are left as they are. To cut
-one again, trim it. A film from an older Zing is the exception: its original
-pick was not saved, so redo the scout for it.
+one again, trim it. For a film, Zing finds the original pick in the scout's saved
+answer. If that is gone, it asks you to redo the scout.
 
-A whole recorded take has no edge check. If the word timing missed its opening
-words, the cut can start late, so listen to the start.
-
-Known problems with clip edges are listed in [verify.md](../verify.md) under
-"Known failing or unverified".
+What this can't catch is listed in [verify.md](../verify.md) under "Clip edges".
 
 ## Rights and campaign briefs
 

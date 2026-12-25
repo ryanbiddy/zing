@@ -5,7 +5,8 @@ import math
 from typing import NamedTuple, NoReturn
 
 from . import campaign
-from .lineup import FILLER, NEAR_S, STOP, Lineup, negative, tokens, units
+from .lineup import FILLER, LATE_S, NEAR_S, STOP, Lineup, alike, negative, tokens
+from .source import segments_from_words
 from .tools import data_path
 
 ON_LINE_S = 0.15        # a pick this close to a line's own time means that line; the prompt shows tenths
@@ -115,13 +116,16 @@ class Unsure(ValueError):
     """The words of a pick could not be confirmed, so it must not be cut. The message is for the user."""
 
 
+def spoken(lines: list[dict]) -> list[dict]:
+    """The transcript lines with text and usable times."""
+    return _usable(lines, "text")
+
+
 def timed(words: list[dict]) -> list[dict]:
     """The words with usable times, in order. A word file from elsewhere can hold gaps and nonsense, and where two chunks
     of audio met, the speech model can write one word down twice, on top of itself."""
     out: list[dict] = []
-    usable = [w for w in words if isinstance(w, dict) and isinstance(w.get("w"), str)
-              and all(isinstance(w.get(k), (int, float)) and math.isfinite(w[k]) for k in ("s", "e")) and 0 <= w["s"] <= w["e"]]
-    for w in sorted(usable, key=lambda w: (w["s"], w["e"])):
+    for w in sorted(_usable(words, "w"), key=lambda w: (w["s"], w["e"])):
         if out and w["s"] < out[-1]["e"] and tokens(w["w"]) == tokens(out[-1]["w"]):
             out[-1] = {**w, "s": out[-1]["s"], "e": max(w["e"], out[-1]["e"])}
         else:
@@ -129,17 +133,28 @@ def timed(words: list[dict]) -> list[dict]:
     return out
 
 
+def _usable(rows: list[dict], text: str) -> list[dict]:
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get(text), str) and r[text].strip()
+            and all(isinstance(r.get(k), (int, float)) and math.isfinite(r[k]) for k in ("s", "e")) and 0 <= r["s"] <= r["e"]]
+
+
 def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str = "context",
          lines: list[dict] | None = None, bounds: tuple[float, float] | None = None) -> dict:
     """Move a pick onto its words: whole words only, no leading filler (And/So/Yeah/Well/Um), and on to a full stop.
 
-    ``lines`` is the transcript the moment was picked from; ``words`` come from another speech pass, whose times can sit a
-    second away. The two are lined up (lineup.py) and an edge counts only when both agree on it. ``bounds`` is the
-    shortest and longest a clip may run. Raises Unsure when the words cannot be confirmed; it never returns times it has
-    not checked. ``heard`` is the words it plays. The pick itself is kept in scout_start and scout_end (scout_spans for a film): see ``picked``."""
-    if lines is not None and not lines:
+    ``lines`` is the transcript the moment was picked from (without one, the words are their own); ``words`` come from another
+    speech pass, whose times can sit a second away. ``bounds`` is the shortest and longest a clip may run.
+
+    In this order, with no way round it: find the picked words in both texts (_Pick), settle the exact times (_fit), check
+    those times (_check). The words it plays are kept in ``heard``, and nothing after this may play others. ``more`` marks a
+    word that the transcript has another word after, which was not heard. Raises Unsure when they cannot be confirmed. The
+    pick itself is kept in scout_start and scout_end (scout_spans for a film): see ``picked``."""
+    words = timed(words)
+    lines = segments_from_words(words) if lines is None else spoken(lines)
+    if not words:
+        raise Unsure("No words were heard in this recording. Check its audio.")
+    if not lines:
         raise Unsure("This project has no transcript to check the clip against. Redo the scout to make one.")
-    words, lines = timed(words), lines or []
     spans = moment.get("spans") or [moment]
     limits, length = length_bounds(brief or {}, mode), sum(s["end"] - s["start"] for s in spans)
     low, high = bounds or (0, math.inf)
@@ -147,19 +162,21 @@ def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str =
         low = max(low, limits["min_seconds"])
     if "max_seconds" in limits:
         high = min(high, max(limits["max_seconds"], length))
-    if moment.get("whole") and (not lines or (moment["start"] <= lines[0]["s"] + ON_LINE_S
-                                              and moment["end"] >= lines[-1]["e"] - ON_LINE_S)):
-        cuts = [_take(moment, words, lines, low, high)]
-    else:
-        picks = [_Pick(s["start"], s["end"], words, lines, not moment.get("whole")) for s in spans]
-        try:
-            cuts = _fit([(p.first, p.last) for p in picks], words, low, high)
-        except Unsure:
-            if all(p.last == p.own for p in picks):
-                raise
-            cuts = _fit([(p.first, p.own) for p in picks], words, low, high)   # no room for the rest of the sentence
-    heard = [w for w in words if any(a <= w["s"] and w["e"] <= b for a, b in cuts)]
-    moment = {**moment, "heard": heard}
+    whole = (moment.get("whole") and not moment.get("trimmed") and moment["start"] <= lines[0]["s"] + ON_LINE_S
+             and moment["end"] >= lines[-1]["e"] - ON_LINE_S)
+    picks = [_Pick(s["start"], s["end"], words, lines, whole) for s in spans]
+    runs = [(p.first, p.last) for p in picks]
+    try:
+        cuts = _fit(runs, words, low, high)
+    except Unsure:
+        if all(p.last == p.own for p in picks):
+            raise
+        runs = [(p.first, p.own) for p in picks]                     # no room for the rest of the sentence
+        cuts = _fit(runs, words, low, high)
+    _check(cuts, runs, words, low, high)
+    missed = set().union(*(p.missed() for p in picks))
+    moment = {**moment, "heard": [{**words[n], "more": True} if n in missed and n < last.at else words[n]
+                                  for first, last in runs for n in range(first.at, last.at + 1)]}
     if moment.get("spans"):
         played = [{**s, "start": a, "end": b} for s, (a, b) in zip(spans, cuts)]
         return {**moment, "scout_spans": moment["spans"], "spans": played, "start": cuts[0][0], "end": cuts[-1][1]}
@@ -177,56 +194,88 @@ def picked(moment: dict) -> dict:
 
 
 class Edge(NamedTuple):
-    """A confirmed first or last word: its index, whether the gap outside it is known to be empty, which word of the
-    transcript it is (None when there is no transcript), and whether the transcript has a full stop on it."""
+    """A confirmed first or last word: its index, how much quiet is known beside it, which word of the transcript it is,
+    whether a sentence ends on it, and how much of the quiet to play."""
     at: int
-    clear: bool
-    said: int | None = None
+    free: float
+    said: int
     stop: bool = False
+    room: float = ROOM_S
 
 
 class _Pick:
-    """The run of timed words one picked stretch means. ``own`` ends it where it was picked, ``last`` at the full stop."""
+    """The words one picked stretch means. ``own`` ends it where it was picked, ``last`` at the full stop.
 
-    def __init__(self, start: float, end: float, words: list[dict], lines: list[dict], finish: bool):
+    A pick on transcript lines means those lines' words. A pick between lines means every word whose middle is inside it. A
+    whole recording means everything heard in it."""
+
+    def __init__(self, start: float, end: float, words: list[dict], lines: list[dict], whole: bool | None = False):
         self.start, self.end, self.words, self.lines = start, end, words, lines
         if end - start > LONGEST_S:
             raise Unsure(f"The pick runs {(end - start) / 60:.0f} minutes, too long to check word by word. Pick shorter parts.")
-        self.up = Lineup(lines, words, start - AROUND_S, end + AROUND_S) if lines else None
+        self.up = Lineup(lines, words, start - AROUND_S, end + AROUND_S)
+        if whole:
+            self.first, self.own = self._everything()
+            self.last = self.own
+            return self._agree(self.first, self.own)
         inside = [i for i, w in enumerate(words) if start <= _middle(w) <= end]
-        if len(inside) > 1 and words[inside[-1]]["e"] > end + ROOM_S and STOP.search(words[inside[-2]]["w"]):
-            inside.pop()                            # picked by time, just into the next sentence
         opens, closes = self._line("s", start), self._line("e", end)
         if not inside and None in (opens, closes):
             raise Unsure(f"No words were heard between {_stamp(start)} and {_stamp(end)}. Trim the clip to a line "
                          "with speech or check the audio.")
-        self.first = self._opening(opens, closes) if opens is not None else self._heard(_after_filler(inside, words), -1)
+        until = inside[-1] if closes is None else None
+        self.first = self._opening(opens, closes, until) if opens is not None else self._heard(_after_filler(inside, words), -1)
         self.own = self._closing(closes) if closes is not None else self._heard(inside[-1], 1)
-        try:
-            self.last = self._full_stop(closes is not None) if finish else self.own
-        except Unsure:                              # the rest of the sentence was not heard clearly; the pick itself was
-            self.last = self.own
-        if closes is None and self.last.at < self.own.at:
-            self.own = self.last
         if self.own.at < self.first.at:
             self._refuse(1)
-        if self.up:
-            try:
-                self._agree()
-            except Unsure:
-                if self.last == self.own:
-                    raise
-                self.last = self.own                # the passes differ in the part it ran on to, not in the pick
-                self._agree()
+        self._agree(self.first, self.own)
+        self.last = self.own
+        try:                                        # the rest of the sentence, when that was heard clearly too
+            stop = self._full_stop()
+            self._agree(self.first, stop)
+            self.last = stop
+        except Unsure:
+            pass
+
+    def _everything(self) -> tuple[Edge, Edge]:
+        """A whole recording, from the first word that is not a filler. The transcript must open and close on it too."""
+        said, last = self.up.said, len(self.words) - 1
+        i = next((i for i, u in enumerate(said) if u.token not in FILLER), 0)
+        for n, step in ((i, -1), (len(said) - 1, 1)):
+            j = self.up.partner(n) if said else None
+            if (j is None or said[n].token != self.up.heard[j].token or len(said[n].at) != len(self.up.heard[j].at)
+                    or self.up.doubtful(n, j, step)):
+                self._refuse(step)
+        rest = max(ROOM_S, self.end - self.words[last]["e"])         # a take plays to its end
+        first = _after_filler(range(last + 1), self.words)
+        return Edge(first, self.up.quiet(i, first, -1), i), Edge(last, math.inf, len(said) - 1, room=rest)
 
     def _line(self, key: str, at: float) -> int | None:
         n = min(range(len(self.lines)), key=lambda n: abs(self.lines[n][key] - at), default=None)
         return n if n is not None and abs(self.lines[n][key] - at) <= ON_LINE_S and tokens(self.lines[n]["text"]) else None
 
-    def _opening(self, line: int, closes: int | None) -> Edge:
-        said = self.up.said
+    def missed(self) -> set[int]:
+        """The words after which the transcript may have one that was not heard: every word between two that both passes
+        have, when the passes differ in between."""
+        said, out, lost, last = self.up.said, set(), False, self.first.at
+        for i in range(self.first.said, self.last.said + 1):
+            j = self.up.partner(i)
+            if j is None or len(self.up.heard[j].at) < len(said[i].at) or not alike(said[i].token, self.up.heard[j].token):
+                lost = True
+                continue
+            if lost:
+                out.update(range(last, self.up.heard[j].at[-1] + 1))
+            lost, last = False, self.up.heard[j].at[-1]
+        return out | set(range(last, self.last.at)) if lost else out
+
+    def _opening(self, line: int, closes: int | None, until: int | None) -> Edge:
+        """The first word of a line that is not a filler, no further than the line or the word the pick ends on."""
+        said, heard = self.up.said, self.up.heard
         i, final = next(i for i, u in enumerate(said) if line in u.at), line if closes is None else closes
         while said[i].token in FILLER and i + 1 < len(said) and said[i + 1].at[0] <= final:
+            j = self.up.partner(i + 1)
+            if until is not None and j is not None and heard[j].at[0] > until:
+                break
             i += 1
         return self._edge(i, sum(n >= line for n in said[i].at), -1)
 
@@ -236,55 +285,64 @@ class _Pick:
 
     def _heard(self, at: int, step: int) -> Edge:
         """An edge picked by time: the word heard there, if the transcript has it there too."""
-        if not self.up:
-            return Edge(at, True)
         j = next((j for j, u in list(enumerate(self.up.heard))[::-step] if at in u.at), None)      # "18,000" is two units
         i = None if j is None else self.up.meets(j)
         if i is None or len(self.up.said[i].at) != len(self.up.heard[j].at):
             self._refuse(step, at)
         copies = self.up.heard[j].at
-        return self._edge(i, len(copies) - copies.index(at) if step < 0 else len(copies) - copies[::-1].index(at), step, at)
+        edge = self._edge(i, len(copies) - copies.index(at) if step < 0 else len(copies) - copies[::-1].index(at), step, at)
+        said, n = self.up.said, i + step
+        if 0 <= n < len(said) and self.up.partner(n) is None and (
+                said[n].s < self.end - LATE_S if step > 0 else said[n].e > self.start + LATE_S):
+            self._refuse(step, at)                  # the transcript has more speech inside the pick, and it was not heard
+        return edge
 
     def _edge(self, i: int, copies: int, step: int, at: int | None = None) -> Edge:
         found = self.up.edge(i, copies, step)
         if found is None:
             self._refuse(step, at)
-        return Edge(*found, i, step > 0 and self.up.said[i].stop[copies - 1])
+        return Edge(*found, i, step > 0 and (self.up.said[i].stop[copies - 1] or bool(STOP.search(self.words[found[0]]["w"]))))
 
-    def _full_stop(self, on_line: bool) -> Edge:
-        """The end of the sentence the pick stops in."""
-        words, own, said = self.words, self.own, self.up.said if self.up else []
-        stops = [k for k in range(self.first.at, len(words)) if STOP.search(words[k]["w"]) and words[k]["s"] <= self.end + REACH_S]
-        if own.at in stops or own.stop:
-            return own
-        ahead = next((k for k in stops if k > own.at), None)
-        full = next((u for u in said[own.said + 1:] if u.stop[-1]), None) if said else None
-        if full and full.s <= self.end + REACH_S:         # the transcript may close the sentence before the word pass does
-            j = self.up.partner(said.index(full))
-            if j is None:
-                self._refuse(1)
-            if ahead is None or self.up.heard[j].at[-1] < ahead:
-                ahead = self.up.heard[j].at[-1]
-        if ahead is not None:
-            return self._heard(ahead, 1)
-        back = [k for k in stops if k < own.at and words[k]["e"] > words[self.first.at]["s"] + 20]
-        return self._heard(back[-1], 1) if back and not on_line else own
+    def _full_stop(self) -> Edge:
+        """The end of the sentence the pick stops in, in the transcript or the word pass. It only ever moves forward."""
+        if self.own.stop:
+            return self.own
+        for i in range(self.own.said, len(self.up.said)):
+            unit, j = self.up.said[i], self.up.partner(i)
+            past = 0
+            if i == self.own.said:                  # "um um.": the stop can be on a later copy of the same word
+                copies = self.up.heard[j].at
+                if len(copies) != len(unit.at) or self.own.at not in copies:
+                    continue
+                past = copies.index(self.own.at) + 1
+            if (unit.s if j is None else self.up.heard[j].s) > self.end + REACH_S:
+                break
+            stops = [n for u in (unit, *([self.up.heard[j]] if j is not None else [])) for n, stop in enumerate(u.stop)
+                     if stop and n >= past]
+            if stops:
+                heard, own = self.up.heard, self.up.partner(self.own.said)
+                between = heard[own + 1:j] if None not in (own, j) else []
+                if min(stops) >= len(unit.at) or any(any(u.stop) for u in between):     # only one pass has a stop there
+                    self._refuse(1)
+                return self._edge(i, min(stops) + 1, 1)
+        return self.own
 
-    def _agree(self) -> None:
-        """Both passes must have every "not" in the pick, as often as each other, and share at least half of the words."""
-        said, heard, picked = self.up.said, self.up.heard, range(self.first.said, max(self.own, self.last).said + 1)
-        meets = {i: self.up.partner(i) for i in picked}
+    def _agree(self, first: Edge, last: Edge) -> None:
+        """Both passes must have every "not" between these words, as often as each other, and share at least half of them."""
+        said, heard = self.up.said, self.up.heard
+        meets = {i: self.up.partner(i) for i in range(first.said, last.said + 1)}
         met = {j: i for i, j in meets.items() if j is not None}
+        played = [j for j, u in enumerate(heard) if u.at[-1] >= first.at and u.at[0] <= last.at]
         denied = [said[i].token for i, j in meets.items()
                   if negative(said[i].token) and (j is None or not negative(heard[j].token)
                                                   or len(said[i].at) != len(heard[j].at))]
-        denied += [heard[j].token for j in range(min(met), max(met) + 1)
-                   if negative(heard[j].token) and (j not in met or not negative(said[met[j]].token))]
+        denied += [heard[j].token for j in played if negative(heard[j].token)
+                   and (j not in met or not negative(said[met[j]].token))]
         if denied:
             raise Unsure(f'The transcript and the speech disagree on "{denied[0]}" between {_stamp(self.start)} and '
                          f"{_stamp(self.end)}, so the clip could say the opposite. Check the audio or pick another line.")
         same = sum(said[i].token == heard[j].token for j, i in met.items())
-        most = max(len(picked), max(met) - min(met) + 1)
+        most = max(len(meets), len(played))
         if 2 * same < most:
             raise Unsure(f"The transcript and the speech share only {same} of {most} words between {_stamp(self.start)} and "
                          f"{_stamp(self.end)}. Check that the transcript is for this video.")
@@ -296,22 +354,6 @@ class _Pick:
         raise Unsure(f"Could not confirm where the clip {'starts' if step < 0 else 'ends'} ({_stamp(time)}). The transcript "
                      f'has "{_short(said, step)}" and the speech was heard as "{_short(heard, step) or "nothing"}". Trim the '
                      "clip to a nearby line or check the audio.")
-
-
-def _take(moment: dict, words: list[dict], lines: list[dict], low: float, high: float) -> tuple[float, float]:
-    """A whole recorded take plays everything heard in it, and everything the transcript has in it."""
-    if not words:
-        raise Unsure("No words were heard in this recording. Check its audio.")
-    first = _after_filler(range(len(words)), words)
-    start, end = _fit([(Edge(first, True), Edge(len(words) - 1, True))], words, low, high)[0]
-    said = units(lines, "text", -math.inf, math.inf)
-    opening = next((u.token for u in said if u.token not in FILLER), None)
-    if opening and opening not in tokens(words[first]["w"]):       # the transcript opens on something else
-        start = min(start, moment["start"])
-    end = min(max(end, moment["end"]), round(start + high, 3))
-    if end < words[-1]["e"]:
-        raise Unsure(f"This recording runs over the limit of {high:g} s. Record a shorter take.")
-    return start, end
 
 
 def _stamp(seconds: float) -> str:
@@ -341,18 +383,19 @@ def _fit(runs: list[tuple[Edge, Edge]], words: list[dict], low: float, high: flo
     edges, room, free = [], [], []                      # room and free hold two entries per run: before it and after it
     for first, last in runs:
         a, b = words[first.at], words[last.at]
+        spoke, quiet = min(w["s"] for w in words[first.at:last.at + 1]), max(w["e"] for w in words[first.at:last.at + 1])
         for w in (a, b):
             if w["s"] == w["e"]:
                 raise Unsure(f'"{w["w"]}" ({_stamp(w["s"])}) has no usable word timing. Trim the clip to a nearby line.')
         ahead = max((w["e"] for w in words[:first.at]), default=0)
-        behind = min((w["s"] for w in words[last.at + 1:]), default=b["e"] + ROOM_S)
-        if ahead > a["s"] or behind < b["e"]:
-            raise Unsure(f"Two voices overlap where the clip {'starts' if ahead > a['s'] else 'ends'} "
-                         f"({_stamp(a['s'] if ahead > a['s'] else b['e'])}). Trim the clip to a nearby line.")
-        edges.append((math.floor(a["s"] * 1000 + 1e-6), math.ceil(b["e"] * 1000 - 1e-6)))
-        for gap, clear in ((a["s"] - ahead, first.clear), (behind - b["e"], last.clear)):
-            free.append(int(min(gap, NEAR_S) * 1000 + 1e-6) if clear else 0)
-            room.append(min(free[-1], round(ROOM_S * 1000)))
+        behind = min((w["s"] for w in words[last.at + 1:]), default=quiet + max(ROOM_S, last.room))
+        if ahead > spoke or behind < quiet or quiet > b["e"] + ROOM_S:
+            raise Unsure(f"Two voices overlap where the clip {'starts' if ahead > spoke else 'ends'} "
+                         f"({_stamp(spoke if ahead > spoke else quiet)}). Trim the clip to a nearby line.")
+        edges.append((math.floor(spoke * 1000 + 1e-6), math.ceil(quiet * 1000 - 1e-6)))
+        for gap, edge in ((spoke - ahead, first), (behind - quiet, last)):
+            free.append(int(min(gap, edge.free, max(NEAR_S, edge.room)) * 1000 + 1e-6))
+            room.append(min(free[-1], round(edge.room * 1000)))
     spoken = sum(b - a for a, b in edges)
     low, high = math.ceil(low * 1000 - 1e-6), high if high == math.inf else math.floor(high * 1000 + 1e-6)
     if spoken > high:
@@ -364,3 +407,22 @@ def _fit(runs: list[tuple[Edge, Edge]], words: list[dict], low: float, high: flo
     while spoken + sum(room) < low:
         room[min((k for k in range(len(room)) if room[k] < free[k]), key=lambda k: room[k])] += 1
     return [((a - room[2 * n]) / 1000, (b + room[2 * n + 1]) / 1000) for n, (a, b) in enumerate(edges)]
+
+
+def _check(cuts: list[tuple[float, float]], runs: list[tuple[Edge, Edge]], words: list[dict], low: float, high: float) -> None:
+    """The one check, on the exact times that will be cut: every picked word whole, no part of any other, the length allowed.
+    Nothing may move the times after it."""
+    near = .001                                     # times are whole milliseconds
+    for (start, end), (first, last) in zip(cuts, runs):
+        for n, w in enumerate(words):
+            ok = start <= w["s"] + near and w["e"] <= end + near if first.at <= n <= last.at else (
+                w["e"] <= start + near or w["s"] >= end - near)
+            if not ok:
+                raise Unsure(f'"{w["w"]}" ({_stamp(w["s"])}) would be cut through. Trim the clip to a nearby line.')
+        ahead = min(w["s"] for w in words[first.at:last.at + 1]) - start
+        behind = end - max(w["e"] for w in words[first.at:last.at + 1])
+        if ahead > first.free + near or behind > last.free + near:
+            raise Unsure(f"The transcript has a word beside {_stamp(start if ahead > first.free else end)} that was not heard. "
+                         "Trim the clip to a nearby line.")
+    if not low - near <= sum(end - start for start, end in cuts) <= high + near:
+        raise Unsure(f"The clip would not fit its limits of {low:g} to {high:g} s. Pick another line.")

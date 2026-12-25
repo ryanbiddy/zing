@@ -17,6 +17,7 @@ FPS = 30
 SILENCE_DB, SILENCE_S, KEEP_S = -32, 0.3, 0.06
 FADE_S = 0.02
 HEARD_S = 0.15                  # a word with less sound than this outside a silence is a quiet word, not a finished one
+WORD_S = 1.0                    # past this, silence inside a word's time is the pause after it, which word timing ran into
 PAD = 0.25                      # around each span of a multi-span moment
 
 
@@ -29,16 +30,24 @@ def silences(wav: Path, start: float, end: float) -> list[tuple[float, float]]:
 
 
 def pauses(gaps: list[tuple[float, float]], words: list[dict]) -> list[tuple[float, float]]:
-    """The gaps that are safe to shorten. A word said too quietly to count as sound is not a pause; the silent tail that word
-    timing often adds to a word is."""
-    out = []
+    """The gaps that are safe to shorten: never any part of a word, however quietly it was said, and not where the transcript
+    has another word that the word timing missed."""
+    out, missed = [], [(a["s"], b["s"]) for a, b in zip(words, words[1:]) if a.get("more")]
+    gaps = [(a, b) for a, b in gaps if not any(a < e and s < b for s, e in missed)]
     for a, b in gaps:
-        quiet = [w for w in words if w["s"] < b and w["e"] > a and max(0, a - w["s"]) + max(0, w["e"] - b) < HEARD_S]
-        for w in sorted(quiet, key=lambda w: w["s"]):
-            out.append((a, w["s"]))
-            a = max(a, w["e"])
+        for w in sorted(words, key=lambda w: w["s"]):
+            start, end = _said(w)
+            if w["s"] < b and w["e"] > a and max(0, a - w["s"]) + max(0, w["e"] - b) < HEARD_S:
+                end = w["e"]
+            if start < b and end > a:
+                out.append((a, start))
+                a = max(a, end)
         out.append((a, b))
     return [(a, b) for a, b in out if b - a > SILENCE_S]
+
+
+def _said(w: dict) -> tuple[float, float]:
+    return w["s"], min(w["e"], w["s"] + WORD_S)
 
 
 def keep_ranges(gaps: list[tuple[float, float]], s0: float, e0: float) -> list[list[float]]:
@@ -63,11 +72,12 @@ def remap(t: float, ranges: list[list[float]]) -> float:
 
 
 def moment_words(words: list[dict], start: float, end: float, off: float) -> list[dict]:
-    out = []
-    for w in words:
-        if start < (w["s"] + w["e"]) / 2 < end:             # most of the word is heard in the cut
-            out.append({**w, "s": w["s"] - off, "e": w["e"] - off})
-    return joined(out)
+    return joined(_moved(words, start, end, off))
+
+
+def _moved(words: list[dict], start: float, end: float, off: float) -> list[dict]:
+    """The words mostly heard between two times, which now start at ``off``."""
+    return [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if start < (w["s"] + w["e"]) / 2 < end]
 
 
 def joined(words: list[dict]) -> list[dict]:
@@ -96,6 +106,8 @@ def _duration(path: Path) -> float:
 
 def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float,
         spans: list[list[float]] | None = None) -> dict:
+    """Cut the moment out of the source. ``words`` are the words it plays, as ``scout.snap`` settled them: every one of them
+    is in the cut, whole, or this stops."""
     from myzing.layout.detector import require_model
     require_model()
     d = Path(clipdir)
@@ -111,7 +123,7 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
         run(ff, "-v", "error", "-y", "-ss", off, "-i", source, "-t", e - off + pad, "-c:v", "libx264", "-crf", "14",
             "-preset", "fast", "-r", FPS, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", piece)
         shift = base - off
-        got = moment_words(words, s, e, -shift)          # seg time from here on
+        got = _moved(words, s, e, -shift)          # seg time from here on
         if not got:
             raise FactoryError(f"no transcript words between {s:.1f}s and {e:.1f}s")
         ws += got
@@ -126,6 +138,11 @@ def cut(clipdir: Path, source: Path, words: list[dict], start: float, end: float
         (d / "pieces.txt").unlink(missing_ok=True)
     run(ff, "-v", "error", "-y", "-i", seg, "-ac", "1", "-ar", "16000", d / "seg.wav")
     ranges = [r for a, b, _ in windows for r in keep_ranges(pauses(silences(d / "seg.wav", a, b), ws), a, b)]
+    for w in ws:
+        s, e = _said(w)
+        if not any(a <= s + .001 and e <= b + .001 for a, b in ranges):
+            raise FactoryError(f'"{w["w"]}" would be cut through, so nothing was cut. Trim the clip to a nearby line.')
+    ws = joined(ws)
     for w in ws:
         w["os"], w["oe"] = round(remap(w["s"], ranges), 3), round(remap(w["e"], ranges), 3)
     total = sum(e - s for s, e in ranges)
