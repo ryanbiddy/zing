@@ -10,7 +10,7 @@ import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 import pytest
 
@@ -81,6 +81,7 @@ def server(monkeypatch):
                  sha256=hashlib.sha256(BODIES[f"/{name}.ttf"]).hexdigest(),
                  license_sha256=hashlib.sha256(BODIES[f"/{name}.txt"]).hexdigest())
             for name in ("one", "two")]})
+        monkeypatch.setattr(library, "urlopen", build_opener(ProxyHandler({})).open)  # never this machine's proxy
         yield httpd
         httpd.shutdown()
 
@@ -167,7 +168,8 @@ def test_an_https_proxy_refusal_follows_the_same_rule(monkeypatch, waits, status
 
     with FontServer(Proxy) as proxy:
         threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
-        opener = build_opener(ProxyHandler({"https": proxy.url}))
+        tls = HTTPSHandler(context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))  # reads no machine TLS settings
+        opener = build_opener(ProxyHandler({"https": proxy.url}), tls)
         monkeypatch.setattr(library, "urlopen", opener.open)
         monkeypatch.setattr("urllib.request.proxy_bypass", lambda host: False)  # ignore this machine's NO_PROXY
         try:
