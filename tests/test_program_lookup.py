@@ -44,7 +44,6 @@ def test_a_program_in_the_current_folder_is_not_used(tmp_path):
 
 
 def test_a_module_in_the_current_folder_is_not_used(tmp_path):
-    pytest.importorskip("yt_dlp")
     (tmp_path / "yt_dlp.py").write_text("print('planted')", encoding="utf-8")
     code = """if True:
         import subprocess

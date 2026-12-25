@@ -137,6 +137,10 @@ REGISTERED_SKIPS = {
         "1 with the platform install command, and study_video refuses "
         "before dispatch."
     ),
+    "only Windows looks in the current folder": (
+        "macOS and Linux never look for a program in the current folder unless PATH lists it. "
+        "No product surface is needed: Zing changes nothing on those systems."
+    ),
     "Windows kernel32 branch": (
         "platform-specific F-03 liveness branch; the cross-platform "
         "assertions run everywhere and windows-latest CI executes this one. "
