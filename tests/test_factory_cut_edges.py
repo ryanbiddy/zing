@@ -40,9 +40,15 @@ WORDS = spoken(
     "Goodbye.|3741.0|3741.5")
 
 
+def words_in(words, got):
+    """The captioned words, after checking that the cut plays each of them from start to finish."""
+    inside = cut.moment_words(words, got["start"], got["end"], 0)
+    assert got["start"] <= inside[0]["s"] and inside[-1]["e"] <= got["end"]
+    return " ".join(w["w"] for w in inside)
+
+
 def clip(start, end, lines=LINES):
-    got = scout.snap({"start": start, "end": end}, WORDS, segments=lines)
-    return [w["w"] for w in cut.moment_words(WORDS, got["start"], got["end"], 0)]
+    return words_in(WORDS, scout.snap({"start": start, "end": end}, WORDS, segments=lines)).split()
 
 
 @pytest.mark.parametrize("start,end,first,last", [
@@ -88,3 +94,67 @@ def test_each_part_of_a_film_is_found_by_its_words():
     got = scout.snap(film, WORDS, segments=LINES)
     said = [[w["w"] for w in cut.moment_words(WORDS, a, b, 0)] for a, b in scout.parts(got)]
     assert (said[0][0], said[0][-1], said[1][0], said[1][-1]) == ("I", "do.", "i", "moonwalking")
+
+
+def said(*rows):
+    return [{"text": text, "s": s, "e": e} for text, s, e in rows]
+
+
+BACK_GONE = said(("I want it all back.", 9.1, 9.95), ("I want it all gone.", 10, 14))
+NO_WAY = said(("Is it over?", 5, 9), ("No.", 9.1, 10), ("No way.", 10.1, 10.9))
+NO_WAY_WORDS = "Is|5|5.5 it|6|6.3 over?|8|8.8 No.|9|9.25 No|10.1|10.35 way.|10.35|10.9"
+
+
+@pytest.mark.parametrize("words,lines,pick,expected", [
+    pytest.param("I|9.3|9.42 want|9.42|9.56 it|9.56|9.66 all|9.66|9.77 back.|9.77|9.92 "
+                 "I|10.9|11.05 want|11.05|11.3 it|11.3|11.45 all|11.45|11.8 gone.|13|14",
+                 BACK_GONE, (10, 14), "I want it all gone.", id="two lines open alike"),
+    pytest.param(NO_WAY_WORDS, NO_WAY, (5, 10), "Is it over? No.", id="a one-word line ends it"),
+    pytest.param(NO_WAY_WORDS, NO_WAY, (10.1, 10.9), "No way.", id="the next line opens with the same word"),
+    pytest.param("We|9|9.3 were|9.3|9.6 done|9.6|9.9 I|10.1|10.3 walked|10.3|11 out.|13|14",
+                 said(("We were done.", 9, 10), ("So I walked out.", 10, 14)), (10, 14), "I walked out.", id="so was not heard"),
+    pytest.param("know|9|9.3 I|9.3|9.5 really|9.5|10.4 do.|13|14",
+                 said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14)), (10, 14), "I really do.", id="one I for two"),
+    pytest.param("東京|9.4|10.3 です。|13.1|13.6 終わり。|13.6|14.3",
+                 said(("東京 です。", 10, 14), ("終わり。", 14, 15)), (10, 14), "東京 です。", id="full-width stops"),
+    pytest.param("a|9.92|10 We|10|11 voted|11|12 no.|13.1|14 I|14|14.08",
+                 said(("We voted no.", 10, 14)), (10, 14), "We voted no.", id="short words next door"),
+    pytest.param("We|10|11 voted|11|12 no.|13.1|14 Next.|14|14",
+                 said(("We voted no.", 10, 14)), (10, 14), "We voted no.", id="a word with no length"),
+])
+def test_the_picked_line_and_nothing_else(words, lines, pick, expected):
+    words = spoken(words)
+    assert words_in(words, scout.snap({"start": pick[0], "end": pick[1]}, words, segments=lines)) == expected
+
+
+def test_a_film_never_plays_a_word_twice():
+    words = spoken(NO_WAY_WORDS)
+    spans = [{"start": 5, "end": 10}, {"start": 10.1, "end": 10.9}]
+    (_, first_end), (second_start, _) = scout.parts(scout.snap({"spans": spans}, words, segments=NO_WAY))
+    assert first_end <= second_start
+    words = spoken("know|9|9.3 I|9.3|9.5 really|9.5|10.4 do.|13|14")      # one "I" that both lines claim
+    lines = said(("You know, I...", 8.9, 9.8), ("I really do.", 10, 14))
+    spans = [{"start": 8.9, "end": 9.8}, {"start": 10, "end": 14}]
+    (_, first_end), (second_start, _) = scout.parts(scout.snap({"spans": spans}, words, segments=lines))
+    assert first_end <= second_start
+
+
+def test_a_whole_take_keeps_its_last_word():
+    words = spoken("We|0|1 did|1|2 it.|3|4.3 finally|4.3|5")
+    got = scout.snap({"start": 0, "end": 5, "whole": True}, words, segments=said(("We did it.", 0, 5)))
+    assert words_in(words, got) == "We did it. finally"
+
+
+def test_a_hand_pick_stays_inside_the_length_limits():
+    words = spoken("Start.|10|11 Wait.|188.5|189.3 Go.|190.1|190.5")
+    lines = said(("Start.", 10, 11), ("Wait.", 188.5, 189.3), ("Go.", 189.4, 189.8))
+    got = scout.snap({"start": 10, "end": 189.8}, words, segments=lines, bounds=pipeline.HAND)
+    assert got["end"] - got["start"] <= 180
+    words = spoken("We|10|11 won.|12.2|12.6 No|12.6|12.9 way!|13.1|13.8")
+    got = scout.snap({"start": 10, "end": 13}, words, segments=said(("We won. No way!", 10, 14)), bounds=pipeline.HAND)
+    assert words_in(words, got) == "We won. No way!"        # "No" was picked, so its sentence is finished
+
+
+def test_a_word_without_times_is_left_out():
+    words = [{"w": "Hi.", "s": 0, "e": 1}, {"w": "bad", "s": 200}, {"w": "worse", "s": 201, "e": None}]
+    assert scout.snap({"start": 0, "end": 1}, words, segments=said(("Hi.", 0, 1)))["end"] == 1.05

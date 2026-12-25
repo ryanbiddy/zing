@@ -339,7 +339,7 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
             if error:
                 m["timing_error"] = error
     lines = _read(project / "transcript.json", [])
-    moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode, lines), "snapped": True} for m in moments]
+    moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode, lines, HAND), "snapped": True} for m in moments]
     _write(path, {**data, "moments": moments})
     return moments
 
