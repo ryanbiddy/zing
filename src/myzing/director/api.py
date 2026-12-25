@@ -69,7 +69,10 @@ def _publish(out, payloads, report, protected):
 
 
 def plan_drafts(project: str | Path, recipe: str | Path, out: str | Path, *, seed: int = 0, repair_asr: bool = True,
-                studio_options: dict | None = None, excluded_assets=()) -> dict:
+                studio_options: dict | None = None, excluded_assets=(),
+                study_runs: dict[str, str] | None = None) -> dict:
+    """``study_runs`` names the study run to plan from per study folder; the
+    current study is used for any other clip."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     if studio_options is not None:
@@ -83,7 +86,7 @@ def plan_drafts(project: str | Path, recipe: str | Path, out: str | Path, *, see
     style_recipe = StyleRecipe.from_json(recipe_path.read_text(encoding="utf-8-sig"))
     if type(repair_asr) is not bool:
         raise ValueError("repair_asr must be a boolean")
-    clips, inventory_notes = inventory(root, repair_asr=repair_asr)
+    clips, inventory_notes = inventory(root, repair_asr=repair_asr, study_runs=study_runs)
     excluded = [f"Excluded {Path(c.path).name} ({c.asset_id}, {c.status}): {warning}"
                 for c in clips if c.status != "ready" for warning in c.warnings]
     excluded += [w for c in clips for w in c.warnings if w.startswith(("ASR repair", "ASR quarantine", "Audio/video"))]

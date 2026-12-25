@@ -272,7 +272,8 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
     )
     study_media = {
         "layout": 2, "generation": dest.name, "file": media.name, "acquisition": acquisition,
-        "byte_length": media.stat().st_size, "sha256": media_sha or _digest(media),
+        "byte_length": media.stat().st_size, "mtime_ns": media.stat().st_mtime_ns,
+        "sha256": media_sha or _digest(media),
     }
     if in_place:
         study_media["external"] = True

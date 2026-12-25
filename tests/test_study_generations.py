@@ -410,7 +410,8 @@ def test_trims_share_one_playable_download(tools, monkeypatch):
     assert b.meta.media_path.endswith("/media.mp4")
     names = {p.name for p in storage.study_folder(
         next(storage.breakdowns_root().glob(f"*/gen/{storage.generation_of(b)}")).parents[1], b).iterdir()}
-    assert names == {"media.mp4", "frames", "breakdown.md"}  # the trim was renamed, not kept twice
+    # The trim was renamed, not kept twice; the record is here because ``again`` replaced it.
+    assert names == {"media.mp4", "frames", "breakdown.md", "breakdown.json"}
 
 
 # -- the lock --------------------------------------------------------------------
@@ -539,22 +540,34 @@ def test_job_is_done_even_when_the_receipt_cannot_be_added(tools, source, monkey
     assert reply["state"] == "done" and "held elsewhere" in reply["warning"]
 
 
-def test_match_refuses_a_study_that_was_replaced(tools, source):
+def test_match_keeps_the_study_it_measured(tools, source, monkeypatch):
     from myzing.match import api as match
 
     b = api.study(str(source))
     slug = storage.slug_for(str(source))
     record = storage.breakdown_dir(slug) / "breakdown.json"
     studied = {"path": str(record), "generation": storage.generation_of(b)}
-    assert match._studied(studied).meta.media_path == b.meta.media_path
+    assert match._studied(studied).breakdown.meta.media_path == b.meta.media_path
     api.study(str(source))
-    current = storage.study_folder(record.parent, storage.load_breakdown(slug))
+    assert match._studied(studied).breakdown.meta.media_path == b.meta.media_path
+
+    measured = []
+
+    def analyze(media, *, breakdown, tags):
+        measured.append(storage.generation_of(breakdown))
+        raise RuntimeError("far enough")
+
+    monkeypatch.setattr("myzing.audio.api.analyze", analyze)
+    monkeypatch.setattr("myzing.inspect.timeline.inspect_timeline", lambda *a, breakdown, **k: analyze(None, breakdown=breakdown.breakdown, tags=None))
     for use_it in (lambda: match._audio({**studied, "media": str(source)}, True),
-                   lambda: match._recipe({**studied, "geometry": None}, {}, {}, record.parent / "recipe.json"),
-                   lambda: match._inspect_impl(None, None, {**studied, "slug": slug}, None, 1)):
-        with pytest.raises(ValueError, match="studied again"):
+                   lambda: match._inspect_impl(None, None, {**studied, "slug": slug}, storage.workspace_root(), 1)):
+        with pytest.raises(RuntimeError, match="far enough"):
             use_it()
-    assert not (current / "audio-map.json").exists()
+    assert measured == [studied["generation"]] * 2
+
+    (storage.study_folder(record.parent, b) / "breakdown.json").unlink()
+    with pytest.raises(storage.StudyReplaced, match="cannot be opened"):
+        match._studied(studied)
 
 
 def test_a_shared_video_is_never_opened_for_writing(tools, source, monkeypatch):
@@ -722,7 +735,7 @@ def test_match_takes_a_study_record_without_a_run(tmp_path):
     from myzing.match.api import _studied
     path = tmp_path / "breakdown.json"
     path.write_text(json.dumps({"meta": {"source_url": "talk.mp4", "platform": "file"}}), encoding="utf-8")
-    assert _studied({"path": str(path)}).meta.source_url == "talk.mp4"
+    assert _studied({"path": str(path)}).breakdown.meta.source_url == "talk.mp4"
 
 
 def test_a_site_whose_name_ends_like_another_is_not_that_site():

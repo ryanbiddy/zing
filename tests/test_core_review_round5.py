@@ -284,7 +284,8 @@ def thumbnail_set(zing_workspace, monkeypatch):
     folder = storage.save_breakdown(breakdown, slug="thumbs") / thumbs.THUMBNAILS_DIR
     storage.media_target("thumbs", "mp4").write_bytes(b"media")
     monkeypatch.setattr(thumbs.shutil, "which", lambda value: value)
-    monkeypatch.setattr(storage, "load_breakdown", lambda slug: breakdown)
+    opened = storage.StudySnapshot(folder.parent / "breakdown.json", {}, breakdown, None, "")
+    monkeypatch.setattr(storage, "open_study", lambda slug: opened)
     monkeypatch.setattr(thumbs, "select_thumbnail_candidates", lambda *args: [
         {"selector": selector, "timestamp": i + 1, "perceptual_hash": i,
          "description": "source frame", "scores": {"quality": i}}

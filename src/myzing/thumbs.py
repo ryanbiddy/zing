@@ -781,17 +781,12 @@ def generate_thumbnails(
             f"ffmpeg executable not found: {ffmpeg} - run 'zing doctor'"
         )
     try:
-        breakdown = storage.load_breakdown(slug)
+        opened = storage.open_study(slug)
     except FileNotFoundError as exc:
         raise ThumbnailError(
             f"no studied video named '{slug}' - run 'zing study <video>' first"
         ) from exc
-    media_path = storage.study_media(slug, breakdown)
-    marker = breakdown.provenance.get("study_media") or {}
-    if media_path is None and breakdown.meta.media_path and (not marker or marker.get("external")):
-        candidate = storage.resolve_relpath(slug, breakdown.meta.media_path)
-        if candidate.is_file():
-            media_path = candidate
+    breakdown, media_path = opened.breakdown, opened.source_video
     if media_path is None:
         raise ThumbnailError(
             f"stored media is missing for '{slug}' - re-run 'zing study <video>'"

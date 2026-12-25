@@ -132,8 +132,14 @@ they hold under `study-files`. Studying the same bytes again links the video
 instead of copying it. Studies made before this layout keep `media.mp4` and
 `frames/` beside `breakdown.json` and still work.
 
-In code, load the record once with `storage.load_breakdown()` and take its
-files from `storage.study_media()` and `storage.study_folder()`. To add to a
+In code, open a study once with `storage.open_study(slug)` and take the
+record and every file from the snapshot it returns: `breakdown`, `media`,
+`source_video`, `geometry`, `run_folder`. Do not read `breakdown.json` a
+second time for the same answer. Work with several steps, such as `zing
+match`, saves the snapshot's `generation` and calls `open_study(slug,
+generation)` later. That opens the same run even after the video was studied
+again, because a replaced record is kept in its own `gen/<id>/` folder. A run
+that cannot be opened raises `storage.StudyReplaced`. To add to a
 stored study use `storage.annotate_study()` or `storage.save_judgment()`.
 Both change the record under a lock shared by every Zing process.
 

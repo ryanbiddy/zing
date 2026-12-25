@@ -14,14 +14,13 @@ def resolve_reference(reference):
         return path.resolve(), None
     try:
         storage.validate_slug(str(reference))
-        breakdown = storage.load_breakdown(str(reference))
+        opened = storage.open_study(str(reference))
     except (ValueError, FileNotFoundError) as exc:
         raise ColorError(f"Reference is neither a local video nor a saved breakdown slug: {reference}. Run zing study first.") from exc
-    media = (storage.resolve_relpath(str(reference), breakdown.meta.media_path)
-             if breakdown.meta.media_path else storage.find_media(str(reference)))
-    if media is None or not media.is_file():
+    media = opened.source_video
+    if media is None:
         raise ColorError(f"Breakdown {reference} has no local media. Restore its media file or supply a local video.")
-    return media.resolve(), breakdown.shots
+    return media.resolve(), opened.breakdown.shots
 
 
 def match_video(reference, clip, out, *, samples=12):

@@ -95,7 +95,8 @@ def transcript(tmp_path, monkeypatch, selection):
     source, video = tmp_path / "source.mp4", tmp_path / "edit.mp4"
     b = Breakdown(VideoMeta(str(source), "file", duration=10), words=[Word("hello", 1, 2, .9)],
                   provenance={"reference_range": selection})
-    monkeypatch.setattr(storage, "load_breakdown", lambda slug: b)
+    monkeypatch.setattr(storage, "open_study", lambda slug: storage.StudySnapshot(
+        tmp_path / slug / "breakdown.json", {}, b, None, ""))
     edl = EDL(clips=[Clip(str(source), 30, 40, 0), Clip(str(source), 31.5, 32, 10)])
     return b, edl, build_time_map(edl, tmp_path), video
 
@@ -121,9 +122,8 @@ def test_unreadable_selection_keeps_transcript_unmapped(tmp_path, monkeypatch, s
 
 def test_selected_media_keeps_its_own_transcript_clock(tmp_path, monkeypatch):
     b, _, _, video = transcript(tmp_path, monkeypatch, {"start": 30., "end": 40.})
-    selected = tmp_path / "reference-selection.mp4"
-    b.meta.media_path = "media.mp4"
-    monkeypatch.setattr(storage, "resolve_relpath", lambda slug, path: selected)
+    b.meta.media_path = "reference-selection.mp4"
+    selected = tmp_path / "trimmed" / b.meta.media_path
     edl = EDL(clips=[Clip(str(selected), 0, 10, 0)])
     for plan, spans, media in [(edl, build_time_map(edl, tmp_path), video), (None, [], selected)]:
         words, _, _ = timeline._transcript(plan, spans, "trimmed", media, 10)

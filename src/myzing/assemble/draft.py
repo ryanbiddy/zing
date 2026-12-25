@@ -482,8 +482,8 @@ def draft_for_slug(slug: str, direction: dict[str, Any], *,
     """Storage-integrated entry: load the breakdown + media for ``slug``
     and write draft-edl.json in its study folder. ``word_retry_for`` gets the
     media path, so a retry listens to the video the breakdown measured."""
-    breakdown = storage.load_breakdown(slug)
-    media = storage.study_media(slug, breakdown)
+    opened = storage.open_study(slug)
+    breakdown, media = opened.breakdown, opened.media
     if media is None:
         raise AssembleError(
             f"no stored media for '{slug}' - re-run 'zing study' first"

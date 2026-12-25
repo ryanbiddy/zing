@@ -100,7 +100,9 @@ class Checkpoints:
             return str(Path(root) / relative) if relative != value else value
         return old.get("key") == fingerprint(map_paths(inputs, original))
 
-    def step(self, name, inputs, action):
+    def step(self, name, inputs, action, usable=None):
+        """``usable`` raises ValueError or OSError when a saved result can no
+        longer be used, e.g. a study that was deleted; the step then runs again."""
         inputs = {"version": VERSION, "inputs": inputs}
         key = self.key(inputs)
         old = self.data["steps"].get(name, {})
@@ -109,7 +111,9 @@ class Checkpoints:
             try:
                 valid = all(Path(p).is_file() and hash_file(Path(p)) == sha
                             for p, sha in old["artifacts"].items())
-            except (OSError, KeyError, TypeError):
+                if valid and usable is not None:
+                    usable(old["result"])
+            except (OSError, KeyError, TypeError, ValueError):
                 valid = False
             if valid:
                 old["key"] = key

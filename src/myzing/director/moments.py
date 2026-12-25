@@ -208,7 +208,7 @@ def load_clip(source: str, *, project=None) -> ClipStudy:
     path = Path(source).expanduser().resolve()
     explicit = path / "breakdown.json" if path.is_dir() else path
     if explicit.suffix.lower() == ".json" and explicit.is_file():
-        matches = [explicit]
+        matches = [storage.open_record(explicit)]
     else:
         matches = []
         folders = [storage.breakdowns_root()]
@@ -217,21 +217,23 @@ def load_clip(source: str, *, project=None) -> ClipStudy:
         candidates = sorted({p.resolve() for folder in folders for p in folder.glob("*/breakdown.json")})
         for candidate in candidates:
             try:
-                b = Breakdown.from_json(candidate.read_text(encoding="utf-8-sig"))
+                opened = storage.open_record(candidate)
+                b = opened.breakdown
                 media = (candidate.parent / b.meta.media_path).resolve()
                 if (candidate.parent.name == source or str(path) == b.meta.source_url or path == media):
-                    matches.append(candidate)
+                    matches.append(opened)
             except (OSError, ValueError, TypeError, KeyError):
                 continue
     if len(matches) != 1:
         raise ValueError(f"Expected one cached study for {source!r}, found {len(matches)}. "
                          "Run zing study <clip> --raw, use --project DIR for a match project or --workspace DIR, "
                          "or pass its breakdown.json path.")
-    study = matches[0]
+    # Everything below describes the study that was matched, read once.
+    opened = matches[0]
+    study, b = opened.path, opened.breakdown
     status = storage.read_status_at(study.parent)
     if status and status.get("state") != "done":
         raise ValueError("Study is incomplete or superseded; finish zing study before suggesting moments")
-    b = Breakdown.from_json(study.read_text(encoding="utf-8-sig"))
     if interval_problem(0, b.meta.duration, b.meta.duration):
         raise ValueError("Study has no valid duration")
     original = Path(b.meta.source_url).expanduser()

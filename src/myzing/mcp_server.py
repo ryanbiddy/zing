@@ -1661,8 +1661,8 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
     if bad:
         return bad
     try:
-        b = storage.load_breakdown(slug)
-        media = storage.study_media(slug, b)
+        opened = storage.open_study(slug)
+        media = opened.source_video
     except FileNotFoundError:
         return _missing_slug_err(slug)
     except (OSError, ValueError) as e:  # corrupt breakdown.json stays errors-as-data
@@ -1673,7 +1673,7 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
             "(media.* not in the workspace) - re-run study_video to refetch "
             "before requesting frames"
         )
-    duration = b.meta.duration
+    duration = opened.breakdown.meta.duration
 
     frames: list[dict[str, Any]] = []
     for i, t in enumerate(times, start=1):

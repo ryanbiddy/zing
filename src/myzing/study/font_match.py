@@ -430,18 +430,15 @@ def match_study(slug: str, workspace: Path | None = None) -> tuple[Path, FontCan
     """Add only the font section, preserving other sidecar fields and observations."""
     from myzing import storage
     with storage.use_workspace(storage.resolve_workspace(workspace)):
-        from myzing.schemas import Breakdown
-        record = storage._read_record(storage.breakdown_dir(slug))
-        # Studies made before each run had its own folder keep everything beside the record.
-        b = Breakdown.from_dict(record) if storage.generation_of(record or {}) else None
-        folder = storage.study_folder(storage.breakdown_dir(slug), b) if b else storage.breakdown_dir(slug)
+        opened = storage.open_study(slug)
+        folder = opened.run_folder
         path = folder / FILENAME
         if not path.is_file():
             raise ValueError("caption-geometry.json missing; first run zing study <source> --caption-geometry")
         raw = json.loads(path.read_text(encoding="utf-8"))
         geometry = CaptionGeometry.from_dict({k: v for k, v in raw.items()
                                               if k in {f.name for f in fields(CaptionGeometry)}})
-        media = storage.study_media(slug, b) if b else storage.find_media(slug)
+        media = opened.source_video
         if media is None:
             raise ValueError("study media missing; restore media in the breakdown folder or repeat study")
         result = match_geometry(media, geometry)

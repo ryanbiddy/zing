@@ -176,8 +176,11 @@ def measure(root: Path, *, media_dir: Path | None = None, download=False, force=
                 sidecar.unlink(missing_ok=True)  # the earlier run's; if we stop here the next run rebuilds it
                 write_json(target, b.to_dict())
                 outcome = "done"
-            run = storage.generation_of(b)  # another run's text boxes are not this video's
-            geometries = sorted((p for p in work.rglob("caption-geometry.json") if run in (None, p.parent.name)),
+            # Another run's text boxes are not this video's. A record from before
+            # run folders has its text boxes beside breakdown.json, never in a run.
+            run = storage.generation_of(b)
+            geometries = sorted((p for p in work.rglob("caption-geometry.json")
+                                 if (p.parent.name if p.parent.parent.name == storage.GENERATIONS else None) == run),
                                 key=lambda p: p.stat().st_mtime_ns, reverse=True) if work.exists() else []
             if geometries and (force or retry or (not retry_failed and not sidecar.exists())):
                 write_json(sidecar, read_json(geometries[0]))

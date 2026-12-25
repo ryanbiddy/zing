@@ -12,6 +12,7 @@ environment variable — read at call time, never cached at import):
             media.<ext>       # the analyzed media file
             frames/           # keyframes and hook stills
             caption-geometry.json, breakdown.md
+            breakdown.json    # the run's record, kept here once a newer run is current
 
 Rules this module enforces (the rest of the codebase relies on them):
 
@@ -20,9 +21,10 @@ Rules this module enforces (the rest of the codebase relies on them):
   ``breakdown.json``, which names its files as ``gen/<id>/...``. A run that
   fails or is killed before that leaves the earlier study as it was, video
   included. Nothing here deletes a study's folder.
-- A reader loads the record once and takes every file from that record
-  (``study_media()``, ``study_folder()``), so a re-study that lands in
-  between cannot mix two videos in one answer.
+- A reader opens a study once (``open_study()``) and takes every field and
+  file from that ``StudySnapshot``, so a re-study that lands in between
+  cannot mix two videos in one answer. Work with several steps keeps the
+  snapshot's ``generation`` and opens the same run again by it.
 - Studies made before this layout keep ``media.<ext>`` and ``frames/``
   beside ``breakdown.json``. They are read as they are and never rewritten.
 - Storage owns slugs. ``slug_for()`` is deterministic: the same URL or the
@@ -47,6 +49,7 @@ import secrets
 import shutil
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
 from urllib.parse import parse_qs, urlparse
@@ -352,12 +355,123 @@ def _recorded_file(folder: Path, name: Any, size: Any) -> Path | None:
         return None
 
 
+def _still_the_video(path: Path | None, marker: dict[str, Any]) -> Path | None:
+    """``path`` if it still holds the recorded bytes. Size and date settle it
+    for an untouched file; a changed date (a moved library) costs one read."""
+    try:
+        if path is None or not path.is_file():
+            return None
+        stat = path.stat()
+        if stat.st_size != marker.get("byte_length"):
+            return None
+        if stat.st_mtime_ns == marker.get("mtime_ns") or "sha256" not in marker:
+            return path
+        return path if _sha256(path) == marker["sha256"] else None
+    except OSError:
+        return None
+
+
 def study_media(slug: str, b: Breakdown) -> Path | None:
     """The video ``b`` was measured from, or None if it is gone or changed."""
+    return _media_of(breakdown_dir(slug), b)
+
+
+def _media_of(folder: Path, b: Breakdown) -> Path | None:
     if generation_of(b) is None:
-        return _root_media(breakdown_dir(slug), b.meta.media_path)
-    return _recorded_file(breakdown_dir(slug), b.meta.media_path,
-                          b.provenance["study_media"].get("byte_length"))
+        return _root_media(folder, b.meta.media_path)
+    marker = b.provenance["study_media"]
+    return _still_the_video(_recorded_file(folder, b.meta.media_path, marker.get("byte_length")), marker)
+
+
+@dataclass(frozen=True)
+class StudySnapshot:
+    """One run of one study, opened once: its record and where its files are.
+
+    A run's files are never changed or removed by a later study, so every
+    answer built from one snapshot describes one video.
+    """
+    path: Path              # breakdowns/<slug>/breakdown.json
+    record: dict[str, Any]  # breakdown.json as it was read
+    breakdown: Breakdown
+    generation: str | None  # None: made before runs had their own folder
+    sha256: str             # of the record as it was read
+
+    @property
+    def slug(self) -> str:
+        return self.folder.name
+
+    @property
+    def folder(self) -> Path:
+        return self.path.parent
+
+    @property
+    def run_folder(self) -> Path:
+        return study_folder(self.folder, self.breakdown)
+
+    @property
+    def geometry(self) -> Path | None:
+        """The text boxes measured with this record, if it has any."""
+        path = self.run_folder / "caption-geometry.json"
+        return path if path.is_file() else None
+
+    @property
+    def media(self) -> Path | None:
+        """Zing's own copy of the studied video, or None if gone or changed."""
+        return _media_of(self.folder, self.breakdown)
+
+    @property
+    def source_video(self) -> Path | None:
+        """The studied video, also when it is the user's original (a study
+        made with ZING_LOCAL_MEDIA_IN_PLACE). To read, never to keep or link."""
+        if (media := self.media) is not None:
+            return media
+        named = Path(self.breakdown.meta.media_path)
+        if not self.breakdown.meta.media_path or not named.is_absolute():
+            return None
+        if self.generation is None:
+            return named if named.is_file() else None
+        return _still_the_video(named, self.breakdown.provenance["study_media"])
+
+
+def open_study(slug: str, generation: str | None = None) -> StudySnapshot:
+    """Open the current study of ``slug``, or the run ``generation`` of it.
+
+    Raises FileNotFoundError when there is no study, StudyReplaced when that
+    run is not one a reader could have opened.
+    """
+    return open_record(breakdown_dir(validate_slug(slug)) / "breakdown.json", generation)
+
+
+def open_record(path: Path | str, generation: str | None = None) -> StudySnapshot:
+    """``open_study`` for a breakdown.json named by its path."""
+    path = Path(path)
+    folder = path.parent
+    if folder.parent.name == GENERATIONS and _GENERATION_RE.fullmatch(folder.name):
+        folder, generation = folder.parent.parent, generation or folder.name  # a kept earlier run
+        path = folder / path.name
+    if generation is not None and not _GENERATION_RE.fullmatch(str(generation)):
+        raise ValueError(f"not a study run: {generation!r}")
+    raw, problem = _read_bytes(path), None
+    if raw is None and generation is None:
+        raise FileNotFoundError(f"no breakdown for slug '{folder.name}' (looked in {path})")
+    try:
+        record = _record_from(raw, path.name) if raw is not None else {}
+        current = generation_of(record)
+    except ValueError as exc:
+        if generation is None:
+            raise
+        problem, current = exc, None
+    if generation is not None and generation != current:
+        raw = _read_bytes(folder / GENERATIONS / generation / path.name)
+        if raw is None:
+            if problem is not None:
+                raise problem
+            raise StudyReplaced(f"'{folder.name}' was studied again; its earlier study {generation} cannot be opened")
+        record = _record_from(raw, path.name)
+        if generation_of(record) != generation:
+            raise ValueError(f"the kept record of study {generation} describes another study")
+    return StudySnapshot(path, record, Breakdown.from_dict(record), generation_of(record),
+                         hashlib.sha256(raw).hexdigest())
 
 
 def media_target(slug: str, ext: str) -> Path:
@@ -419,12 +533,13 @@ def find_media(slug: str, source_url: str | None = None) -> Path | None:
         refuse_other_source(slug, source_url, record or kept or {})
     try:
         if record is not None and generation_of(record) is not None:
-            return _recorded_file(d, record.get("meta", {}).get("media_path"),
-                                  record["provenance"]["study_media"].get("byte_length"))
+            marker = record["provenance"]["study_media"]
+            return _still_the_video(_recorded_file(d, record.get("meta", {}).get("media_path"),
+                                                   marker.get("byte_length")), marker)
     except ValueError:  # a damaged run marker
         return None
     if kept is not None:
-        return _recorded_file(d, kept.get("file"), kept.get("byte_length"))
+        return _still_the_video(_recorded_file(d, kept.get("file"), kept.get("byte_length")), kept)
     meta = (record or {}).get("meta")
     return _root_media(d, meta.get("media_path") if isinstance(meta, dict) else "")
 
@@ -613,16 +728,31 @@ def _read_record(d: Path, name: str = "breakdown.json") -> dict[str, Any] | None
     Raises ValueError for a damaged file and OSError for one that stays
     unreadable, so neither is ever mistaken for "no study here".
     """
-    for attempt in range(50):
+    raw = _read_bytes(d / name)
+    return None if raw is None else _record_from(raw, name)
+
+
+READ_WAIT_S = 5.0
+
+
+def _read_bytes(path: Path) -> bytes | None:
+    """The file's bytes, None when it is absent. Windows refuses to open a
+    file that is being replaced or scanned, so that is retried for a while."""
+    deadline, pause = time.monotonic() + READ_WAIT_S, 0.002
+    while True:
         try:
-            data = json.loads((d / name).read_bytes().decode("utf-8"))
-            break
+            return path.read_bytes()
         except (FileNotFoundError, NotADirectoryError):
             return None
-        except PermissionError:  # Windows: a replace is in progress
-            if attempt == 49:
+        except PermissionError:
+            if time.monotonic() >= deadline:
                 raise
-            time.sleep(0.002)
+            time.sleep(pause)
+            pause = min(pause * 1.5, 0.05)
+
+
+def _record_from(raw: bytes, name: str) -> dict[str, Any]:
+    data = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError(f"{name} is not a JSON object")
     return data
@@ -747,6 +877,7 @@ def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
         if damaged:
             shutil.copyfile(json_path, d / f"breakdown.json.damaged-{folder.name}")
         elif prior is not None:
+            _keep_record(d, json_path, prior)
             _copy_backup(json_path, d / "breakdown.json.bak")
         _write_atomic(json_path, payload, patient=True, flush=True)
         try:
@@ -755,6 +886,18 @@ def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
             b.warnings.append(f"study saved, but the breakdown.md copy could not be updated: {exc}; "
                               f"read {GENERATIONS}/{folder.name}/breakdown.md")
     return d
+
+
+def _keep_record(d: Path, json_path: Path, prior: dict[str, Any]) -> None:
+    """Leave the record that is about to be replaced in its own run's folder,
+    where work that started with that run can still open it. Written once it
+    stops changing, and before the new record is visible."""
+    try:
+        generation = generation_of(prior)
+    except ValueError:
+        return  # damaged marker: no reader could have opened it
+    if generation is not None and (d / GENERATIONS / generation).is_dir():
+        _write_atomic(d / GENERATIONS / generation / json_path.name, json_path.read_bytes(), flush=True)
 
 
 def _carry_judgment(b: Breakdown, prior: dict[str, Any]) -> None:
@@ -826,13 +969,7 @@ def load_breakdown(slug: str) -> Breakdown:
     """Load a stored Breakdown. Raises FileNotFoundError with the looked-up
     path when the slug has no breakdown (the caller turns this into an
     actionable message)."""
-    d = breakdown_dir(validate_slug(slug))
-    record = _read_record(d)
-    if record is None:
-        raise FileNotFoundError(
-            f"no breakdown for slug '{slug}' (looked in {d / 'breakdown.json'})"
-        )
-    return Breakdown.from_dict(record)
+    return open_study(slug).breakdown
 
 
 def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> str:
