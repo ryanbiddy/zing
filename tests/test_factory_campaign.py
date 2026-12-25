@@ -533,7 +533,7 @@ def test_mcp_new_accepts_rights_and_a_brief_path(tmp_path):
                                      brief=str(tmp_path / "campaign.json"))
     assert result["ok"] and result["rights"] == "licensed" and campaign.read(root) == {"tags": ["#ad"]}
     assert not mcp_server.h_factory_new(str(root), str(tmp_path / "episode.mp4"), rights="invalid")["ok"]
-    assert not mcp_server.h_factory_new(str(root), str(tmp_path / "episode.mp4"), brief=str(tmp_path / "absent"))["ok"]
+    assert not mcp_server.h_factory_new(str(root), str(tmp_path / "episode.mp4"), rights="unknown", brief=str(tmp_path / "absent"))["ok"]
 
 
 def test_mcp_parameters_are_optional_and_tool_count_stays_44():
@@ -541,7 +541,7 @@ def test_mcp_parameters_are_optional_and_tool_count_stays_44():
     tools = asyncio.run(mcp_server.build_server().list_tools())
     assert len(tools) == 55
     schema = next(t.model_dump(by_alias=True)["inputSchema"] for t in tools if t.name == "factory_new")
-    assert schema["properties"]["rights"]["default"] == "unknown"
-    assert schema["properties"]["rights"]["enum"] == list(campaign.RIGHTS)
+    assert schema["properties"]["rights"]["default"] is None      # the tool asks; it never assumes unknown
+    assert schema["properties"]["rights"]["anyOf"][0]["enum"] == list(campaign.RIGHTS)
     assert schema["properties"]["brief"]["default"] is None
     assert not {"rights", "brief"} & set(schema["required"])

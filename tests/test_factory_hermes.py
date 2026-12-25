@@ -114,7 +114,7 @@ def project(tmp_path, monkeypatch, zing_workspace):
     media.write_bytes(b"synthetic")
     captions.write_text("1\n00:00:00,000 --> 00:01:30,000\nWe built a local editor.\n", encoding="utf-8")
     root = tmp_path / "clips"
-    assert mcp_server.h_factory_new(str(root), str(media), str(captions), moments=1, offline=True)["ok"]
+    assert mcp_server.h_factory_new(str(root), str(media), str(captions), rights="unknown", moments=1, offline=True)["ok"]
     return str(root.resolve())
 
 

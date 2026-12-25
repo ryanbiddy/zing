@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from myzing.rights import settle
+
 from . import StoryError
 
 HEAD_SIZE = 700
@@ -29,16 +31,20 @@ TILT_MAX = 35.0
 
 
 def photo_rights(photo: dict) -> str:
-    """Use factory's license policy without its blanket allowance for local files."""
+    """The label a receipt keeps, under the one rule in myzing.rights. A local file is not automatically cleared."""
     try:
         from myzing.factory.visuals import rights_for
     except ImportError as exc:
         raise StoryError("Photo rights checks need Pillow. Install 'myzing[factory]' and retry.") from exc
     path = photo.get("path")
     license = photo.get("license")
-    return rights_for({"source": "story", "title": Path(path).name if isinstance(path, str) else "photo",
-                       "creator": photo.get("credit"), "license": license if isinstance(license, str) else "",
-                       "license_url": photo.get("license_url")})[0]
+    license = license if isinstance(license, str) else ""
+    named = rights_for({"source": "story", "title": Path(path).name if isinstance(path, str) else "photo",
+                        "creator": photo.get("credit"), "license": license})[0]
+    try:
+        return settle(license, named=named, rights=photo.get("rights"), permission=photo.get("permission", ""))
+    except ValueError as exc:
+        raise StoryError(f"license must permit reuse and changes. {exc}") from None
 
 
 def photo_errors(photo: dict) -> list[str]:
@@ -66,8 +72,7 @@ def photo_errors(photo: dict) -> list[str]:
             errors.append("photo face must be [x, y, width, height] with nonnegative x/y and positive width/height")
     if not errors:
         try:
-            if photo_rights(photo) not in ("cleared", "attribution"):
-                errors.append("photo license must permit reuse and changes; NC, ND and unknown licenses are refused")
+            photo_rights(photo)
         except StoryError as exc:
             errors.append(str(exc))
     return errors

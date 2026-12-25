@@ -152,12 +152,12 @@ def test_factory_inherits_and_flags_win(channel, tmp_path, capsys):
     assert cfg["shapes"] == ["9x16", "1x1"] and cfg["focus"] == "Coaches"
     assert cfg["brand"] == {"name": "Ryan", "url": "https://example.net", "cta": "More stories"}
     assert cfg["show"] == channel["slug"]
-    assert run(["new", str(tmp_path / "old"), "--media", str(media)]) == 0
+    assert run(["new", str(tmp_path / "old"), "--media", str(media), "--rights", "unknown"]) == 0
     cfg = pipeline._read(tmp_path / "old" / "factory.json")
     assert cfg["channel"] is cfg["source"] is None
     assert cfg["mode"] == "context" and cfg["rights"] == "unknown"
-    assert run(["new", "--media", str(media)]) == 2
-    assert run(["new", str(tmp_path / "bad"), "--media", str(media), "--source", "club"]) == 2
+    assert run(["new", "--media", str(media), "--rights", "unknown"]) == 2
+    assert run(["new", str(tmp_path / "bad"), "--media", str(media), "--rights", "unknown", "--source", "club"]) == 2
 
 
 def test_expired_source_and_partial_brand_override(channel, tmp_path):

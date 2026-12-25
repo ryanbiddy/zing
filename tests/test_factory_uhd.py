@@ -55,10 +55,10 @@ def probe(monkeypatch, size):
 
 def test_cli_and_mcp_save_uhd(tmp_path, media, capsys):
     root = tmp_path / "cli"
-    assert command.run(["new", str(root), "--media", str(media), "--4k"]) == 0
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--4k"]) == 0
     assert json.loads(capsys.readouterr().out)["settings"]["uhd"] is True
     assert pipeline._read(root / "factory.json")["uhd"] is True
-    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), uhd=True)
+    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), rights="unknown", uhd=True)
     assert result["ok"] and pipeline._read(tmp_path / "mcp" / "factory.json")["uhd"] is True
     assert pipeline.init(tmp_path / "plain", media)["settings"]["uhd"] is False
 
@@ -69,7 +69,7 @@ def test_uhd_must_be_a_json_boolean(tmp_path, media, bad):
     with pytest.raises(FactoryError, match="uhd must be true or false"):
         pipeline.init(root, media, uhd=bad)
     assert not root.exists()
-    result = mcp_server.h_factory_new(str(root), str(media), uhd=bad)
+    result = mcp_server.h_factory_new(str(root), str(media), rights="unknown", uhd=bad)
     assert not result["ok"] and "uhd" in result["error"]
     d = clip(root)
     pipeline._write(root / "factory.json", {"uhd": bad})

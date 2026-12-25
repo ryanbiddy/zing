@@ -57,7 +57,7 @@ def test_new_and_batch_save_the_same_settings(folders, monkeypatch, capsys):
                "--news", "https://example.org/b", "--public", "--no-parallax", "--cutout", "--no-upscale",
                "--vocab", "One,Two", "--vocab", "Three"]
     single = out / "single"
-    assert command.run(["new", str(single), "--media", str(media), *options]) == 0
+    assert command.run(["new", str(single), "--media", str(media), "--rights", "unknown", *options]) == 0
     capsys.readouterr()
     called = []
 
@@ -67,7 +67,7 @@ def test_new_and_batch_save_the_same_settings(folders, monkeypatch, capsys):
         return pipeline.status(project)
 
     monkeypatch.setattr(pipeline, "run", run)
-    assert command.run(["batch", str(inbox), "--out", str(out), "--judge", "claude", *options]) == 0
+    assert command.run(["batch", str(inbox), "--out", str(out), "--rights", "unknown", "--judge", "claude", *options]) == 0
     root = out / "episode"
     cfg, expected = read(root / "factory.json"), read(single / "factory.json")
     cfg.pop("created")
@@ -96,7 +96,7 @@ def test_sidecars_and_host_pending_summary(folders, capsys, ext, author):
     media.with_suffix(ext).write_text(caption, encoding="utf-8")
     media.with_suffix(".info.json").write_text(json.dumps({"title": "Weekly episode", "webpage_url": "https://example.org/1",
                                                           "upload_date": "20261104", author: "The channel"}), encoding="utf-8-sig")
-    assert command.run(["batch", str(inbox), "--out", str(out)]) == 0
+    assert command.run(["batch", str(inbox), "--out", str(out), "--rights", "unknown"]) == 0
     root = out / "episode.01"
     assert read(root / "source.json") == {"media": str(media), "name": "Weekly episode", "url": "https://example.org/1",
                                           "date": "2026-11-04", "tag": "The channel"}
@@ -292,7 +292,7 @@ def test_watch_logs_one_line_per_episode_and_stops_cleanly(folders, monkeypatch,
 
     monkeypatch.setattr(batch.time, "sleep", sleep)
     monkeypatch.setattr(pipeline, "run", run)
-    assert command.run(["batch", str(inbox), "--out", str(out), "--watch", "--limit", "1", *options]) == 0
+    assert command.run(["batch", str(inbox), "--out", str(out), "--rights", "unknown", "--watch", "--limit", "1", *options]) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [Path(r["file"]).name for r in rows] == ["first.mp4", "second.mp4"]
     assert all(r["state"] == "done" and datetime.fromisoformat(r["at"]) for r in rows)
@@ -309,7 +309,7 @@ def test_watch_can_be_interrupted_during_an_episode(folders, monkeypatch, capsys
         raise KeyboardInterrupt
 
     monkeypatch.setattr(pipeline, "run", stop)
-    assert command.run(["batch", str(inbox), "--out", str(out), "--watch"]) == 0
+    assert command.run(["batch", str(inbox), "--out", str(out), "--rights", "unknown", "--watch"]) == 0
     assert capsys.readouterr().out == ""
     assert (out / "episode" / "factory.json").is_file()
 
@@ -319,7 +319,7 @@ def test_watch_can_be_interrupted_during_an_episode(folders, monkeypatch, capsys
 def test_invalid_batch_options_fail_before_creating_projects(folders, capsys, options):
     inbox, out = folders
     episode(inbox)
-    assert command.run(["batch", str(inbox), "--out", str(out), *options]) == 2
+    assert command.run(["batch", str(inbox), "--out", str(out), "--rights", "unknown", *options]) == 2
     assert not out.exists()
     assert capsys.readouterr().out == ""
 

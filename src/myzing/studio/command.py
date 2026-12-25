@@ -37,7 +37,7 @@ def show_plan(plan, out):
         d = round(plan["duration"])
         length = f"{d // 3600}:{d % 3600 // 60:02d}:{d % 60:02d}" if d >= 3600 else f"{d // 60}:{d % 60:02d}"
         for label, value in (("Episode", plan["episode"]), ("Length", length),
-                             ("Transcript", plan["transcript"]), ("Clips", plan["clips"]),
+                             ("Transcript", plan["transcript"]), ("Rights", plan["rights"]), ("Clips", plan["clips"]),
                              ("Shapes", ", ".join(plan["shapes"])), ("Judge", plan["judge"]), ("Project", plan["project"])):
             print(f"{label}  {value}", file=out)
         for warning in plan["warnings"]:

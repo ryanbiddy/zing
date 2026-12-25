@@ -16,7 +16,8 @@ Hermes approvals with shell commands. Check each result's `ok` and job state.
 ## Turn an episode into Shorts
 
 1. Use `factory_new` with a local episode, a new project folder, the desired
-   moments and shapes, and a transcript if available. Set `offline=true` for
+   moments and shapes, and a transcript if available. Ask the user who holds the
+   rights and pass `rights` (`own`, `licensed`, `permission` or `unknown`). Set `offline=true` for
    local assets only. Online visual searches need download consent.
 2. Call `factory_run`, then poll `factory_status`. When it reports pending
    tasks, read each with `factory_prompt`.

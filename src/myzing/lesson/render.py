@@ -6,6 +6,8 @@ import wave
 from pathlib import Path
 
 from myzing.factory.tools import ffmpeg, ffprobe, run
+from myzing.factory.visuals import rights_for
+from myzing.rights import restricted, settle
 from myzing.storage import _write_atomic
 from myzing.story.audio import mix
 from myzing.story.render import capture, encode
@@ -41,7 +43,7 @@ def tight(directory, *, look=None, sheet=False):
         return result
 
 
-def _music_record(file, credit):
+def _music_record(file, credit, permission=None, rights=None):
     path = Path(file).expanduser().resolve()
     if not path.is_file():
         raise LessonError(f"Music file is missing: {path}")
@@ -61,10 +63,19 @@ def _music_record(file, credit):
     tags = {k.lower(): v for k, v in json.loads(metadata.stdout).get("format", {}).get("tags", {}).items()}
     title = tags.get("title") or path.stem
     attribution = f"{title} by {tags['artist']}" if tags.get("artist") else title
-    return {"path": str(path), **tags, "credit": credit or attribution}
+    terms = [tags.get("license"), tags.get("copyright"), credit]
+    stated = next((text for text in terms if restricted(text)), tags.get("license") or credit or "")
+    named = rights_for({"source": "music", "title": title, "license": stated})[0]
+    try:
+        rights = settle(stated, named=named, rights=rights, permission=permission or "", say="--music-rights",
+                        record="--music-permission")
+    except ValueError as exc:
+        raise LessonError(f"Music: {exc}") from None
+    return {"path": str(path), **tags, "credit": credit or attribution, "rights": rights,
+            **({"permission": permission.strip()} if permission and permission.strip() else {})}
 
 
-def render(directory, *, look=None, music=None, music_credit=None, sheet=False, out=None):
+def render(directory, *, look=None, music=None, music_credit=None, music_permission=None, music_rights=None, sheet=False, out=None):
     directory = Path(directory).resolve()
     data = _payload(directory, look)
     timings = data["timings"]
@@ -72,7 +83,7 @@ def render(directory, *, look=None, music=None, music_credit=None, sheet=False, 
     output = Path(out).resolve() if out else directory / "lesson.mp4"
     if output.suffix.lower() != ".mp4":
         raise LessonError("Use a .mp4 output path")
-    music_record = _music_record(music, music_credit) if music else None
+    music_record = _music_record(music, music_credit, music_permission, music_rights) if music else None
     if music_record and Path(music_record["path"]) == output:
         raise LessonError("Choose an output different from the music file")
     output.parent.mkdir(parents=True, exist_ok=True)

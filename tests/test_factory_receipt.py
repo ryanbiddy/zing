@@ -62,7 +62,7 @@ def test_overlapping_additions_count_once(tmp_path):
 def test_solo_only_adds_nothing(tmp_path):
     d = clip(tmp_path, [{"from": 0, "layout": "solo"}, {"from": 7, "layout": "solo"}])
     got = finalize(d)
-    assert got == {"duration": 10, "added": 0, "share": 0,
+    assert got == {"rights": "unknown", "duration": 10, "added": 0, "share": 0,
                    "by_kind": {k: 0 for k in receipt.KINDS}, "items": []}
     assert read(d / "post.json") == {"x": "Keep this copy."}
 
@@ -143,7 +143,7 @@ def test_dashboard_swaps_rewrite_the_receipt(tmp_path, monkeypatch, zing_workspa
     studio.visual({"clip": "clip01", "request": "v1", "index": 1})
     after = read(d / "receipt.json")
     assert after["items"] == [{"from": 0, "to": 10, "kind": "picture", "what": "A ship",
-                               "source": "https://example.org/b", "license": "CC BY 4.0"}]
+                               "source": "https://example.org/b", "license": "CC BY 4.0", "rights": "unknown"}]
     assert before != after and rendered == [after]
     write(d / "receipt.json", {})
     studio.text({"clip": "clip01", "field": "hook", "text": "Another hook"})

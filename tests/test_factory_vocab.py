@@ -33,7 +33,7 @@ def media(tmp_path):
 
 def test_cli_saves_repeated_and_comma_separated_vocab(tmp_path, media, capsys):
     root = tmp_path / "proj"
-    assert command.run(["new", str(root), "--media", str(media), "--vocab", " Pompliano, Starbase",
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--vocab", " Pompliano, Starbase",
                         "--vocab", "Vermilion   Parish, pompliano, , Cafe\u0301"]) == 0
     expected = ["Pompliano", "Starbase", "Vermilion Parish", "Caf\u00e9"]
     assert json.loads(capsys.readouterr().out)["settings"]["vocab"] == expected
@@ -55,7 +55,7 @@ def test_cli_and_settings_reject_study_limits(tmp_path, media, capsys, vocab):
     with pytest.raises(FactoryError) as caught:
         pipeline.init(root, media, vocab=vocab)
     assert str(caught.value) == reason
-    assert command.run(["new", str(root), "--media", str(media), "--vocab", ",".join(vocab)]) == 2
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--vocab", ",".join(vocab)]) == 2
     assert capsys.readouterr().err == f"zing factory: {reason}\n"
     assert not root.exists()
 
@@ -157,10 +157,10 @@ def test_planner_fixes_reach_caption_words(tmp_path, media, monkeypatch):
 
 def test_mcp_factory_new_accepts_and_validates_vocab(tmp_path, media):
     root = tmp_path / "proj"
-    result = mcp_server.h_factory_new(str(root), str(media), vocab=["Pompliano", "Starbase"])
+    result = mcp_server.h_factory_new(str(root), str(media), rights="unknown", vocab=["Pompliano", "Starbase"])
     assert result["ok"] and result["settings"]["vocab"] == ["Pompliano", "Starbase"]
     assert pipeline._read(root / "factory.json")["vocab"] == ["Pompliano", "Starbase"]
-    result = mcp_server.h_factory_new(str(tmp_path / "bad"), str(media), vocab=["x" * 81])
+    result = mcp_server.h_factory_new(str(tmp_path / "bad"), str(media), rights="unknown", vocab=["x" * 81])
     assert not result["ok"] and result["error"] == vocabulary_context(["x" * 81])["omitted"][0]["reason"]
 
 

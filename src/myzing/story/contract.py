@@ -159,7 +159,7 @@ def check(story, directory: Path | None = None, *, timings: dict | None = None,
             err(f"sources[{i}]", "replace this source with a source you have read before building")
 
     if "music" in s:
-        music = obj(s["music"], "music", "path credit license source_url")
+        music = obj(s["music"], "music", "path credit license source_url rights permission")
         for key, limit in (("path", 240), ("credit", 120), ("license", 100)):
             text(music.get(key), "music." + key, limit)
         if not _url(music.get("source_url")):
@@ -174,10 +174,9 @@ def check(story, directory: Path | None = None, *, timings: dict | None = None,
         if isinstance(music.get("license"), str) and music["license"].strip():
             from .heads import photo_rights
             try:
-                if photo_rights(music) not in ("cleared", "attribution"):
-                    err("music.license", "must permit reuse and changes; NC, ND and unknown licenses are refused")
+                photo_rights(music)
             except StoryError as exc:
-                err("music", str(exc))
+                err("music.license", str(exc).removeprefix("license "))
 
     cast = s.get("cast", {})
     if not isinstance(cast, dict):
@@ -194,7 +193,7 @@ def check(story, directory: Path | None = None, *, timings: dict | None = None,
                 color(member[key], where + "." + key)
         for i, raw_photo in enumerate(seq(member.get("photos", []), where + ".photos")):
             pwhere = f"{where}.photos[{i}]"
-            photo = obj(raw_photo, pwhere, "path credit license source_url face")
+            photo = obj(raw_photo, pwhere, "path credit license source_url rights permission face")
             for key, limit in (("path", 240), ("credit", 120), ("license", 100)):
                 text(photo.get(key), pwhere + "." + key, limit)
             if not _url(photo.get("source_url")):
@@ -209,10 +208,9 @@ def check(story, directory: Path | None = None, *, timings: dict | None = None,
             if isinstance(photo.get("license"), str) and photo["license"].strip():
                 from .heads import photo_rights
                 try:
-                    if photo_rights(photo) not in ("cleared", "attribution"):
-                        err(pwhere + ".license", "must permit reuse and changes; NC, ND and unknown licenses are refused")
+                    photo_rights(photo)
                 except StoryError as exc:
-                    err(pwhere, str(exc))
+                    err(pwhere + ".license", str(exc).removeprefix("license "))
             if "face" in photo:
                 face = seq(photo["face"], pwhere + ".face", 4, 4)
                 for j, value in enumerate(face):
@@ -226,7 +224,7 @@ def check(story, directory: Path | None = None, *, timings: dict | None = None,
         where = f"images.{ident}"
         if not isinstance(ident, str) or not ID.fullmatch(ident):
             err(where, "use a lowercase ID (letters, digits, - and _)")
-        image = obj(raw, where, "path credit license source_url cut box keywords")
+        image = obj(raw, where, "path credit license source_url rights permission cut box keywords")
         if "keywords" in image:
             for index, keyword in enumerate(seq(image["keywords"], where + ".keywords", 1)):
                 text(keyword, where + f".keywords[{index}]", 60)

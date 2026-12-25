@@ -373,6 +373,27 @@ def test_download_failure_removes_only_new_project(kept, capsys, tmp_path, monke
         assert (root / "source" / "media.mp4.part").read_bytes() == b"partial"
 
 
+def test_a_refused_download_leaves_an_empty_folder_ready_to_retry(kept, dashboard, capsys, tmp_path, monkeypatch):
+    kept.data.update(state="not_kept", media=None)
+    root = tmp_path / "chosen"
+    root.mkdir()
+
+    def download(url, dest, **kwargs):
+        dest.mkdir(parents=True)
+        (dest / "media.info.json").write_text(json.dumps({"license": "CC BY-NC-ND 4.0"}), encoding="utf-8")
+        (dest / "media.mp4").write_bytes(b"episode")
+        return dest / "media.mp4"
+
+    monkeypatch.setattr(ingest, "download", download)
+    command = ["from-uoink", REF, "--project", str(root), "--allow-download", "--json", "--no-open"]
+    assert cli.main(command) == 1
+    assert "refused without recorded permission" in output(capsys)["message"]
+    assert root.is_dir() and not any(root.iterdir())
+    assert cli.main([*command, "--permission", "   "]) == 1
+    assert "refused without recorded permission" in output(capsys)["message"]
+    assert cli.main([*command, "--permission", "Jane Doe, email, 2026-12-01"]) == 0
+
+
 @pytest.mark.parametrize("explicit", [False, True])
 def test_downloaded_project_reuse_needs_no_download_or_consent(kept, dashboard, capsys, tmp_path, monkeypatch, explicit):
     kept.data.update(state="not_kept", media=None)

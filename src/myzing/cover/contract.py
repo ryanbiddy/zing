@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from myzing.rights import RECORD, restricted
+
 from . import CoverError
 from .frame import dimensions, inside
 from .geometry import SIZES, placement
@@ -37,6 +39,7 @@ class Source:
     url: str | None = None
     date: str | None = None
     timestamp: float | None = None
+    permission: str | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +209,16 @@ def _source(value, v):
     source = v.object_at("source", value, [f.name for f in fields(Source)])
     name = v.string("source.name", source.get("name"))
     rights = v.string("source.rights", source.get("rights"))
+    if "permission" in source:
+        v.string("source.permission", source["permission"], 300)
+    if re.fullmatch(r"[\W_]*(?:n/?a|none|tbd|todo|idk)?[\W_]*", rights, re.I) and rights.strip():
+        v.problem("source.rights", "Name the license or the owner. If nobody knows, write unknown and the receipt will show it.")
+    if (restricted(rights) and not source.get("permission")
+            and not re.match(r"\s*(own|self[- ]shot|filmed by (me|us))\b", rights, re.I)):
+        v.problem("source.rights", "An NC or ND license does not let you put this frame on a cover. " + RECORD +
+                  " in source.permission, or use another frame.")
+    if source.get("permission") and re.search(r"\bunknown\b", rights, re.I):
+        v.problem("source.rights", "source.permission says who agreed, so the rights cannot be unknown. Write permission.")
     v.checks["source_rights"] = "failed" if any(p["path"] == "source.rights" for p in v.problems) else "passed"
     for key in ("url", "date"):
         if key in source:
@@ -433,6 +446,8 @@ def inspect(data, directory: Path, *, styles=None, sizes=None, scale=1) -> tuple
                 if zoom > 2.5:
                     warnings.append({"path": f"{style}.{size}", "message": f"The face is enlarged {zoom:.2f}x. Use a higher-resolution frame for more detail."})
     v.checks["face_resolution"] = ("warning" if warnings else "passed") if frame else "skipped (needs a valid frame)"
+    if isinstance(source.get("rights"), str) and re.search(r"\bunknown\b", source["rights"], re.I):
+        warnings.append({"path": "source.rights", "message": "The rights to this frame are unknown. Check before posting."})
     v.checks["contract"] = "failed" if v.problems else "passed"
     report = {"valid": not v.problems, "problems": v.problems, "warnings": warnings, "checks": v.checks}
     if v.problems:

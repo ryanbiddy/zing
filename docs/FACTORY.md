@@ -35,8 +35,9 @@ larger than 1 MiB. Saved breakdown Markdown is replaced atomically. A symlinked
 breakdown.md or JSON backup is replaced, not written through.
 
 If Uoink did not keep the video, add `--allow-download` to fetch its source
-into the project's `source/` folder. Rights stay `unknown`, so the posting
-gate still applies. Progress goes to stderr. With `--json`, stdout has one
+into the project's `source/` folder. Rights are `unknown` unless you pass `--rights`,
+so the posting gate still applies. If the saved video names an NC or ND license, the hand-off
+stops until you pass `--rights own` or `--permission "who, how, when"`. Progress goes to stderr. With `--json`, stdout has one
 readiness line after the download, including a `downloaded` flag. Reusing
 the same project does not download again.
 
@@ -206,7 +207,7 @@ keeping good measurements. Zing never uses browser cookies. See
 
 ```bash
 zing factory doctor
-zing factory new talk --media talk.mp4 --transcript talk.vtt \
+zing factory new talk --media talk.mp4 --rights own --transcript talk.vtt \
   --name "Show, Ep. 12" --url https://example.org/ep12 --date "May 2026" --moments 8
 zing factory run talk --judge claude
 zing factory status talk           # review page: talk/index.html
@@ -278,13 +279,32 @@ any skipped sync check, and transcripts Zing made itself.
 zing factory new talk --media talk.mp4 --rights permission --brief campaign.json
 ```
 
-`--rights` accepts `own`, `licensed`, `permission` or `unknown` (the default).
-It saves the source label in `factory.json`, each clip's `post.json`, status and review.
-The label never blocks a clip. Zing labels and checks but does not grant rights
-or make a clip legal.
+`--rights` accepts `own`, `licensed`, `permission` or `unknown`. A new project or
+batch stops and asks if you leave it out. `unknown` is allowed when you say it.
+Zing saves the label in `factory.json`, each clip's `post.json` and `receipt.json`,
+status and review. It does not grant rights or make a clip legal.
+
+One rule covers footage, pictures and music in the factory, stories, covers and lessons:
+
+- A license that names NC (NonCommercial) or ND (NoDerivatives) is refused. Editing
+  makes a derivative, and most posts promote something.
+- You can use it if the file is your own, or if you record who gave you permission
+  and when. The receipt keeps that text.
+- Unknown rights need you to say `unknown`. The receipt shows it.
+- Rendering checks again, so a project made before this rule stops too. An older clip
+  that uses an NC or ND picture names the picture to replace.
+
+```bash
+zing factory new talk --media talk.mp4 --license "CC BY-NC-ND 4.0" --permission "Jane Doe, email, 2026-12-01"
+```
+
+`--license` is the source's license text. `factory batch` also reads the `license`
+field in a matching `.info.json`. A channel source marked `licensed` with an NC or
+ND license in its grant counts as unknown. Pictures from a public search are
+dropped if they are NC or ND, and keep their own label on the receipt.
 
 `--brief FILE` copies a JSON campaign brief into the project as `brief.json`.
-All fields are optional. Both flags also work with `factory batch`.
+All fields are optional. These flags also work with `factory batch`.
 
 ```json
 {
@@ -319,7 +339,7 @@ but are not checked automatically.
 ## Rank moments with Jev
 
 ```bash
-zing factory new talk --media talk.mp4 --transcript talk.vtt --rank jev
+zing factory new talk --media talk.mp4 --rights own --transcript talk.vtt --rank jev
 ```
 
 `--rank jev` scores every 40 to 90 second stretch of the transcript with Simple Jev before the scout runs. Jev rates text on three questions: how strong the moment is, whether the first sentence hooks, and how it ends. The scout then gets the 15 best spans that do not overlap, as a hint. It still reads the whole transcript and still writes the hooks and cut points. Scores are saved in `answers/jev.json`, so a rerun does not score again. `zing factory redo PROJECT jev` forgets them. If scoring fails, `status` shows the reason under `rank` and the scout runs as usual.
@@ -335,7 +355,7 @@ Set the key in your own shell. Zing never writes it to a file or the network log
 ## Cut from unreleased footage
 
 ```bash
-zing factory new launch --media demo.mp4 --transcript demo.vtt \
+zing factory new launch --media demo.mp4 --rights own --transcript demo.vtt \
   --mode launch --offline --visuals ./launch-media
 zing factory run launch
 zing factory status launch
@@ -381,8 +401,8 @@ and ledger. Without it, the download is not tied to a project and is not recorde
 ## Clip a folder of episodes
 
 ```bash
-zing factory batch ./inbox --out ./projects --judge claude --moments 4
-zing factory batch ./inbox --out ./projects --watch --every 60 --limit 2
+zing factory batch ./inbox --out ./projects --rights own --judge claude --moments 4
+zing factory batch ./inbox --out ./projects --rights own --watch --every 60 --limit 2
 ```
 
 Batch reads `.mp4`, `.mov`, `.mkv`, `.webm` and `.m4v` files directly in the inbox,
@@ -422,7 +442,7 @@ episode. `--every` sets the seconds between passes and defaults to 60.
 Give names and terms when creating the project.
 
 ```bash
-zing factory new talk --media talk.mp4 --vocab "Pompliano, Starbase, Vermilion Parish"
+zing factory new talk --media talk.mp4 --rights own --vocab "Pompliano, Starbase, Vermilion Parish"
 ```
 
 Repeat `--vocab` or separate terms with commas. MCP accepts
@@ -481,7 +501,7 @@ tasks. With the host judge, a context check may need an answer. Use
 ## Render in 4K
 
 ```bash
-zing factory new talk --media talk.mp4 --4k
+zing factory new talk --media talk.mp4 --rights own --4k
 zing factory render talk/clip01 --4k
 ```
 
@@ -719,7 +739,7 @@ Make each clip the backstory to today's news ("Binance just lost $6.3B. Here's h
 happened."):
 
 ```
-zing factory new ./hack --media interview.mp4 --mode documentary --pack documentary \
+zing factory new ./hack --media interview.mp4 --rights permission --mode documentary --pack documentary \
   --news-peg "Binance lost $6.3 billion in the biggest crypto hack ever" \
   --news https://example.com/binance-hack --news https://example.com/fbi-statement
 ```
@@ -737,7 +757,7 @@ landscape first (`16x9,1x1,9x16`), the `launch` pack, two films by default (a fu
 a teaser).
 
 ```
-zing factory new ./fold --media demo.mp4 --mode launch --brand-name Fold --brand-url fold.app --cta "Join the waitlist"
+zing factory new ./fold --media demo.mp4 --rights own --mode launch --brand-name Fold --brand-url fold.app --cta "Join the waitlist"
 zing factory run ./fold --judge claude
 ```
 
@@ -762,8 +782,8 @@ Key values are never printed, logged or passed to the browser.
 Each candidate carries a rights record (`cleared`, `attribution`, `editorial` or
 `unknown`) and a credit line. The review page flags anything not cleared. `--public`
 keeps only cleared and attribution-licensed visuals and skips site captures.
-CC BY and CC BY-SA count as `attribution`. Licenses with NC or ND terms in their
-name or URL count as `unknown`. Openverse searches require commercial use and
+CC BY and CC BY-SA count as `attribution`. Pictures with NC or ND terms in their
+license name or URL are never offered. Openverse searches require commercial use and
 modification. NASA items with copyright or permission notices in their title,
 description or creator also count as `unknown`. Long attribution credits shorten
 the title and creator to keep the license whole at the end.
@@ -848,7 +868,7 @@ zing factory scenes attach talk/clip01 arrival station.png --kind generated --ma
 zing factory render talk/clip01 --shape 9x16 --pack reenact
 ```
 
-Use a single-frame PNG, JPEG or WebP with at least 720 pixels on its shorter side. Video and animation are unsupported. Every attachment needs a `--made-with` credit. Use `--kind own` for your own picture. For `--kind photo`, also give the original `--source` URL and `--license` text. Zing copies the still to `scenes/<id>.<ext>` and saves its dimensions, byte count, SHA-256 and provenance in `scenes/manifest.json`. Attach again to replace it. A missing or changed attachment leaves the speaker visible, and the receipt names the skipped request.
+Use a single-frame PNG, JPEG or WebP with at least 720 pixels on its shorter side. Video and animation are unsupported. Every attachment needs a `--made-with` credit. Use `--kind own` for your own picture. For `--kind photo`, also give the original `--source` URL and `--license` text. An NC or ND license is refused unless `--permission` records who gave it and when. If the license does not settle who may use the photo, add `--rights`, which accepts `unknown`. Zing copies the still to `scenes/<id>.<ext>` and saves its dimensions, byte count, SHA-256 and provenance in `scenes/manifest.json`. Attach again to replace it. A missing or changed attachment leaves the speaker visible, and the receipt names the skipped request.
 
 After attaching images, use the render command above for one shape, or `zing factory run talk --clips 1` to refresh all the project’s shapes. For an existing clip with an older plan, set the project pack to `reenact`, run `zing factory redo talk clip01-plan`, then run the project and answer the new plan prompt.
 
@@ -875,7 +895,7 @@ new projects:
 
 ```sh
 zing channels color my-show --color-look cinematic-cool --color-strength 0.5
-zing factory new talk --media episode.mp4 --color-look cinematic-cool
+zing factory new talk --media episode.mp4 --rights own --color-look cinematic-cool
 ```
 
 Try a different strength on one clip without changing the project:
@@ -932,7 +952,7 @@ the SIL Open Font License in `myzing/_data/fonts/InstrumentSerif-OFL.txt`.
 There is no font download and no yellow caption highlight.
 
 ```sh
-zing factory new talk --media talk.mp4 --pack story
+zing factory new talk --media talk.mp4 --rights own --pack story
 zing factory render talk/clip01 --shape 16x9 --pack story
 ```
 
@@ -1131,7 +1151,7 @@ promise about platform reach, monetization or originality decisions.
 
 ```bash
 zing factory learn-style liked.mp4 --name bold-white --sample talk/clip01
-zing factory new talk2 --media ep2.mp4 --pack bold-white
+zing factory new talk2 --media ep2.mp4 --rights own --pack bold-white
 ```
 
 `learn-style` measures the reference's captions: position, size, words per caption,

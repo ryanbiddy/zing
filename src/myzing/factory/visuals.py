@@ -46,6 +46,8 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFont
 
+from myzing.rights import restricted
+
 from . import tools
 from .network import Network
 from .plan import visual_id
@@ -498,6 +500,19 @@ def cand(source: str, media_type: str, **kw) -> dict:
 
 
 # ----------------------------------------------------------------------------- rights
+def nc_or_nd(visdir: Path, rid: str, shown: dict) -> str:
+    """The NC or ND license of a picture an older plan already uses, or an empty string."""
+    try:
+        rows = json.loads((visdir / "manifest.json").read_text(encoding="utf-8")).get(rid) or []
+    except (OSError, ValueError, AttributeError):
+        rows = []
+    path = Path(shown.get("path") or "").resolve()
+    for c in (shown, *(c for c in rows if isinstance(c, dict) and c.get("path") and (visdir / c["path"]).resolve() == path)):
+        if restricted(c.get("license"), c.get("license_url")):
+            return str(c.get("license") or c["license_url"])
+    return ""
+
+
 def rights_for(c: dict) -> tuple[str, str]:
     """('cleared'|'attribution'|'editorial'|'unknown', exact credit line)."""
     src, lic = c["source"], c.get("license") or ""
@@ -506,7 +521,7 @@ def rights_for(c: dict) -> tuple[str, str]:
     low = lic.lower()
     creator = strip_html(c.get("creator") or "")[:80]
     label = SOURCE_LABEL.get(src, src)
-    if re.search(r"\b(nc|nd)\b|non[- ]?commercial|no[- ]?deriv", f"{lic} {c.get('license_url') or ''}", re.I):
+    if restricted(lic, c.get("license_url")):
         r = "unknown"
     elif src == "nasa" and re.search(r"copyright|©|all rights reserved|used with permission",
                                    " ".join(strip_html(c.get(k)) for k in ("desc", "title", "creator")), re.I):
@@ -1451,8 +1466,7 @@ def story_asset(clipdir: Path, vid: str, value: dict) -> bool:
     if nsfw(record) or record.get("places_off"):
         return False
     # Recheck the actual license, not just a cached rights label (#547).
-    if re.search(r"\b(nc|nd)\b|non[- ]?commercial|no[- ]?deriv",
-                 f"{record.get('license') or ''} {record.get('license_url') or ''}", re.I):
+    if restricted(record.get("license"), record.get("license_url")):
         return False
     # The search saw the item's description, which the manifest does not keep, so its doubt stands.
     if record.get("rights") not in (None, "cleared", "attribution"):
@@ -1481,6 +1495,9 @@ def rank(cands: list[dict], q: Query, log: dict) -> list[dict]:
     for c in cands:
         if nsfw(c):
             log["rejected"].append({"title": c["title"][:80], "source": c["source"], "why": "not safe for work"})
+            continue
+        if restricted(c.get("license"), c.get("license_url")):
+            log["rejected"].append({"title": c["title"][:80], "source": c["source"], "why": "NC or ND license"})
             continue
         named = places(" ".join(strip_html(c.get(k)) for k in ("title", "desc", "description")))
         c.pop("places_off", None)

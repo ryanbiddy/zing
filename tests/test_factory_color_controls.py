@@ -35,12 +35,12 @@ def media(tmp_path):
 
 def test_new_cli_and_mcp_save_color_without_processing_media(tmp_path, media, capsys):
     project = tmp_path / "cli"
-    assert command.run(["new", str(project), "--media", str(media), "--color-look", "cinematic-cool",
+    assert command.run(["new", str(project), "--media", str(media), "--rights", "unknown", "--color-look", "cinematic-cool",
                         "--color-strength", "0.35", "--color-exposure", ".2", "--color-temperature", "-.1"]) == 0
     settings = json.loads(capsys.readouterr().out)["settings"]
     assert settings["color_look"] == "cinematic-cool" and settings["color_strength"] == .35
     assert settings["color_exposure"] == .2 and settings["color_temperature"] == -.1
-    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), color_look="cinematic-cool",
+    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), rights="unknown", color_look="cinematic-cool",
                                     color_strength=.35, color_exposure=.2, color_temperature=-.1)
     assert result["ok"]
     assert color.normalize(result["settings"]) == color.normalize(settings)
@@ -57,7 +57,7 @@ def test_invalid_grade_never_creates_project(tmp_path, media, settings):
     with pytest.raises(FactoryError, match="color_"):
         pipeline.init(project, media, **settings)
     assert not project.exists()
-    assert not mcp_server.h_factory_new(str(project), str(media), **settings)["ok"]
+    assert not mcp_server.h_factory_new(str(project), str(media), rights="unknown", **settings)["ok"]
     assert not project.exists()
 
 
@@ -92,10 +92,10 @@ def test_channel_cli_inheritance_and_project_override(tmp_path, media, capsys):
     assert (path.read_bytes(), path.stat().st_mtime_ns) == before
     assert channels_command.run(["color", "stories", "--color-temperature", ".05"]) == 0
     capsys.readouterr()
-    assert command.run(["new", str(tmp_path / "inherited"), "--media", str(media), "--channel", "stories"]) == 0
+    assert command.run(["new", str(tmp_path / "inherited"), "--media", str(media), "--rights", "unknown", "--channel", "stories"]) == 0
     inherited = json.loads(capsys.readouterr().out)["settings"]
     assert inherited["color_strength"] == .4 and inherited["color_temperature"] == .05
-    assert command.run(["new", str(tmp_path / "override"), "--media", str(media), "--channel", "stories",
+    assert command.run(["new", str(tmp_path / "override"), "--media", str(media), "--rights", "unknown", "--channel", "stories",
                         "--color-look", "source", "--color-strength", "0"]) == 0
     overridden = json.loads(capsys.readouterr().out)["settings"]
     assert overridden["color_look"] == "source" and overridden["color_strength"] == 0

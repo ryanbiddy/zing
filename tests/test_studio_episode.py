@@ -41,7 +41,7 @@ def inputs(tmp_path, monkeypatch, zing_workspace):
 
 
 def complete(inputs, **overrides):
-    a = {"path": "g", "episode": str(inputs.media), **overrides}
+    a = {"path": "g", "episode": str(inputs.media), "rights": "unknown", **overrides}
     questions = []
     for _ in range(8):
         step = flow.next_step(a)
@@ -252,7 +252,7 @@ def test_stdin_pause_resume_and_finished_resume_keep_project(inputs, monkeypatch
     monkeypatch.setattr("sys.stdin", io.StringIO(f"7\n{inputs.media}\nq\n"))
     assert command.run(["--no-open"]) == 0
     assert load_session(inputs.project).status == "paused" and not pages
-    monkeypatch.setattr("sys.stdin", io.StringIO("\n\n\n\nyes\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n\n4\n\n\n\nyes\n"))    # Enter cannot answer the rights question
     assert command.run(["--resume", str(inputs.project)]) == 0
     text = capsys.readouterr().out
     assert "Press Run to begin." in text and f'zing factory status "{inputs.project}"' in text
@@ -364,3 +364,22 @@ def test_doctor_keeps_auth_configuration_and_contract_fixes_separate(monkeypatch
     peer = {"state": "unhealthy", "error": {"code": code, "message": "test failure"}}
     monkeypatch.setattr(doctor, "_probe_uoink_cached", lambda: (peer, "fake probe"))
     assert fix in doctor.check_uoink().fix
+
+
+def test_permission_is_asked_for_and_kept(inputs):
+    a = {"path": "g", "episode": str(inputs.media), "transcript": "none", "rights": "permission"}
+    q = flow.next_step(a)["question"]
+    assert q["id"] == "permission" and q["required"]
+    with pytest.raises(ValueError, match="who gave permission"):
+        flow.normalize("permission", " ")
+    answers, plan, _ = complete(inputs, rights="permission", permission="Jane Doe, email, 2026-12-01")
+    episode.create(answers, plan)
+    assert read_json(inputs.project / "factory.json")["permission"] == "Jane Doe, email, 2026-12-01"
+
+
+@pytest.mark.parametrize("rights", ["licensed", "unknown"])
+def test_a_saved_license_that_forbids_edits_stops_before_a_project(inputs, rights):
+    inputs.media.with_suffix(".info.json").write_text(json.dumps({"license": "by-nc-nd"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="by-nc-nd"):
+        complete(inputs, rights=rights)
+    assert not (inputs.project / "factory.json").exists()

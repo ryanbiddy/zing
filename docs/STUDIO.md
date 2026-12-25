@@ -15,7 +15,10 @@ factory needs word times for captions. For English, run
 
 Studio recommends a sibling transcript with the same stem, checking `.srt`,
 `.vtt`, then `.json`. Enter accepts it. Type `none` to let the factory
-transcribe when you press Run. The first run recommends 3 moments and `9x16`.
+transcribe when you press Run. Studio then asks who holds the rights: `own`,
+`licensed`, `permission` or `unknown`. Enter cannot answer that one.
+If you answer `permission`, Studio asks who gave it and when. A video saved with an NC or ND
+license needs `own` or `permission`. The first run recommends 3 moments and `9x16`.
 Choose 1–12 moments and any of `9x16`, `1x1`, `4x5` and `16x9`.
 
 New Studio episode projects are online. When you press **Run**, Zing can
@@ -27,11 +30,11 @@ with `zing factory answer`. This is the default if Claude Code is absent and
 the only choice for an [offline project](FACTORY.md#cut-from-unreleased-footage).
 
 The plan lists the episode, measured duration,
-transcript, clip count, shapes, judge and project folder. The folder defaults
+transcript, rights, clip count, shapes, judge and project folder. The folder defaults
 to `ZING_HOME/studio[-N]`. Use `o` on the plan screen to change it.
 
 Confirming creates a factory project and starts its review page. Press Run to
-begin. The source name is the episode file stem and rights stay `unknown`.
+begin. The source name is the episode file stem. Each clip's receipt keeps the rights you gave.
 Nothing is posted. `zing studio --no-open` leaves the browser closed and prints
 the link. Answers files also accept `"no_open": true`.
 
@@ -433,7 +436,7 @@ accepted in JSON:
 | d | `source` (local video) |
 | e | `tracks` (array), `context` (composition plan JSON or `none`); with `none`, also `length` and boolean `speech` |
 | f | `source` (video, v1 EDL or v2 composition JSON), `platform`, `aspects` |
-| g | `episode`, `transcript` (path or `none`), `clips` (1–12), `shapes`, `judge` (`host` or `claude`); optional `no_open` |
+| g | `episode`, `transcript` (path or `none`), `rights` (`own`, `licensed`, `permission` or `unknown`), `permission` (who and when, only with `rights` set to `permission`), `clips` (1–12), `shapes`, `judge` (`host` or `claude`); optional `no_open` |
 
 A URL containing a username or password is refused with a credential-specific
 message. Download it yourself or remove the credentials.

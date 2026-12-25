@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from myzing.doctor import _zing_command
+from myzing.rights import RIGHTS, restricted
 
 from . import evidence
 from .models import read_json, write_json
@@ -47,6 +48,13 @@ def normalize(key, value):
     elif key == "judge":
         if value not in ("claude", "host"):
             raise ValueError("Choose claude or host for the judge.")
+    elif key == "rights":
+        if value not in RIGHTS:
+            raise ValueError("Choose own, licensed, permission or unknown. Unknown is allowed, and each receipt will show it.")
+    elif key == "permission":
+        if not isinstance(value, str) or not value.strip() or len(value) > 300:
+            raise ValueError("Say who gave permission and when, in up to 300 characters.")
+        value = value.strip()
     elif key in {"no_open", "no_sync_check"}:
         if isinstance(value, str) and value.lower() in {"yes", "no", "true", "false"}:
             value = value.lower() in {"yes", "true"}
@@ -107,6 +115,10 @@ def next_step(a, cache):
         question("transcript", "Transcript file? Type a path, or none to let Zing transcribe.", str(sibling) if sibling else "none",
                  "A transcript with the same name is beside the episode. Zing checks that it lines up with the video." if sibling else
                  "No matching transcript was found. The factory transcribes when you press Run.", facts),
+        question("rights", "Who holds the rights to this episode?", None,
+                 "Each clip's receipt keeps your answer. Choose unknown if nobody knows.", facts,
+                 {"own": "own: it is mine", "licensed": "licensed: its license allows edits",
+                  "permission": "permission: the owner said yes", "unknown": "unknown: check before posting"}, required=True),
         question("clips", "How many moments should I scout?", 3, "Three is a small first run to review. Choose 1 to 12.", facts),
         question("shapes", "Which shapes? Separate several with commas.", ["9x16"],
                  "Start with vertical clips for Shorts.", facts, SHAPES),
@@ -116,7 +128,18 @@ def next_step(a, cache):
                  ("host",) if offline else ("claude", "host")),
         question("project", "Where should I save the project?", str(root), "Keep this episode in its own project folder.", facts),
     ]
+    from myzing.factory.pipeline import source_license
+    license = source_license(media) if media and not cfg else ""
+    if restricted(license) and a.get("rights") in {"licensed", "unknown"}:
+        raise ValueError(f"This episode's saved license is {license[:80]!r}, which does not let you edit it. "
+                         "Answer permission and say who agreed, or choose another episode.")
+    if a.get("rights") == "permission" and not cfg:
+        queue.insert(3, question("permission", "Who gave permission, and when?", None,
+                                 'For example "Jane Doe, email, 2026-12-01". It stays on each receipt and is never posted.',
+                                 facts, required=True))
     for q in queue:
+        if q.id == "rights" and cfg:                     # an existing project already says
+            continue
         if q.id not in a:
             return {"status": "question", "question": q.to_dict(), "answers": a}
     failed = cfg.get("transcript_sync", {}).get("status") == "failed"
@@ -131,6 +154,7 @@ def next_step(a, cache):
         warnings.append(CLAUDE_NOTICE)
     plan = {"version": 1, "path": "g", "title": PATHS["g"], "episode": str(media), "duration": duration,
             "transcript": "none" if failed and a.get("no_sync_check") is False else a["transcript"],
+            "rights": cfg.get("rights") or a.get("rights") or "unknown",
             "clips": a["clips"], "shapes": a["shapes"], "judge": a["judge"],
             "project": str(root), "output_folder": str(root), "aspects": a["shapes"],
             "steps": ["Create the factory project", "Open the review page", "Press Run to scout and render clips"],
@@ -174,7 +198,8 @@ def create(a, plan):
         if root.exists() and any(p.name not in allowed for p in root.iterdir()):
             raise ValueError("This folder holds other work. Choose a fresh project folder.")
         pipeline.init(root, media, transcript=None if a["transcript"] == "none" else Path(a["transcript"]),
-                      name=media.stem, rights="unknown", moments=a["clips"], shapes=a["shapes"],
+                      name=media.stem, rights=a["rights"], moments=a["clips"], shapes=a["shapes"],
+                      **({"permission": a["permission"]} if a["rights"] == "permission" and a.get("permission") else {}),
                       **({"uoink_ref": a["episode"]} if a["episode"].startswith("uoink:") else {}))
     result = {"version": 1, "ok": True, "status": "ready", "path": "g", "project": str(root), "reused": reused,
               "next_actions": [f'zing factory status "{root}"'],

@@ -187,7 +187,8 @@ def test_handoff_progress_is_flushed_only_to_stderr(monkeypatch, tmp_path, popen
 
     monkeypatch.setattr(serve, "serve", ready)
     args = ["--json"] if json_output else []
-    assert cli.main(["from-uoink", REF, "--allow-download", "--project", str(tmp_path / "project"), "--no-open", *args]) == 0
+    assert cli.main(["from-uoink", REF, "--allow-download", "--project", str(tmp_path / "project"), "--no-open",
+                     "--rights", "permission", *args]) == 0
     if json_output:
         assert len(out.getvalue().splitlines()) == 1 and json.loads(out.getvalue())["downloaded"] is True
         expected = [json.dumps({"contract": handoff.CONTRACT, "version": 1, "progress": "download", "percent": percent})
@@ -197,6 +198,46 @@ def test_handoff_progress_is_flushed_only_to_stderr(monkeypatch, tmp_path, popen
         expected = ["Downloading 42%", "Downloading 43%", "Downloading 100%"]
     assert err.getvalue().splitlines() == expected
     assert err.flushes == ["\n".join(expected[:i]) + "\n" for i in range(1, 4)]
+
+
+@pytest.mark.parametrize("args,rights,said", [
+    ([], "unknown", True), (["--rights", "permission"], "permission", False), (["--json"], "unknown", False)])
+def test_handoff_says_when_the_rights_are_unknown(monkeypatch, tmp_path, popen, capsys, args, rights, said):
+    monkeypatch.setattr(uoink_bridge, "resolve_kept_media",
+                        lambda ref: {"ok": True, "data": {"state": "not_kept", "source_url": URL, "media": None}})
+    monkeypatch.setattr(uoink_bridge, "item_metadata", lambda ref: {"ok": True, "title": "Episode", "source_url": URL})
+    popen.lines = "[zing-progress] 100%\n"
+    monkeypatch.setattr(serve, "serve", lambda project, **kwargs: kwargs["ready"]("http://127.0.0.1:1234/"))
+    project = tmp_path / "project"
+    command = ["from-uoink", REF, "--allow-download", "--project", str(project), "--no-open", *args]
+    assert cli.main(command) == 0
+    assert json.loads((project / "factory.json").read_text(encoding="utf-8"))["rights"] == rights
+    shown = capsys.readouterr()
+    assert ("rights to this video are unknown" in shown.err) is said
+    if "--json" in args:                       # Uoink reads this output line by line
+        assert len(shown.out.splitlines()) == 1 and all(json.loads(line) for line in shown.err.splitlines())
+
+
+def test_handoff_refuses_a_restricted_license_and_leaves_nothing(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(uoink_bridge, "resolve_kept_media",
+                        lambda ref: {"ok": True, "data": {"state": "not_kept", "source_url": URL, "media": None}})
+    monkeypatch.setattr(uoink_bridge, "item_metadata", lambda ref: {"ok": True, "title": "Episode", "source_url": URL})
+
+    def download(url, folder, **kwargs):
+        folder.mkdir(parents=True)
+        (folder / "talk.mp4").write_bytes(b"video")
+        (folder / "talk.info.json").write_text(json.dumps({"license": "by-nc-nd"}), encoding="utf-8")
+        return folder / "talk.mp4"
+
+    monkeypatch.setattr(ingest, "download", download)
+    monkeypatch.setattr(serve, "serve", lambda project, **kwargs: kwargs["ready"]("http://127.0.0.1:1234/"))
+    project = tmp_path / "project"
+    command = ["from-uoink", REF, "--allow-download", "--project", str(project), "--no-open", "--json"]
+    assert cli.main(command) == 1
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["error"] == "failed" and "--permission" in refused["message"] and not project.exists()
+    assert cli.main([*command, "--permission", "Jane Doe, email, 2026-12-01"]) == 0
+    assert json.loads((project / "factory.json").read_text(encoding="utf-8"))["rights"] == "permission"
 
 
 def test_download_still_checks_public_host(tmp_path, monkeypatch):

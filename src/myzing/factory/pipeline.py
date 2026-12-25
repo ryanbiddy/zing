@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
+from myzing import rights as rights_rule
 from myzing.storage import _replace, _write_atomic
 
 from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
@@ -24,7 +25,7 @@ from .tools import FactoryError
 MODES = ("context", "fun", "documentary", "launch")
 SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": "desk", "public": False, "parallax": True,
             "cutout": False, "upscale": True, "uhd": False, "brand": None, "focus": None, "show": None, "vocab": [],
-            "news": None, "offline": False, "visuals": None, "rights": "unknown", "channel": None, "source": None,
+            "news": None, "offline": False, "visuals": None, "rights": "unknown", "license": "", "permission": "", "channel": None, "source": None,
             "uoink_ref": None, "no_sync_check": False, "rank": None, "scene_tag": True,
             "color_look": "source", "color_strength": .5, "color_exposure": 0.0,
             "color_temperature": 0.0, "color_tint": 0.0}
@@ -85,18 +86,37 @@ def _stage(path: Path):
         return None
 
 
+def source_license(media: Path) -> str:
+    """The license a downloader saved beside the video, or an empty string."""
+    try:
+        info = json.loads(Path(media).with_suffix(".info.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    return rights_rule.brief(info.get("license")) if isinstance(info, dict) else ""
+
+
 def init(project: Path, media: Path, *, transcript: Path | None = None, offset: float | None = None, name: str | None = None,
          url: str = "", date: str = "", tag: str = "", rights: str = "unknown", brief: Path | dict | None = None, **settings) -> dict:
     """Create a factory project. The media stays where it is; nothing is downloaded or uploaded."""
     project, media = Path(project).resolve(), Path(media).resolve()
     if not media.is_file():
         raise FactoryError(f"media not found: {media}")
+    if rights is None and str(settings.get("permission") or "").strip():
+        rights = "permission"
     if not isinstance(rights, str) or rights not in campaign.RIGHTS:
         raise FactoryError(f"rights must be one of {', '.join(campaign.RIGHTS)}")
     rules = None
     if brief is not None:
         rules = campaign.validate(dict(brief)) if isinstance(brief, dict) else campaign.load(Path(brief).expanduser())
-    settings["rights"] = rights
+    license = settings.get("license", "") or source_license(media)
+    settings["license"] = license
+    if not isinstance(license, str) or len(license) > 300:
+        raise FactoryError("license must be text of up to 300 characters")
+    try:
+        settings["rights"] = rights_rule.settle(license, rights=rights, permission=settings.get("permission", ""),
+                                                say="rights", record="permission")
+    except ValueError as exc:
+        raise FactoryError(str(exc)) from None
     unknown = set(settings) - set(SETTINGS)
     if unknown:
         raise FactoryError(f"unknown settings: {', '.join(sorted(unknown))}")
@@ -634,6 +654,7 @@ def _clip(project: Path, i: int, m: dict, judge: Judge, media: Path, cfg: dict, 
     scene_rows = scenes.inventory(d, scenes.planned(d)) if theme.get("scenes") else []
     if not render.story_cut(theme, scene_rows):       # the render data carries rows only for the speaker-and-stills cut
         scene_rows = []
+    render.check_pictures(d, _read(final_path))           # a finished clip renders nothing below, so check it here
     for shape in cfg["shapes"]:
         _checkpoint(stop)
         tag = render.suffix(shape, cfg["pack"])
@@ -670,6 +691,7 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
     src, cfg = _read(project / "source.json"), _read(project / "factory.json")
     if not src or not cfg:
         raise FactoryError(f"{project} is not a factory project; start one with 'zing factory new'")
+    render.check_rights(cfg)
     media = Path(src["media"])
     _write(project / "status.json", {"state": "running", "at": _now()})
     failed = {}
