@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import math
 from pathlib import Path
+
+from myzing.project.probe import probe_file
 
 from . import source, transcript_sync
 from .tools import ffmpeg, run
@@ -16,18 +18,25 @@ from .tools import ffmpeg, run
 GAP_S = source.PAUSE_S
 SOUND_S = 3.0                   # less sound than this is a cough or a door
 SILENCE_DB, SILENCE_S = -35, 2.0
+RATE, STEP_S = 8000, 0.5        # the loudest sample of each half second is enough to tell sound from silence
 SHOWN = 4
+
+
+def _lines(segments: list[dict]) -> list[tuple[float, float]]:
+    """Start and end of every line that has words and usable times."""
+    return sorted((s["s"], s["e"]) for s in segments if isinstance(s, dict) and str(s.get("text", "-")).strip()
+                  and all(isinstance(s.get(k), (int, float)) and math.isfinite(s[k]) for k in "se") and s["s"] <= s["e"])
 
 
 def key(segments: list[dict]) -> str:
     """Changes when a line's times change, so a result is never shown for another transcript."""
-    return hashlib.sha256(json.dumps([[s["s"], s["e"]] for s in segments]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(_lines(segments)).encode()).hexdigest()
 
 
 def gaps(segments: list[dict], duration: float) -> list[tuple[float, float]]:
     """Spans of at least GAP_S that no transcript line covers, the start and end of the file included."""
     out, heard = [], 0.0
-    for start, end in [*sorted((s["s"], s["e"]) for s in segments), (duration, duration)]:
+    for start, end in [*_lines(segments), (duration, duration)]:
         if min(start, duration) - heard >= GAP_S:
             out.append((heard, min(start, duration)))
         heard = max(heard, end)
@@ -35,25 +44,31 @@ def gaps(segments: list[dict], duration: float) -> list[tuple[float, float]]:
 
 
 def sound(media: Path, start: float, end: float) -> list[tuple[float, float]]:
-    """The parts of a span that are not silent."""
-    log = run(ffmpeg(), "-hide_banner", "-nostats", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(media),
-              "-vn", "-sn", "-dn", "-af", f"silencedetect=noise={SILENCE_DB}dB:d={SILENCE_S}", "-f", "null", "-",
-              capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    """The parts of a span that are not silent. Only audio FFmpeg really decoded counts, so a track that starts late or
+    ends early is silence there. Levels come on stdout: the log can quote anything a file's title says."""
+    levels = run(ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(media),
+                 "-vn", "-sn", "-dn", "-af", f"aresample={RATE},asetnsamples={int(RATE * STEP_S)}:p=0,"
+                 "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,"
+                 "ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-", "-f", "null", "-",
+                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60 + end - start).stdout
     out, at = [], start
-    for kind, value in re.findall(r"silence_(start|end): (-?[0-9.]+)", log):
-        t = min(end, max(start, start + float(value)))
-        if kind == "start":
-            out.append((at, t))
-            at = end                                      # silent to the end unless a silence_end follows
-        else:
-            at = t
-    out.append((at, end))
-    return [(a, b) for a, b in out if b > a]
+    for line in levels.splitlines():
+        if "pts_time:" in line:
+            at = start + float(line.split("pts_time:")[1].split()[0])
+        elif "Peak_level=" in line and float(line.split("=")[1]) > SILENCE_DB:
+            a, b = max(start, at), min(end, at + STEP_S)
+            if out and a - out[-1][1] < SILENCE_S:
+                out[-1] = (out[-1][0], max(b, out[-1][1]))
+            elif b > a:
+                out.append((a, b))
+    return out
 
 
 def find(media: Path, segments: list[dict]) -> list[dict]:
-    found = []
-    for start, end in gaps(segments, transcript_sync.duration(media)):
+    found, spans = [], gaps(segments, transcript_sync.duration(media))
+    if not spans or not probe_file(media).has_audio:
+        return found
+    for start, end in spans:
         runs: list[list[float]] = []                      # [start, end, seconds of sound]
         for a, b in sound(media, start, end):
             if runs and a - runs[-1][1] < GAP_S:
@@ -65,7 +80,7 @@ def find(media: Path, segments: list[dict]) -> list[dict]:
 
 
 def check(media: Path, segments: list[dict]) -> dict:
-    """The saved record. A failed scan is recorded as one, never as a clean result."""
+    """The saved record. The scan hears the audio track the transcript is made from. A failed scan is recorded as one, never as a clean result."""
     try:
         return {"transcript": key(segments), "stretches": find(media, segments)}
     except Exception as exc:                              # a check that only adds a warning never stops the run

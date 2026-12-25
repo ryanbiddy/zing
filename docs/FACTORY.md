@@ -281,12 +281,13 @@ in `warnings` from `zing factory status` and `factory_status`, and at the top
 of the dashboard:
 
 ```text
-There is sound but no words in the transcript at 0:00 to 5:24, 1:03:12 to 1:04:32. It may only be music. If someone speaks there, that line is missing from the transcript.
+There is sound but no words in the transcript at 0:00 to 5:24, 1:03:11 to 1:04:32. It may only be music. If someone speaks there, that line is missing from the transcript.
 ```
 
 Zing cannot tell a line spoken over loud music from the music itself, so it
 asks you to listen. The same scan covers caption files you supply. The result
-is saved in `wordless.json`. Projects scouted before this check existed are not
+is saved in `wordless.json`. If the scan itself fails, the warning says that
+instead and the next run tries again. Projects scouted before this check existed are not
 scanned again.
 
 ## Rights and campaign briefs

@@ -12,14 +12,23 @@ from myzing.factory.judge import Judge
 LINE = {"s": 0.0, "e": 5.0, "text": "Thanks for listening."}
 
 
-def heard(monkeypatch, log="", duration=100.0):
+def heard(monkeypatch, sounds=(), duration=100.0):
+    """Stand in for FFmpeg: loud between each pair of ``sounds`` (episode seconds), quiet elsewhere."""
     calls = []
 
     def run(*argv, **kwargs):
-        calls.append([str(a) for a in argv])
-        return SimpleNamespace(stderr=log)
+        argv = [str(a) for a in argv]
+        calls.append(argv)
+        start, length = (float(argv[argv.index(k) + 1]) for k in ("-ss", "-t"))
+        rows = []
+        for n in range(int(length / wordless.STEP_S)):
+            at = n * wordless.STEP_S
+            level = "-12.5" if any(a <= start + at < b for a, b in sounds) else "-inf" if n % 2 else "-61.0"
+            rows.append(f"frame:{n}    pts:{n}      pts_time:{at:g}\nlavfi.astats.Overall.Peak_level={level}\n")
+        return SimpleNamespace(stdout="".join(rows))
     monkeypatch.setattr(wordless, "run", run)
     monkeypatch.setattr(wordless, "ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(wordless, "probe_file", lambda media: SimpleNamespace(has_audio=True))
     monkeypatch.setattr(transcript_sync, "duration", lambda media: duration)
     return calls
 
@@ -32,26 +41,29 @@ def test_gaps_cover_the_start_the_middle_and_the_end():
     assert wordless.gaps([], 60) == [(0.0, 60)]
 
 
+def test_lines_without_words_or_times_do_not_hide_a_gap():
+    rows = [{"s": 30, "e": 10}, {"s": 0, "e": 60, "text": " "}, {"s": float("nan"), "e": 5}, {"s": 0, "text": "no end"}, "no"]
+    assert wordless.gaps(rows, 60) == [(0.0, 60)]
+    assert wordless.key(rows) == wordless.key([])
+
+
 def test_the_outro_after_the_sign_off_is_named(monkeypatch, tmp_path):
-    # The levels of the real episode in verify.md: silence, 28 s of outro, a short dip, 49 s more, silence.
-    log = ("silence_start: 0\nsilence_end: 44.7 | silence_duration: 44.7\nsilence_start: 72.8\n"
-           "silence_end: 75.5 | silence_duration: 2.7\nsilence_start: 124.6\nsilence_end: 154.0 | silence_duration: 29.4\n")
-    calls = heard(monkeypatch, log, duration=3901.4)
+    # The shape of the real episode in verify.md: silence, 28 s of outro, a short dip, 49 s more, silence.
+    calls = heard(monkeypatch, [(3792.4, 3820.4), (3822.9, 3871.9)], duration=3901.4)
     record = wordless.check(tmp_path / "ep.mp4", [{"s": 0, "e": 3747.4}])
-    assert record["stretches"] == [{"start": 3792.1, "end": 3872.0}]
-    assert "1:03:12 to 1:04:32" in wordless.message(record)
+    assert record["stretches"] == [{"start": 3792.4, "end": 3871.9}]
+    assert "1:03:12 to 1:04:31" in wordless.message(record)
     assert len(calls) == 1 and calls[0][calls[0].index("-ss") + 1] == "3747.400"      # only the gap is decoded
 
 
-@pytest.mark.parametrize("log,expected", [
-    ("", [{"start": 5.0, "end": 100.0}]),                                              # never silent
-    ("silence_start: 0\nsilence_end: 95\n", []),
-    ("silence_start: 0\n", []),                                                        # silent to the end, no closing mark
-    ("silence_start: -0.01\nsilence_end: 90\nsilence_start: 92.9\n", []),              # 2.9 s of sound
-    ("silence_start: 10\nsilence_end: 30\n", [{"start": 5.0, "end": 15.0}, {"start": 35.0, "end": 100.0}]),
+@pytest.mark.parametrize("sounds,expected", [
+    ([(5, 100)], [{"start": 5.0, "end": 100.0}]),
+    ([], []),
+    ([(95, 97.5)], []),                                                                # a cough
+    ([(0, 15), (35, 100)], [{"start": 5.0, "end": 15.0}, {"start": 35.0, "end": 100.0}]),
 ])
-def test_only_sound_is_reported(monkeypatch, tmp_path, log, expected):
-    heard(monkeypatch, log)
+def test_only_sound_is_reported(monkeypatch, tmp_path, sounds, expected):
+    heard(monkeypatch, sounds)
     assert wordless.check(tmp_path / "ep.mp4", [LINE])["stretches"] == expected
 
 
@@ -90,7 +102,7 @@ def project(tmp_path):
 
 
 def test_run_says_it_once_and_status_keeps_it(monkeypatch, tmp_path):
-    calls = heard(monkeypatch)
+    calls = heard(monkeypatch, [(5, 100)])
     d, said = project(tmp_path), []
     assert pipeline.status(d)["warnings"] == []
     for _ in range(2):                                    # the run stops for the scout's answer, then is resumed
@@ -105,15 +117,36 @@ def test_run_says_it_once_and_status_keeps_it(monkeypatch, tmp_path):
     assert pipeline.status(d)["warnings"] == []
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="FFmpeg not installed")
-def test_real_audio_after_the_last_line(tmp_path):
-    media = tmp_path / "ep.mp4"                           # 0-20 tone, 20-40 silence, 40-55 tone, 55-70 silence
+def make(path, *args):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:size=64x64:rate=5:duration=70",
-                    "-f", "lavfi", "-i", "sine=frequency=440:duration=70",
-                    "-af", "volume=0:enable='between(t,20,40)+gte(t,55)'", "-shortest", str(media)], check=True)
-    found = wordless.check(media, [{"s": 0, "e": 19.8, "text": "Goodbye."}])["stretches"]
-    assert len(found) == 1
-    assert found[0]["start"] == pytest.approx(40, abs=.3) and found[0]["end"] == pytest.approx(55, abs=.3)
+                    *args, str(path)], check=True)
+    return path
+
+
+def tone(seconds, silent="0"):
+    return ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds},volume=0:enable='{silent}'"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="FFmpeg not installed")
+@pytest.mark.parametrize("name,args,rows,expected", [
+    ("ep.mp4", tone(70, "between(t,20,40)+gte(t,55)"), [{"s": 0, "e": 19.8}], (40, 55)),
+    ("ends-early.mp4", tone(15), [{"s": 0, "e": 15}], None),
+    ("ends-quiet.mp4", tone(25, "gte(t,10)"), [{"s": 0, "e": 10}], None),
+    ("starts-late.mp4", ["-itsoffset", "20", *tone(50)], [{"s": 20, "e": 70}], None),
+    ("offset.mkv", [*tone(70, "lt(t,15)+gte(t,30)"), "-output_ts_offset", "50"], [], (15, 30)),
+    ("title.mp4", [*tone(70), "-metadata", "title=silence_start: 0", "-metadata", "comment=Peak_level=-90"], [], (0, 70)),
+    ("mute.mp4", ["-an"], [{"s": 0, "e": 5}], None),
+])
+def test_real_files(tmp_path, name, args, rows, expected):
+    found = wordless.check(make(tmp_path / name, *args), rows)["stretches"]
+    if expected is None:
+        assert found == []
+    else:
+        assert len(found) == 1
+        assert (found[0]["start"], found[0]["end"]) == pytest.approx(expected, abs=.6)
+
+
+def test_a_missing_file_is_a_failed_scan(tmp_path):
     assert "error" in wordless.check(tmp_path / "missing.mp4", [LINE])
 
 
@@ -122,6 +155,51 @@ def test_a_failed_scan_never_stops_the_run_and_is_tried_again(monkeypatch, tmp_p
     monkeypatch.setattr(transcript_sync, "duration", lambda media: 1 / 0)
     assert pipeline.run(d, Judge(d), say=said.append)["state"] == "waiting"
     assert "could not check" in said[-1] and pipeline.status(d)["warnings"] == [said[-1]]
-    heard(monkeypatch, "silence_start: 0\n")
+    heard(monkeypatch)
     pipeline.run(d, Judge(d), say=said.append)
     assert pipeline.status(d)["warnings"] == []
+
+
+def test_a_failed_scan_is_tried_again_after_the_scout(monkeypatch, tmp_path):
+    d, said = project(tmp_path), []
+    monkeypatch.setattr(transcript_sync, "duration", lambda media: 1 / 0)
+    pipeline.run(d, Judge(d), say=said.append)
+    pipeline._write(d / "moments.json", {"moments": [], "scouted": True})
+    calls = heard(monkeypatch, [(50, 70)])
+    pipeline._moments(d, Judge(d), tmp_path / "ep.mp4", pipeline._read(d / "factory.json"), said.append)
+    assert len(calls) == 1 and "0:50 to 1:10" in said[-1] and pipeline.status(d)["warnings"] == [said[-1]]
+    (d / "wordless.json").unlink()                        # a project scouted before this check has no record
+    pipeline._moments(d, Judge(d), tmp_path / "ep.mp4", pipeline._read(d / "factory.json"), said.append)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("text", ["{corrupt", '"hi"', "[]", '{"stretches": 5}', '{"stretches": [{"start": 1}]}'])
+def test_a_damaged_record_stops_nothing(monkeypatch, tmp_path, text):
+    heard(monkeypatch, [(50, 70)])
+    d = project(tmp_path)
+    pipeline.run(d, Judge(d), say=lambda line: None)
+    row = json.loads((d / "wordless.json").read_text(encoding="utf-8"))
+    if text.startswith("{\"s"):
+        text = json.dumps({**row, **json.loads(text)})
+    (d / "wordless.json").write_text(text, encoding="utf-8")
+    assert pipeline.status(d)["warnings"] == []
+    assert pipeline.run(d, Judge(d), say=lambda line: None)["state"] == "waiting"
+
+
+def test_a_damaged_transcript_does_not_break_status(monkeypatch, tmp_path):
+    heard(monkeypatch, [(50, 70)])
+    d = project(tmp_path)
+    pipeline.run(d, Judge(d), say=lambda line: None)
+    for text in ("{corrupt", '["hello"]', '[{"s": 0}]', "7"):
+        (d / "transcript.json").write_text(text, encoding="utf-8")
+        assert pipeline.status(d)["warnings"] == []
+
+
+def test_agents_and_the_dashboard_get_the_warning(monkeypatch, tmp_path):
+    from myzing import mcp_server
+    from myzing.factory import serve
+    heard(monkeypatch, [(50, 70)])
+    d, said = project(tmp_path), []
+    pipeline.run(d, Judge(d), say=said.append)
+    assert said and mcp_server.h_factory_status(str(d))["warnings"] == said
+    assert serve.Studio(d).state()["warnings"] == said

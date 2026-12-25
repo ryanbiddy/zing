@@ -294,23 +294,34 @@ def _sync_transcript(project: Path, media: Path, cfg: dict, segments: list[dict]
     return segments
 
 
+def _wordless_record(project: Path) -> dict:
+    """The saved scan, or {} when it is missing or unreadable: a file that only adds a warning never stops anything."""
+    try:
+        record = _read(project / "wordless.json")
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
 def _wordless(project: Path, media: Path, segments: list[dict], say) -> None:
     """Say once where there is sound but no words. The scan is saved, so status and the dashboard keep showing it."""
-    path = project / "wordless.json"
-    saved = _read(path) or {}
+    saved = _wordless_record(project)
     if "stretches" in saved and saved.get("transcript") == wordless.key(segments):      # a failed scan is tried again
         return
     record = wordless.check(media, segments)
-    _write(path, record)
+    _write(project / "wordless.json", record)
     if warning := wordless.message(record):
         say(warning)
 
 
 def _warnings(project: Path) -> list[str]:
-    record = _read(project / "wordless.json") or {}
-    if not record or record.get("transcript") != wordless.key(_read(project / "transcript.json") or []):
+    record = _wordless_record(project)
+    try:
+        if not record or record.get("transcript") != wordless.key(_read(project / "transcript.json") or []):
+            return []
+        warning = wordless.message(record)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):                  # edited by hand
         return []
-    warning = wordless.message(record)
     return [warning] if warning else []
 
 
@@ -324,6 +335,8 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
         segments = _transcript(project, media, say, cfg.get("vocab"))     # also what clips are picked from by hand
         segments = _sync_transcript(project, media, cfg, segments, say)
         _wordless(project, media, segments, say)
+    elif _wordless_record(project).get("error"):          # the scan failed last time; older projects have no record
+        _wordless(project, media, _read(project / "transcript.json") or [], say)
     if not data.get("scouted") and cfg["moments"]:
         _checkpoint(stop)
         n = cfg["moments"]
