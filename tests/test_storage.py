@@ -403,7 +403,7 @@ def test_atomic_write_cleans_up_its_temp_file_on_failure(zing_workspace, monkeyp
     monkeypatch.setattr(storage.os, "replace", boom)
     with pytest.raises(OSError):
         storage.write_status_at(d, state="running")
-    leftovers = [p.name for p in d.iterdir()]
+    leftovers = [p.name for p in d.iterdir() if p.name != ".status.lock"]
     assert leftovers == [], f"temp file left behind: {leftovers}"
 
 

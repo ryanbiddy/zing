@@ -17,9 +17,10 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from myzing import storage, suite_peer, urls
 
@@ -72,13 +73,18 @@ def _empty_state() -> dict[str, Any]:
 
 def _read_state() -> dict[str, Any]:
     path = _state_path()
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return _empty_state()
-    except OSError as error:
-        raise EngagementStorageError(
-            "Zing's engagement spool is unreadable") from error
+    for attempt in range(50):
+        try:
+            raw = path.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return _empty_state()
+        except OSError as error:
+            # Windows refuses a file that is being replaced this instant.
+            if attempt == 49 or not isinstance(error, PermissionError):
+                raise EngagementStorageError(
+                    "Zing's engagement spool is unreadable") from error
+            time.sleep(0.002)
     try:
         state = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -131,6 +137,22 @@ def _write_state(state: dict[str, Any]) -> None:
         Path(temporary).unlink(missing_ok=True)
         raise EngagementStorageError(
             "Zing could not commit its engagement spool") from error
+
+
+@contextmanager
+def _spool() -> Iterator[dict[str, Any]]:
+    """The spool, held against every other Zing process for one change.
+
+    The caller saves with ``_write_state`` before leaving. Never held while
+    calling Uoink.
+    """
+    lock = _state_path().with_name(".engagement.lock")
+    try:
+        with storage.file_lock(lock, "Zing's engagement spool is held by another process",
+                               wait_s=10.0, required=False):
+            yield _read_state()
+    except storage.StudyBusy as error:
+        raise EngagementStorageError(str(error)) from error
 
 
 def _event_id(item_ref: str, sha256: str) -> str:
@@ -365,80 +387,68 @@ def record_choice(item_ref: str, event_id: str, occurred_at: str) -> dict[str, A
 
 
 def _record_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Persist the event, deliver it, and record the answer.
+
+    Another Zing process may change the spool while this one waits for Uoink,
+    so the answer is merged into the spool as it is then, never into the copy
+    read before. If both sent the event, Uoink counts the second one as a
+    duplicate and the first answer recorded here stands.
+    """
     event_id = event["event_id"]
     with _LOCK:
-        state = _read_state()
-        completed = state["receipts"].get(event_id)
-        if isinstance(completed, dict):
-            return _receipt(
-                event_id,
-                "accepted",
-                accepted=int(completed.get("accepted") or 0),
-                duplicates=int(completed.get("duplicates") or 0),
-            )
-        rejection = state["rejections"].get(event_id)
-        if isinstance(rejection, dict):
-            return _receipt(event_id, "rejected", rejected=1)
-        pending = state["pending"].get(event_id)
-        if not isinstance(pending, dict):
-            pending = {
-                "event": event,
-                "attempts": 0,
-                "last_error_code": "",
-            }
-            state["pending"][event_id] = pending
-            _write_state(state)
-        event = pending.get("event")
-        if not isinstance(event, dict) or set(event) != _EVENT_KEYS:
-            raise EngagementStorageError(
-                "Zing's pending engagement event is nonconformant")
+        with _spool() as state:
+            settled = _settled(state, event_id)
+            if settled is not None:
+                return settled
+            pending = state["pending"].get(event_id)
+            if not isinstance(pending, dict):
+                pending = {
+                    "event": event,
+                    "attempts": 0,
+                    "last_error_code": "",
+                }
+                state["pending"][event_id] = pending
+                _write_state(state)
+            event = pending.get("event")
+            if not isinstance(event, dict) or set(event) != _EVENT_KEYS:
+                raise EngagementStorageError(
+                    "Zing's pending engagement event is nonconformant")
+        result: dict[str, Any] = {}
+        refusal: dict[str, Any] | None = None
         try:
             result = _post(event)
+            if result["rejected"]:
+                refusal = result["rejected"][0]
         except _DeliveryError as error:
-            pending["attempts"] = int(
-                pending.get("attempts") or 0) + 1
-            pending["last_error_code"] = error.code
-            if error.retryable:
-                state["pending"][event_id] = pending
-                _write_state(state)
-                return _receipt(
-                    event_id, "spooled", spooled=1)
-            state["pending"].pop(event_id, None)
-            state["rejections"][event_id] = {
-                "code": error.code,
-                "message": error.message,
-                "retryable": False,
-                "rejected_at": _now(),
-            }
-            _write_state(state)
-            return _receipt(
-                event_id, "rejected", rejected=1)
-        rejected = result["rejected"]
-        if rejected:
-            rejection = rejected[0]
-            if rejection["retryable"]:
+            refusal = {"code": error.code, "message": error.message, "retryable": error.retryable}
+        with _spool() as state:
+            settled = _settled(state, event_id)
+            if settled is not None:
+                return settled
+            pending = state["pending"].get(event_id) or pending
+            if refusal is not None and refusal["retryable"]:
                 pending["attempts"] = int(
                     pending.get("attempts") or 0) + 1
-                pending["last_error_code"] = rejection["code"]
+                pending["last_error_code"] = refusal["code"]
                 state["pending"][event_id] = pending
                 _write_state(state)
                 return _receipt(
                     event_id, "spooled", spooled=1)
             state["pending"].pop(event_id, None)
-            state["rejections"][event_id] = {
-                **rejection,
-                "rejected_at": _now(),
+            if refusal is not None:
+                state["rejections"][event_id] = {
+                    **refusal,
+                    "rejected_at": _now(),
+                }
+                _write_state(state)
+                return _receipt(
+                    event_id, "rejected", rejected=1)
+            state["receipts"][event_id] = {
+                "accepted": result["accepted"],
+                "duplicates": result["duplicates"],
+                "recorded_at": _now(),
             }
             _write_state(state)
-            return _receipt(
-                event_id, "rejected", rejected=1)
-        state["pending"].pop(event_id, None)
-        state["receipts"][event_id] = {
-            "accepted": result["accepted"],
-            "duplicates": result["duplicates"],
-            "recorded_at": _now(),
-        }
-        _write_state(state)
         return _receipt(
             event_id,
             "accepted",
@@ -447,10 +457,24 @@ def _record_event(event: dict[str, Any]) -> dict[str, Any]:
         )
 
 
+def _settled(state: dict[str, Any], event_id: str) -> dict[str, Any] | None:
+    """The receipt for an event Uoink already answered for good."""
+    completed = state["receipts"].get(event_id)
+    if isinstance(completed, dict):
+        return _receipt(
+            event_id,
+            "accepted",
+            accepted=int(completed.get("accepted") or 0),
+            duplicates=int(completed.get("duplicates") or 0),
+        )
+    if isinstance(state["rejections"].get(event_id), dict):
+        return _receipt(event_id, "rejected", rejected=1)
+    return None
+
+
 def status() -> dict[str, int]:
     """Path-free durable counts for ``zing_status`` and doctor surfaces."""
-    with _LOCK:
-        state = _read_state()
+    state = _read_state()  # always replaced whole, so no lock to wait for
     return {
         "pending": len(state["pending"]),
         "receipts": len(state["receipts"]),

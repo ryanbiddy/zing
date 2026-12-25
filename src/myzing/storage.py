@@ -52,11 +52,12 @@ import re
 import secrets
 import shutil
 import stat
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from urllib.parse import parse_qs, urlparse
 
 from myzing.schemas import Breakdown, StyleProfile
@@ -612,9 +613,80 @@ def _copy_backup(source: Path, backup: Path) -> None:
     shutil.copyfile(source, backup)
 
 
-def write_status_at(d: Path, **fields: Any) -> Path:
+@contextmanager
+def file_lock(path: Path, busy: str, *, wait_s: float, required: bool = True) -> Iterator[None]:
+    """Hold an operating-system lock on ``path``, across processes and threads.
+
+    Released when the holder exits or is killed. Raises StudyBusy(``busy``)
+    after ``wait_s``. With ``required=False``, storage that has no file locks
+    is used without one instead of refused.
+    """
+    from myzing.model_fetch import _try_lock, _unlock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait_s
+    with path.open("a+b") as stream:
+        while not (held := _try_lock(stream)):
+            if held is None and not required:
+                break
+            if time.monotonic() >= deadline:
+                raise StudyBusy(busy)
+            time.sleep(0.01)
+        try:
+            yield
+        finally:
+            if held:
+                _unlock(stream)
+
+
+_STATUS_THREADS = threading.Lock()  # still keeps this process's writes apart where files cannot be locked
+
+
+def change_status_at(d: Path, change: Callable[[dict[str, Any]], dict[str, Any] | None]) -> dict[str, Any]:
+    """Read ``d/status.json``, merge in what ``change(current)`` returns and
+    save, as one step for every thread and process. None changes nothing.
+    Returns the status as it now stands.
+    """
+    with _STATUS_THREADS, file_lock(
+            d / ".status.lock", f"the job status in {d.name} is held by another process; try again",
+            wait_s=10.0, required=False):
+        try:
+            current = _read_record(d, "status.json") or {}
+        except ValueError:
+            current = {}  # damaged: the next write replaces it
+        fields = change(dict(current))
+        if fields is None:
+            return current
+        current.update(fields)
+        _save_status(d, current)
+        return current
+
+
+def start_status_at(d: Path, *, unless: Callable[[dict[str, Any]], bool] = lambda current: False,
+                    **fields: Any) -> tuple[str | None, dict[str, Any]]:
+    """Make a new job the owner of ``d/status.json``: (its id, the status).
+
+    The id is None, and nothing changed, when ``unless(current)`` says the job
+    already there is live. Two processes cannot both get an id for that job.
+    """
+    job_id = secrets.token_hex(8)
+    status = change_status_at(d, lambda current: None if unless(current) else {**fields, "job_id": job_id})
+    return (job_id if status.get("job_id") == job_id else None), status
+
+
+def write_status_at(d: Path, job_id: str | None = None, **fields: Any) -> Path:
     """Merge fields into ``d/status.json`` (created if absent) — the
     generic on-disk job state used by study AND render jobs (S4).
+
+    With ``job_id``, only while that job still owns the file: a worker that
+    was given up on and replaced cannot report over the newer job.
+    """
+    change_status_at(d, lambda current: None if job_id and current.get("job_id") != job_id else fields)
+    return d / "status.json"
+
+
+def _save_status(d: Path, status: dict[str, Any]) -> None:
+    """Replace ``d/status.json``.
 
     ATOMIC (main-red regression, 2026-07-19): ``write_text`` truncates
     before writing, so a concurrent reader could observe a torn file and
@@ -622,11 +694,8 @@ def write_status_at(d: Path, **fields: Any) -> Path:
     that window hittable in CI). Temp-file + ``os.replace`` means readers
     see either the old state or the new — never a partial one.
     """
-    d.mkdir(parents=True, exist_ok=True)
     path = d / "status.json"
-    current = read_status_at(d) or {}
-    current.update(fields)
-    payload = json.dumps(current, ensure_ascii=False, indent=2) + "\n"
+    payload = json.dumps(status, ensure_ascii=False, indent=2) + "\n"
     import tempfile
 
     handle, tmp_name = tempfile.mkstemp(
@@ -639,7 +708,6 @@ def write_status_at(d: Path, **fields: Any) -> Path:
     except OSError:
         Path(tmp_name).unlink(missing_ok=True)
         raise
-    return path
 
 
 def read_status_at(d: Path, *, filename: str = "status.json") -> dict[str, Any] | None:
@@ -706,31 +774,21 @@ def record_lock(slug: str) -> Iterator[Path]:
     from myzing.model_fetch import _try_lock, _unlock
 
     d = breakdown_dir(slug)
-    d.mkdir(parents=True, exist_ok=True)
     path = d / ".commit.lock"
-    deadline = time.monotonic() + LOCK_WAIT_S
-    with path.open("a+b") as stream:
-        while not _try_lock(stream):
-            if time.monotonic() >= deadline:
-                raise StudyBusy(
-                    f"study '{slug}' is being saved by another process, or its folder does not support "
-                    "file locks; nothing was changed - try again, and keep the Zing workspace on a local disk"
-                )
-            time.sleep(0.05)
-        try:
-            root = str(breakdowns_root())
-            if root not in _LOCKS_WORK:
-                with path.open("a+b") as second:
-                    if _try_lock(second):
-                        _unlock(second)
-                        raise StudyBusy(
-                            f"{root} is on storage that ignores file locks, so two Zing processes could "
-                            "overwrite each other; nothing was changed - use a workspace on a local disk"
-                        )
-                _LOCKS_WORK.add(root)
-            yield d
-        finally:
-            _unlock(stream)
+    busy = (f"study '{slug}' is being saved by another process, or its folder does not support "
+            "file locks; nothing was changed - try again, and keep the Zing workspace on a local disk")
+    with file_lock(path, busy, wait_s=LOCK_WAIT_S):
+        root = str(breakdowns_root())
+        if root not in _LOCKS_WORK:
+            with path.open("a+b") as second:
+                if _try_lock(second):
+                    _unlock(second)
+                    raise StudyBusy(
+                        f"{root} is on storage that ignores file locks, so two Zing processes could "
+                        "overwrite each other; nothing was changed - use a workspace on a local disk"
+                    )
+            _LOCKS_WORK.add(root)
+        yield d
 
 
 def _read_record(d: Path, name: str = "breakdown.json") -> dict[str, Any] | None:

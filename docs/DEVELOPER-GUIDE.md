@@ -146,7 +146,12 @@ the snapshot's `derived` folder. To add to a
 stored study use `storage.annotate_study()` or `storage.save_judgment()`.
 Both change the record under a lock shared by every Zing process.
 
-Known limits: the lock does not cover a Zing older than this layout running
+Change `status.json` through `storage.start_status_at()`, which gives a job its
+id, and `storage.write_status_at(folder, job_id, ...)`, which does nothing once
+another job took over. Any other read, check and write goes through
+`storage.change_status_at()`.
+
+Known limits: the locks do not cover a Zing older than this layout running
 at the same time, or another program editing files in the workspace. Keep the
 workspace on a local disk, not a network or synced folder. Study refuses to
 save where file locks do not work.

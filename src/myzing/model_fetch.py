@@ -7,6 +7,7 @@ its CDN hosts and those names change; integrity rests on the pinned byte limit
 and SHA-256, checked before anything is published.
 """
 
+import errno
 import hashlib
 import os
 from contextlib import contextmanager
@@ -72,6 +73,8 @@ def verified(path, digest):
 
 
 def _try_lock(stream):
+    """True when locked, False when someone else holds it, None when this
+    storage has no file locks."""
     stream.seek(0)
     try:
         if os.name == "nt":
@@ -81,8 +84,8 @@ def _try_lock(stream):
             import fcntl
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return True
-    except OSError:
-        return False
+    except OSError as exc:
+        return False if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK) else None
 
 
 def _unlock(stream):

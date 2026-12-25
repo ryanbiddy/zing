@@ -25,6 +25,7 @@ the SDK; the SDK is only required to actually serve.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.metadata
 import inspect
@@ -87,14 +88,7 @@ def _job_cleanup(registry: dict[str, threading.Thread], key: str) -> None:
 HEARTBEAT_INTERVAL = 10.0
 HEARTBEAT_STALE_AFTER = 120.0
 
-# storage.write_status is read-merge-write: concurrent phase/heartbeat/final
-# writes from different threads would silently drop each other's fields.
-_STATUS_LOCK = threading.Lock()
-
-
-def _write_status(slug: str, **fields: Any) -> None:
-    with _STATUS_LOCK:
-        storage.write_status(slug, **fields)
+_PRIVATE_STATUS = ("pid", "job_id")  # who runs the job; no use to a client
 
 
 def _ok(**fields: Any) -> dict[str, Any]:
@@ -286,36 +280,52 @@ def _reconcile_running(slug: str, status: dict[str, Any]) -> dict[str, Any]:
     # between has already written its own ending, so read again: overwriting
     # it would replace the real error with "worker is gone".
     fresh = storage.read_status(slug)
-    if isinstance(fresh, dict) and fresh.get("state") != "running":
-        return fresh
-    pid = status.get("pid")
-    if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
-        reason = (
-            "it carries no runner pid - the study was started by a server "
-            "that crashed or an older Zing"
-        )
-    elif pid == os.getpid():
-        reason = f"its worker thread in this server (pid {pid}) is gone"
-    elif not _pid_alive(pid):
-        reason = f"its runner process (pid {pid}) is dead"
-    else:
-        beat = _parse_ts(status.get("heartbeat_at"))
-        if beat is not None:
-            age = (datetime.now(timezone.utc) - beat).total_seconds()
-            if age <= HEARTBEAT_STALE_AFTER:
-                return status  # live foreign runner, fresh heartbeat
-            reason = (
-                f"its last heartbeat was {int(age)}s ago "
-                f"(stale after {int(HEARTBEAT_STALE_AFTER)}s)"
-            )
-        else:
-            reason = f"process {pid} is alive but has never heartbeat"
+    if isinstance(fresh, dict):
+        if fresh.get("state") != "running" or fresh.get("job_id") != status.get("job_id"):
+            return fresh
+        status = fresh
+    reason = _why_dead(status)
+    if reason is None:
+        return status  # live foreign runner, fresh heartbeat
     error = (
         f"study interrupted - status said 'running' but {reason}; "
         "call study_video again to restart it"
     )
-    _write_status(slug, state="failed", error=error, updated_at=_now())
-    return {**status, "state": "failed", "error": error}
+    return {**status, **_give_up_on(storage.breakdown_dir(slug), status, error)}
+
+
+def _give_up_on(directory: Path, judged: dict[str, Any], error: str) -> dict[str, Any]:
+    """Record a dead job as failed, unless its status moved on since it was
+    judged: it beat again, finished, or a new job took over. Returns the
+    status as it now stands."""
+    seen = ("job_id", "state", "pid", "heartbeat_at")
+    return storage.change_status_at(directory, lambda current: (
+        None if current and any(current.get(k) != judged.get(k) for k in seen)
+        else {"state": "failed", "error": error, "updated_at": _now()}))
+
+
+def _why_dead(status: dict[str, Any]) -> str | None:
+    """Why no other process can be running this job, or None when one is."""
+    pid = status.get("pid")
+    if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
+        return (
+            "it carries no runner pid - the study was started by a server "
+            "that crashed or an older Zing"
+        )
+    if pid == os.getpid():
+        return f"its worker thread in this server (pid {pid}) is gone"
+    if not _pid_alive(pid):
+        return f"its runner process (pid {pid}) is dead"
+    beat = _parse_ts(status.get("heartbeat_at"))
+    if beat is None:
+        return f"process {pid} is alive but has never heartbeat"
+    age = (datetime.now(timezone.utc) - beat).total_seconds()
+    if age <= HEARTBEAT_STALE_AFTER:
+        return None
+    return (
+        f"its last heartbeat was {int(age)}s ago "
+        f"(stale after {int(HEARTBEAT_STALE_AFTER)}s)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -425,6 +435,7 @@ def _run_study(
     kept_media: str | None = None,
     handoff: dict[str, Any] | None = None,
     trim: dict | None = None,
+    job_id: str | None = None,
 ) -> None:
     """Worker-thread body: run the engine, persist, record honest state.
 
@@ -438,11 +449,16 @@ def _run_study(
     While the engine runs, a side thread refreshes ``heartbeat_at`` every
     ``HEARTBEAT_INTERVAL`` seconds (F-03): a ``running`` status is only
     credible while its runner demonstrably breathes.
+
+    ``job_id`` is this run's claim on the status. After another process took
+    the study over, nothing this one writes there counts.
     """
+    def report(**fields: Any) -> None:
+        storage.write_status_at(storage.breakdown_dir(slug), job_id, **fields)
+
     def set_phase(phase: str) -> None:
-        _write_status(
-            slug, phase=str(phase), heartbeat_at=_now(), updated_at=_now()
-        )
+        with contextlib.suppress(OSError):  # a missed progress line must not fail the study
+            report(phase=str(phase), heartbeat_at=_now(), updated_at=_now())
 
     kwargs = {**_study_kwargs(study_fn, kept_media, handoff, set_phase), **(trim or {})}
 
@@ -451,7 +467,8 @@ def _run_study(
     def _beat() -> None:
         with storage.use_workspace(root):
             while not stop_beating.wait(HEARTBEAT_INTERVAL):
-                _write_status(slug, heartbeat_at=_now())
+                with contextlib.suppress(OSError):  # try again next beat
+                    report(heartbeat_at=_now())
 
     beater = threading.Thread(
         target=_beat, name=f"zing-heartbeat-{slug}", daemon=True
@@ -491,13 +508,12 @@ def _run_study(
                     _record_engagement_if_earned(breakdown, slug)
                 except Exception as e:  # noqa: BLE001 - the study itself is saved and current
                     warning = f"study saved, but its Uoink receipt was not added to it: {e}"
-            _write_status(
-                slug, state="done", finished_at=_now(), updated_at=_now(), error="",
+            report(
+                state="done", finished_at=_now(), updated_at=_now(), error="",
                 warning=warning,
             )
         except Exception as e:  # noqa: BLE001 — boundary: everything becomes honest disk state
-            _write_status(
-                slug,
+            report(
                 state="failed",
                 error=f"{type(e).__name__}: {e}",
                 finished_at=_now(),
@@ -606,16 +622,12 @@ def _dispatch_study(
     # worker thread must not re-resolve env that may change under it.
     root = storage.workspace_root()
     with _JOBS_LOCK:
-        status = storage.read_status(slug)
-        if _job_is_live(_JOBS, slug, status):
-            return _ok(
-                slug=slug,
-                status="already_studying",
-                phase=(status or {}).get("phase", ""),
-                hint="poll zing_status() or get_breakdown(slug)",
-            )
-        _write_status(
-            slug,
+        # Checked and claimed in one step: another Zing server may be
+        # studying the same video, or about to.
+        job_id, status = storage.start_status_at(
+            storage.breakdown_dir(slug),
+            unless=lambda current: _job_is_live(_JOBS, slug, current)
+            or (current.get("state") == "running" and _why_dead(current) is None),
             state="running",
             phase=STUDY_PHASES[0],
             source=source,
@@ -626,9 +638,17 @@ def _dispatch_study(
             updated_at=_now(),
             error="",
         )
+        if job_id is None:
+            return _ok(
+                slug=slug,
+                status="already_studying",
+                phase=status.get("phase", ""),
+                hint="poll zing_status() or get_breakdown(slug)",
+            )
         thread = threading.Thread(
             target=_run_study,
             args=(api.study, source, slug, root, kept, handoff, *([trim] if trim else [])),
+            kwargs={"job_id": job_id},
             daemon=True,
         )
         _JOBS[slug] = thread
@@ -1245,17 +1265,17 @@ _MATCH_JOBS: dict[str, threading.Thread] = {}
 _MATCH_CANCEL: dict[str, threading.Event] = {}
 
 
-def _run_match(options, root, workspace, stop, lease):
+def _run_match(options, root, workspace, stop, lease, job_id=None):
     from myzing.match.jobs import execute
 
     directory = root / "match-job"
     heartbeat_stop = threading.Event()
     def stamp(**fields):
-        with _STATUS_LOCK:
-            storage.write_status_at(directory, updated_at=_now(), **fields)
+        storage.write_status_at(directory, job_id, updated_at=_now(), **fields)
     def heartbeat():
         while not heartbeat_stop.wait(HEARTBEAT_INTERVAL):
-            stamp(heartbeat_at=_now())
+            with contextlib.suppress(OSError):  # try again next beat
+                stamp(heartbeat_at=_now())
     beat = threading.Thread(target=heartbeat, daemon=True)
     beat.start()
     try:
@@ -1311,11 +1331,11 @@ def h_match_start(reference: str, clips: str, out: str, brief: str | None = None
             lease = run_lock(root)
             lease.__enter__()
             try:
-                storage.write_status_at(directory, state="running", pid=os.getpid(), started_at=_now(),
-                                        updated_at=_now(), heartbeat_at=_now(), result=None, error="")
+                job_id, _ = storage.start_status_at(directory, state="running", pid=os.getpid(), started_at=_now(),
+                                                    updated_at=_now(), heartbeat_at=_now(), result=None, error="")
                 stop = threading.Event()
                 thread = threading.Thread(target=_run_match,
-                    args=(options, root, storage.workspace_root(), stop, lease), daemon=True)
+                    args=(options, root, storage.workspace_root(), stop, lease, job_id), daemon=True)
                 _MATCH_JOBS[str(root)] = thread
                 _MATCH_CANCEL[str(root)] = stop
                 thread.start()
@@ -1351,9 +1371,8 @@ def h_match_status(project: str, cancel: bool = False) -> dict[str, Any]:
                 if isinstance(current, dict) and current.get("state") != "running":
                     status = current
                 else:
-                    storage.write_status_at(directory, state="failed", error="Match worker is gone or stale; rerun match_start with resume=true.", updated_at=_now())
-                    status = storage.read_status_at(directory)
-        result = _ok(project=str(root), **{k: v for k, v in status.items() if k != "pid"})
+                    status = _give_up_on(directory, status, "Match worker is gone or stale; rerun match_start with resume=true.")
+        result = _ok(project=str(root), **{k: v for k, v in status.items() if k not in _PRIVATE_STATUS})
         if cancel:
             result["cancellation_requested"] = live
         return result
@@ -1396,7 +1415,7 @@ def _render_id_for(edl_path: str) -> str:
 
 def _run_render(
     edl, base_dir: Path, out_path: Path, render_id: str, root: Path,
-    resolved_assets: dict[str, Path], aspects=None, inputs=(),
+    resolved_assets: dict[str, Path], aspects=None, inputs=(), job_id=None,
 ) -> None:
     from myzing.render import pipeline
 
@@ -1407,7 +1426,7 @@ def _run_render(
                 from myzing.render.deliveries import render_deliveries
                 delivered = render_deliveries(edl, out_path, aspects=aspects, base_dir=base_dir,
                                              work_dir=d / "delivery-work", inputs=inputs)
-                storage.write_status_at(d, state="done", outputs=[v["video"] for v in delivered["deliveries"].values()],
+                storage.write_status_at(d, job_id, state="done", outputs=[v["video"] for v in delivered["deliveries"].values()],
                                         deliveries=delivered["deliveries"], report=delivered["report"],
                                         finished_at=_now(), updated_at=_now(), error="")
                 return
@@ -1421,6 +1440,7 @@ def _run_render(
                 )
             storage.write_status_at(
                 d,
+                job_id,
                 state="done",
                 output=str(result.output_path if hasattr(result, "output_path") else out_path),
                 finished_at=_now(),
@@ -1431,6 +1451,7 @@ def _run_render(
         except Exception as e:  # noqa: BLE001 — boundary: honest disk state
             storage.write_status_at(
                 d,
+                job_id,
                 state="failed",
                 error=f"{type(e).__name__}: {e}",
                 finished_at=_now(),
@@ -1486,7 +1507,7 @@ def h_render_edl(edl_path: str, output_path: str = "") -> dict[str, Any]:
                 status="already_rendering",
                 hint="poll get_render(render_id)",
             )
-        storage.write_status_at(
+        job_id, _ = storage.start_status_at(
             d,
             state="running",
             edl=str(Path(edl_path).expanduser().resolve()),
@@ -1500,8 +1521,8 @@ def h_render_edl(edl_path: str, output_path: str = "") -> dict[str, Any]:
             target=_run_render,
             args=(edl, base_dir, out, render_id, root, resolved_assets),
             # The source plan is an input too: no delivery may overwrite it.
-            kwargs={"aspects": selected_aspects, "inputs": (Path(edl_path).expanduser().resolve(),)}
-            if selected_aspects else {},
+            kwargs={"job_id": job_id, **({"aspects": selected_aspects, "inputs": (Path(edl_path).expanduser().resolve(),)}
+                                         if selected_aspects else {})},
             daemon=True,
         )
         _RENDER_JOBS[render_id] = thread
@@ -1537,19 +1558,18 @@ def h_get_render(render_id: str) -> dict[str, Any]:
             ):
                 fresh = storage.read_status_at(d)
                 if isinstance(fresh, dict) and fresh.get("state") != "running":
-                    return _ok(render_id=render_id, **{k: v for k, v in fresh.items() if k != "pid"})
+                    return _ok(render_id=render_id, **{k: v for k, v in fresh.items() if k not in _PRIVATE_STATUS})
                 # crash honesty, same rule as studies: a running state
                 # without its worker is rewritten, not believed
                 error = (
                     "render interrupted - status said 'running' but its "
                     "worker is gone; call render_edl again"
                 )
-                storage.write_status_at(
-                    d, state="failed", error=error, updated_at=_now()
-                )
-                return _ok(render_id=render_id, state="failed", error=error)
+                status = _give_up_on(d, status, error)
+                if status.get("error") == error:
+                    return _ok(render_id=render_id, state="failed", error=error)
     return _ok(render_id=render_id, **{
-        k: v for k, v in status.items() if k != "pid"
+        k: v for k, v in status.items() if k not in _PRIVATE_STATUS
     })
 
 

@@ -185,7 +185,7 @@ def test_render_v2_validation_is_synchronous_before_job_creation(zing_workspace,
     file.write_text(c.to_json(), encoding="utf-8")
     def unexpected(*a, **kw):
         pytest.fail("invalid v2 must not create a job")
-    monkeypatch.setattr(storage, "write_status_at", unexpected)
+    monkeypatch.setattr(storage, "change_status_at", unexpected)
     result = mcp_server.h_render_edl(str(file))
     assert result["ok"] is False and "loudness targets" in result["error"]
     c.loudness_target = None

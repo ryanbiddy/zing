@@ -100,7 +100,7 @@ def test_reconcile_ignores_non_running(zing_workspace):
 
 
 def test_reconcile_no_pid_fails_honestly(zing_workspace):
-    storage.write_status(SLUG, **_running_status())
+    storage.write_status(SLUG, **_running_status(pid=None))
     result = mcp_server._reconcile_running(SLUG, _running_status(pid=None))
     assert result["state"] == "failed"
     assert "no runner pid" in result["error"]

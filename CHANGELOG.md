@@ -31,6 +31,10 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Refuse a video with no length, no picture size, or no picture at its start or
   near its end. A saved copy that does not play is downloaded again. A disk
   error while saving stops the study and keeps the earlier one.
+- Keep job status and Uoink receipts right when two Zing servers share a
+  workspace. A study, match or render that was given up on and restarted can no
+  longer report over the new one, a study already running in another server is
+  not started twice, and Uoink receipts from both are kept.
 - `zing doctor` lists disk space held by earlier and failed studies as
   `study-files`. Nothing is deleted.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
