@@ -169,9 +169,12 @@ def test_an_https_proxy_refusal_follows_the_same_rule(monkeypatch, waits, status
         threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
         opener = build_opener(ProxyHandler({"https": proxy.url}))
         monkeypatch.setattr(library, "urlopen", opener.open)
-        with pytest.raises(OSError, match=f"Family Example font .* after {tries} (try|tries): .*{status}"):
-            library._download("https://fonts.invalid/example.ttf", "Family Example font (example)")
-        proxy.shutdown()
+        monkeypatch.setattr("urllib.request.proxy_bypass", lambda host: False)  # ignore this machine's NO_PROXY
+        try:
+            with pytest.raises(OSError, match=f"Family Example font .* after {tries} (try|tries): .*{status}"):
+                library._download("https://fonts.invalid/example.ttf", "Family Example font (example)")
+        finally:
+            proxy.shutdown()
     assert len(asked) == tries and len(waits) == tries - 1
 
 
@@ -198,8 +201,8 @@ def test_a_slow_failure_uses_up_the_time_too(tmp_path, server, monkeypatch):
 
 
 @pytest.mark.parametrize("reason", [ssl.SSLCertVerificationError("certificate verify failed"),
-                                    socket.gaierror(11001, "getaddrinfo failed")])
-def test_a_bad_certificate_or_no_network_is_not_tried_again(tmp_path, server, waits, monkeypatch, reason):
+                                    socket.gaierror(socket.EAI_NONAME, "getaddrinfo failed")])
+def test_a_bad_certificate_or_unknown_host_is_not_tried_again(tmp_path, server, waits, monkeypatch, reason):
     calls = []
 
     def refuse(url, **kwargs):
@@ -210,3 +213,21 @@ def test_a_bad_certificate_or_no_network_is_not_tried_again(tmp_path, server, wa
     with pytest.raises(OSError, match="Family One font .* after 1 try: .*failed.*run the same"):
         library.fetch(["one"], tmp_path)
     assert len(calls) == 1 and waits == []
+
+
+def test_a_temporary_lookup_failure_is_tried_again(tmp_path, server, waits, monkeypatch):
+    real, failures = library.urlopen, [URLError(socket.gaierror(socket.EAI_AGAIN, "try again"))]
+    monkeypatch.setattr(library, "urlopen", lambda *a, **k: (_ for _ in ()).throw(failures.pop())
+                        if failures else real(*a, **k))
+    assert library.fetch(["one"], tmp_path)[0]["available"]
+    assert waits == [1]
+
+
+def test_no_try_starts_after_the_limit_when_a_wait_runs_long(tmp_path, server, monkeypatch):
+    clock = [0]
+    server.plans = {"/one.ttf": [503]}
+    monkeypatch.setattr(library, "monotonic", lambda: clock[0], raising=False)
+    monkeypatch.setattr(library, "sleep", lambda wait: clock.__setitem__(0, clock[0] + 3600), raising=False)
+    with pytest.raises(OSError, match="after 1 try: HTTP Error 503"):
+        library.fetch(["one"], tmp_path)
+    assert server.requests == ["/one.ttf"]

@@ -26,9 +26,9 @@ SHA-256 must agree with the geometry's recorded hash.
 
 If the font host has a server error or the connection drops, fetch waits a few
 seconds and tries that file again, for up to about 90 seconds per file. It does
-not retry a missing file (404), a file whose hash is wrong, or a failed name
-lookup, which usually means you are offline. When it gives up it names the font
-and the address. Fonts it already saved are kept, so run the same command again
+not retry a missing file (404), a file whose hash is wrong, or an address your
+computer cannot find, which can mean you are offline. When it gives up it names
+the font and the address. Fonts it already saved are kept, so run the same command again
 to get the rest.
 
 ## Library and provenance
