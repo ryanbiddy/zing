@@ -82,7 +82,7 @@ def test_captions_come_back_after_the_post():
     assert all(a["caption"] == b["caption"] for a, b in zip(home, states) if not 3 <= a["t"] < 5)
 
 
-@pytest.mark.parametrize("box", [[.36, .12, .64, .72], [.36, .3, .64, .8]])
+@pytest.mark.parametrize("box", [[.36, .12, .64, .72], [.36, .3, .64, .8], [.38, .125, .62, .8]])
 @pytest.mark.parametrize("look", ["desk", "pop"])
 def test_a_single_line_still_finds_the_room_two_would_not_fit(look, box):
     value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": box}])
@@ -95,6 +95,27 @@ def test_captions_keep_their_place_when_the_words_are_far_from_it():
     cams = [{"from": 0, "to": 2, **FACE}, {"from": 2, "to": 4, **POST, "text_box": [.1, .1, .9, .2]}, {"from": 4, "to": 8, **FACE}]
     home = run(clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}]), TIMES)
     assert [s["caption"] for s in run(clip("desk", "9x16", cams), TIMES)] == [s["caption"] for s in home]
+
+
+@pytest.mark.parametrize("shape", ["9x16", "1x1"])
+def test_captions_ignore_words_beside_them(shape):
+    src = {"src": (1080, 1920) if shape == "9x16" else (1080, 1080)}
+    with_words = clip("desk", shape, [{"from": 0, "to": 8, **POST, "text_box": [.02, .45, .18, .65]}])
+    without = clip("desk", shape, [{"from": 0, "to": 8, "mode": "wide", "faces": 0}])
+    for value in (with_words, without):
+        value.update(srcSize=src["src"])
+    assert [s["caption"] for s in run(with_words, TIMES)] == [s["caption"] for s in run(without, TIMES)]
+
+
+@pytest.mark.parametrize("look", ["desk", "pop"])
+def test_words_still_showing_under_a_picture_card_count(look):
+    """The card dims the frame behind it. It does not hide what is written there."""
+    shots = [{"from": 0, "to": 3, "idx": 0, "layout": "solo"}, {"from": 3, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": [.38, .55, .62, .68]}], shots, visuals={
+        "v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "credit": "A. Person"}})
+    states = [s for s in run(value, TIMES) if s["caption"]]
+    assert states and all(not hit(s["caption"], s["text"]) for s in states)
+    assert all(not hit(s["caption"], s["credit"]) for s in states if s["credit"])
 
 
 PLAIN = r"""
@@ -116,6 +137,21 @@ def test_default_captions_stay_off_words_in_the_picture(pack, box, shape):
     for s in scene(clip(pack, shape, [{"from": 0, "to": 8, **POST, "text_box": box}]), PLAIN):
         assert not hit(s["caption"], s["text"]), s
         assert 0 <= s["caption"][0] and s["caption"][1] <= (1441 if shape == "9x16" else s["H"])
+
+
+def test_a_default_caption_across_a_cut_clears_the_face_and_the_words():
+    value = clip("launch", "9x16", [{"from": 0, "to": .6, "mode": "face", "cx": .5, "cy": .55, "fh": .25},
+                                    {"from": .6, "to": 8, **POST, "text_box": [.38, .63, .62, .86]}])
+    value["words"] = words("We train")
+    states = scene(value, """
+      const out = [];
+      for (const t of [.1, .2, .7]) { await window.seek(t);
+        const cap = $('cap'), mid = parseFloat(cap.style.top), h = cap.offsetHeight, cam = camAt(t), S = geometry('solo').spk, r = speakerCrop(cam, S, t);
+        const [a, b] = cam.text_box ? [cam.text_box[1], cam.text_box[3]] : [cam.cy-cam.fh/2, cam.cy+cam.fh/2];
+        out.push([[mid-h/2, mid+h/2], [S.y+a*D.srcSize[1]*r.s+r.ty, S.y+b*D.srcSize[1]*r.s+r.ty]]); }
+      console.log(JSON.stringify(out));
+    """)
+    assert all(not hit(*pair) for pair in states) and len({json.dumps(p[0]) for p in states}) == 1
 
 
 @pytest.mark.parametrize("shape", SHAPES)

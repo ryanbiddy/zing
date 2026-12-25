@@ -696,7 +696,9 @@ function offWords(gi, cy, cap, box, centered) {   // a default caption's own pla
   const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0), scale = Math.max(1, CAP_SCALE)*Math.max(1, CAP.pop_from)*(CAP.overshoot ? 1.03 : 1);
   const h = (cap.offsetHeight+stroke*2)*scale, w = (box.offsetWidth+stroke*2)*scale, gap = 12*SW/1080, words = [], faces = [], [iw, ih] = D.srcSize;
   let low = ASPECT === '9x16' ? 150 : 40*SH9/1080;
-  for (const shot of D.shots) for (const cam of D.cams || []) {
+  const cams = (D.cams || []).filter(c => c.from < b && c.to > a);
+  if (!cams.some(c => c.mode !== 'face' && c.text_box)) return cy;
+  for (const shot of D.shots.filter(s => s.from < b && s.to > a)) for (const cam of cams) {
     const G = geometry(shot.layout), S = G.spk, from = Math.max(a, shot.from, cam.from), to = Math.min(b, shot.to, cam.to);
     if (from >= to || !S || (G.top && G.top.h === SH9)) continue;
     if (G.hook === 'header') low = Math.max(low, 390);
@@ -710,8 +712,8 @@ function offWords(gi, cy, cap, box, centered) {   // a default caption's own pla
   const mid = cy+(centered ? 0 : cap.offsetHeight/2), clear = (y, list) => list.every(([y0, y1]) => y-h/2 >= y1-.5 || y+h/2 <= y0+.5);
   if (clear(mid, words)) return cy;
   const high = ASPECT === '9x16' ? 1440 : SH9-24*SH9/1080, near = (p, q) => Math.abs(p-mid)-Math.abs(q-mid);
-  const free = words.flatMap(([y0, y1]) => [y0-h/2, y1+h/2]).filter(y => y-h/2 >= low && y+h/2 <= high && clear(y, words)).sort(near);
-  const y = free.find(y => clear(y, faces)) ?? free[0];
+  const free = [...words, ...faces].flatMap(([y0, y1]) => [y0-h/2, y1+h/2]).filter(y => y-h/2 >= low && y+h/2 <= high && clear(y, words)).sort(near);
+  const y = free.find(y => clear(y, faces)) ?? (clear(mid, faces) ? mid : free[0]);   // no room off both: a face matters more
   return y == null ? cy : cy+y-mid;
 }
 function captionPlace(gi, G, shot, t) {   // write a default caption and say where it goes
@@ -920,13 +922,16 @@ function tightBox() {
 // words, or the room just above them.
 function offText(home, h, t, own=h) {   // home: the top of an h-tall caption block; own: the height of the caption up now. Returns [top, height]
   const cam = D.cams && camAt(t), shot = shotAt(t), box = geometry('solo').spk, k = SH9/1920, gap = 20*k;
-  if (!cam || cam.mode === 'face' || !(cam.text || cam.text_box) || pictureUp(shot, t) || shot?.layout === 'graphic') return [home, h];
-  const ih = D.srcSize[1], r = speakerCrop(cam, box, t), y = v => box.y+v*ih*r.s+r.ty;
+  const picture = pictureUp(shot, t) && D.visuals[shot.visual], card = picture && cards().includes(picture);
+  if (!cam || cam.mode === 'face' || !(cam.text || cam.text_box) || picture && !card || shot?.layout === 'graphic') return [home, h];
+  const [iw, ih] = D.srcSize, r = speakerCrop(cam, box, t), y = v => box.y+v*ih*r.s+r.ty, x = v => box.x+v*iw*r.s+r.tx;
   const words = cam.text_box || [0, 0, 1, 1], top = y(words[1]), foot = y(words[3]), face = cam.fh ? faceSpan(cam, box) : null;
-  const low = ASPECT === '9x16' ? 150*k : 40*k, high = ASPECT === '9x16' ? 1575*k : SH9-24*k, bar = y(1)+gap;
+  const column = (POP ? popSpec() : bandSpec()).width, x0 = POP || !bandOnLeft() ? (SW-column)/2 : bandLeft();
+  if (x(words[2]) <= x0-gap || x(words[0]) >= x0+column+gap) return [home, h];   // beside the captions, not under them
+  const low = card ? captionTop() : ASPECT === '9x16' ? 150*k : 40*k, high = ASPECT === '9x16' ? 1575*k : SH9-24*k, bar = y(1)+gap;
   if (home >= foot+3*gap || home+h <= top-3*gap) return [home, h];
   if (bar >= low && bar+h <= high) return [bar, h];
-  for (const [tall, pad] of [[h, 2*gap], [h, gap*.6], [own, gap*.6]]) {   // a tight squeeze, then room for just this caption's lines
+  for (const [tall, pad] of [[h, 2*gap], [h, gap*.6], [own, 2*k]]) {   // a tight squeeze, then room for just this caption's lines
     const places = [foot+pad, top-pad-tall].filter(v => v >= low && v+tall <= high);
     const place = places.find(v => !face || v >= face.chin || v+tall <= face.top) ?? places[0];
     if (place != null) return [place, tall];
@@ -964,6 +969,8 @@ function usualBand(t=null) {   // t: also step aside for the face on screen then
   const slot = span.edge < 1540*k && bar < SH9-40*k ? bar : 1150*k;
   return clear(slot) ? slot : bandY;
 }
+const bandOnLeft = () => TH0.cap_align === 'left' || ['editorial','newsroom'].includes(STYLE);
+const bandLeft = () => ASPECT === '16x9' ? SW*.1 : (TH0.cap_x || (STYLE === 'editorial' ? 96 : 72))*SW/1080;
 function bandCue(t) {   // the caption at t: its lines, where they start, and until when they stay
   prepareBand();
   let gi = -1;
@@ -971,9 +978,8 @@ function bandCue(t) {   // the caption at t: its lines, where they start, and un
   const grp = groups[gi], last = grp && W[grp[grp.length-1]], next = groups[gi+1];
   if (!grp) return null;
   const until = next && W[next[0]].os-last.oe < 1.5 ? W[next[0]].os : last.oe+.5, {width, size} = bandSpec();
-  const left = TH0.cap_align === 'left' || ['editorial','newsroom'].includes(STYLE), news = STYLE === 'newsroom' && ASPECT !== '16x9';
-  const x = left ? ASPECT === '16x9' ? SW*.1 : (TH0.cap_x || (STYLE === 'editorial' ? 96 : 72))*SW/1080 : (SW-width)/2;
-  return {lay:bandLayout(grp), on:t<until, x, width, size, left, under:news || !!tightBox()};   // under: hangs from its top line
+  const news = STYLE === 'newsroom' && ASPECT !== '16x9';
+  return {lay:bandLayout(grp), on:t<until, x:bandOnLeft() ? bandLeft() : (SW-width)/2, width, size, left:bandOnLeft(), under:news || !!tightBox()};   // under: hangs from its top line
 }
 function drawBand(t, visible=true) {
   const cap = $('cap'), box = cap.firstChild, spec = bandSpec(), cue = bandCue(t);
