@@ -868,7 +868,15 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
         data = _summarize_breakdown(data)
     # An MCP client only sees this JSON, so serve the folder its relative
     # paths (meta.media_path, shots[].keyframe) start from alongside.
-    b_dir = str(base)
+    # ``dir`` + frames/ is what the prompts describe; the explicit fields say
+    # the same without the caller having to know the layout.
+    frames = base / "frames"
+    where = {
+        "dir": str(base),
+        "frames_dir": str(frames) if frames.is_dir() else None,
+        "hook_frames": sorted(p.name for p in frames.glob("hook_*.jpg")),
+        "generation": storage.generation_of(data),
+    }
     if state == "failed":
         # The most recent (re-)study failed but an earlier study succeeded:
         # serve that last-good measurement, explicitly marked, so the
@@ -879,7 +887,7 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
             ready=True,
             state="failed",
             restudy_error=status.get("error", "unknown"),
-            dir=b_dir,
+            **where,
             breakdown=data,
             hint=(
                 "the most recent re-study FAILED - this breakdown is the "
@@ -889,7 +897,7 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
             ),
         )
     note = {"warning": status["warning"]} if (status or {}).get("warning") else {}
-    return _ok(slug=slug, ready=True, state="done", dir=b_dir, breakdown=data, **note)
+    return _ok(slug=slug, ready=True, state="done", **where, breakdown=data, **note)
 
 
 @_workspace_boundary
@@ -976,8 +984,25 @@ def h_save_judgment(
     body = dict(judgment)
     body["_meta"] = stamp
 
+    rendered: dict[str, Any] = {}
+
+    def render_direction(folder: Path, saved: Any) -> None:
+        # S3: a direction judgment renders to the file a creator reads.
+        # The judgment is already saved — a render failure must not
+        # pretend otherwise, so it degrades to an honest note.
+        if section != "direct" or saved.judgment.get("direct") != body:
+            return  # another section, or kept as history of a replaced study
+        from myzing import direction
+
+        try:
+            md_path = folder / "direction.md"
+            storage._write_atomic(md_path, direction.render_direction(body, slug))
+            rendered["direction_md"] = str(md_path)
+        except Exception as e:  # noqa: BLE001 — boundary
+            rendered["direction_md_error"] = f"judgment saved, but direction.md failed to render: {e}"
+
     try:
-        updated = storage.save_judgment(slug, {section: body}, generation or None)
+        updated = storage.save_judgment(slug, {section: body}, generation or None, then=render_direction)
         superseded = bool(generation) and storage.generation_of(updated) != generation
     except FileNotFoundError as e:
         return _err(f"{e} - study the video first (study_video)")
@@ -997,24 +1022,7 @@ def h_save_judgment(
             "judgment is kept in provenance.judgment_history and the current "
             "study is unchanged - read get_breakdown again to judge it"
         )
-    elif section == "direct":
-        # S3: a direction judgment renders to the file a creator reads.
-        # The judgment is already saved — a render failure must not
-        # pretend otherwise, so it degrades to an honest note.
-        from myzing import direction
-
-        try:
-            # Render what is stored now: another judgment may have landed since.
-            with storage.record_lock(slug) as folder:
-                md = direction.render_direction(storage.load_breakdown(slug).judgment["direct"], slug)
-                md_path = folder / "direction.md"
-                storage._write_atomic(md_path, md)
-            receipt["direction_md"] = str(md_path)
-        except Exception as e:  # noqa: BLE001 — boundary
-            receipt["direction_md_error"] = (
-                f"judgment saved, but direction.md failed to render: {e}"
-            )
-    return _ok(**receipt)
+    return _ok(**receipt, **rendered)
 
 
 @_workspace_boundary
@@ -1640,8 +1648,12 @@ def _extract_frame_jpeg(media: Path, t: float) -> bytes:
 
 
 @_workspace_boundary
-def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
+def h_get_frames(slug: str, timestamps: list[float], generation: str = "") -> dict[str, Any]:
     """SDK-free core: returns {ok, frames: [{label, jpeg|None, error}]}.
+
+    ``generation`` (optional) is the one get_breakdown returned. When that
+    study was replaced, its shot times do not fit the video stored now, so the
+    answer is ``study_replaced`` and no pictures.
 
     The MCP wrapper turns this into interleaved text + image content.
     Per-frame failures (past-the-end timestamps, decode errors) become
@@ -1682,6 +1694,16 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
         return bad
     try:
         opened = storage.open_study(slug)
+        if generation and generation != opened.generation:
+            return {
+                **_err(
+                    f"'{slug}' was studied again after the breakdown you are using "
+                    f"(generation {generation}), so these timestamps may not fit the video "
+                    "stored now - call get_breakdown again and use its shots and generation"
+                ),
+                "study_replaced": True,
+                "generation": opened.generation,
+            }
         media = opened.source_video
     except FileNotFoundError:
         return _missing_slug_err(slug)
@@ -1718,7 +1740,7 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
                 "jpeg": None,
                 "error": f"frame extraction failed: {e}",
             })
-    return _ok(slug=slug, frames=frames)
+    return _ok(slug=slug, generation=opened.generation, frames=frames)
 
 
 @_workspace_boundary
@@ -1745,6 +1767,11 @@ def h_plan_drafts(project: str, recipe: str, out: str, seed: int = 0) -> dict[st
 
 # POLISH1 added the optional protect argument to these two tools. The SDK 1
 # wire capture predates it; test_mcp_wire strips exactly these additions.
+# The same goes for the optional generation argument.
+GENERATION_DESCRIPTIONS = {
+    "get_frames": " Pass generation from get_breakdown to be told, instead of shown another video, when the study was replaced.",
+    "save_judgment": " Pass generation from get_breakdown so a judgment of a replaced study is kept as history.",
+}
 PROTECT_DESCRIPTIONS = {
     "still_concepts": ' Optional protect is a list of normalized [x,y,width,height] boxes text must avoid, besides faces and a model-free subject estimate.',
     "meme_render": ' Optional protect is a list of normalized [x,y,width,height] source boxes text must avoid; faces and a confident model-free subject estimate are also protected (protection reports the estimate and its uncalibrated confidence).',
@@ -2643,7 +2670,7 @@ def build_server():
             "structure beats, caption style, why it works - the shape is "
             "defined by get_prompt('study')). Each top-level section is "
             "replaced wholesale; pass model=<your model name> for "
-            "provenance."
+            "provenance." + GENERATION_DESCRIPTIONS["save_judgment"]
         ),
     )(h_save_judgment)
     tool(
@@ -2735,8 +2762,8 @@ def build_server():
 
     from mcp.server.mcpserver.utilities.types import Image
 
-    def get_frames(slug: str, timestamps: list[float]) -> list:
-        result = h_get_frames(slug, timestamps)
+    def get_frames(slug: str, timestamps: list[float], generation: str = "") -> list:
+        result = h_get_frames(slug, timestamps, generation)
         if not result.get("ok"):
             return [json.dumps(result)]
         content: list = []
@@ -2764,7 +2791,7 @@ def build_server():
             "hook window 0-3s first, and judge frames together with the "
             "transcript - frames alone under-perform. Frames are "
             f"{FRAME_MAX_EDGE}px longest-edge JPEGs extracted on demand; "
-            "nothing is cached."
+            "nothing is cached." + GENERATION_DESCRIPTIONS["get_frames"]
         ),
     )(get_frames)
     tool(

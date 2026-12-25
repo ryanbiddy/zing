@@ -113,7 +113,11 @@ def assert_wire(actual, expected):
             # Tool hints are new metadata; test_mcp_annotations.py pins their values.
             hints = tool.pop("annotations")
             assert {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"} <= set(hints)
-            if tool["name"] == "save_judgment":
+            if tool["name"] in {"save_judgment", "get_frames"}:
+                from myzing.mcp_server import GENERATION_DESCRIPTIONS
+                added = GENERATION_DESCRIPTIONS[tool["name"]]
+                assert added in tool["description"]
+                tool["description"] = tool["description"].replace(added, "")
                 option = tool["inputSchema"]["properties"].pop("generation")
                 assert option["type"] == "string" and option["default"] == ""
                 assert "generation" not in tool["inputSchema"].get("required", [])

@@ -224,9 +224,9 @@ def test_unchanged_restudy_links_instead_of_copying(tools, source, monkeypatch):
 
 
 def _own_bytes(slug, b):
-    """What the replaced run alone holds: its text files, not the shared video."""
+    """What the replaced run alone holds: its text files and stills, not the shared video."""
     folder = storage.study_folder(storage.breakdown_dir(slug), b)
-    return sum(p.stat().st_size for p in folder.iterdir() if p.is_file() and p.stem != "media")
+    return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file() and p.stem != "media")
 
 
 def test_url_study_that_fails_late_does_not_download_twice(tools, monkeypatch):
@@ -634,9 +634,10 @@ def test_direction_file_always_shows_the_stored_judgment(tools, source, monkeypa
     monkeypatch.setattr(direction, "render_direction", lambda body, name: body["say"])
     real = storage.save_judgment
 
-    def then_another_lands(*args):
-        saved = real(*args)
-        real(slug, {"direct": {"say": "second"}})
+    def then_another_lands(*args, **options):
+        saved = real(*args, **options)
+        monkeypatch.setattr(storage, "save_judgment", real)
+        mcp_server.h_save_judgment(slug, {"say": "second"}, section="direct")
         return saved
 
     monkeypatch.setattr(storage, "save_judgment", then_another_lands)

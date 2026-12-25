@@ -146,6 +146,10 @@ the snapshot's `derived` folder. To add to a
 stored study use `storage.annotate_study()` or `storage.save_judgment()`.
 Both change the record under a lock shared by every Zing process.
 
+Judgments, project references and Uoink receipts are carried into the next
+study with the run they came from (`judgment_origin`, `note_origin`). Notes
+about a video whose bytes changed go to `note_history` instead.
+
 Change `status.json` through `storage.start_status_at()`, which gives a job its
 id, and `storage.write_status_at(folder, job_id, ...)`, which does nothing once
 another job took over. Any other read, check and write goes through

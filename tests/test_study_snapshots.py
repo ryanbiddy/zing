@@ -484,3 +484,140 @@ def test_real_files_that_do_and_do_not_play(tmp_path):
     for name, content in broken.items():
         (tmp_path / name).write_bytes(content)
         assert "no picture" in ingest._why_unplayable(tmp_path / name), name
+
+
+# -- what one MCP call hands to the next ---------------------------------------------
+
+def another_ending(source: Path) -> None:
+    """Another video that lands in the same study: same name, size and first megabyte."""
+    data = source.read_bytes()
+    source.write_bytes(data[:-4] + b"END!")
+
+
+def old_layout(source: Path) -> str:
+    """A study from before run folders: its video and stills sit beside the record."""
+    slug = storage.slug_for(str(source))
+    storage.media_target(slug, "mp4").write_bytes(source.read_bytes())
+    storage.save_breakdown(Breakdown.from_dict({
+        "meta": {"source_url": str(source), "platform": "file", "media_path": "media.mp4", "duration": 9},
+        "shots": [{"index": 0, "start": 0, "end": 9, "keyframe": "frames/shot_000.jpg"}]}), slug=slug)
+    (storage.breakdown_dir(slug) / "frames").mkdir()
+    return slug
+
+
+@pytest.fixture
+def stills(monkeypatch):
+    monkeypatch.setattr(mcp_server.shutil, "which", lambda name: name)
+    monkeypatch.setattr(mcp_server, "_extract_frame_jpeg", lambda media, at: media.read_bytes()[-8:])
+
+
+def test_get_frames_says_when_the_study_it_was_asked_about_was_replaced(tools, source, stills):  # noqa: F811
+    slug = storage.slug_for(str(source))
+    api.study(str(source))
+    first = mcp_server.h_get_breakdown(slug)
+    assert mcp_server.h_get_frames(slug, [1.0], first["generation"])["frames"][0]["jpeg"]
+
+    another_ending(source)
+    api.study(str(source))
+    second = mcp_server.h_get_breakdown(slug)
+    refused = mcp_server.h_get_frames(slug, [1.0], first["generation"])
+    assert not refused["ok"] and refused["study_replaced"] and "frames" not in refused
+    assert refused["generation"] == second["generation"] != first["generation"]
+    assert "get_breakdown again" in refused["error"]
+    for generation in ((), (second["generation"],)):  # and the old call still works
+        served = mcp_server.h_get_frames(slug, [1.0], *generation)
+        assert served["ok"] and served["generation"] == second["generation"]
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_get_breakdown_names_the_frames_folder_and_keeps_dir(tools, source, old):  # noqa: F811
+    slug = old_layout(source) if old else storage.slug_for(str(source))
+    if not old:
+        api.study(str(source))
+    (Path(mcp_server.h_get_breakdown(slug)["dir"]) / "frames" / "hook_001.jpg").write_bytes(b"still")
+    for detail in ("full", "summary"):
+        answer = mcp_server.h_get_breakdown(slug, detail)
+        frames = Path(answer["frames_dir"])
+        assert frames == Path(answer["dir"]) / "frames" and answer["hook_frames"] == ["hook_001.jpg"]
+        assert (frames / answer["hook_frames"][0]).is_file()
+        assert answer["generation"] == storage.open_study(slug).generation
+    shot = mcp_server.h_get_breakdown(slug)["breakdown"]["shots"][0]
+    assert (Path(answer["dir"]) / shot["keyframe"]).parent == frames
+
+
+@pytest.mark.parametrize("same_video", [True, False])
+def test_notes_survive_a_second_study_and_say_which_run_they_are_about(tools, source, same_video):  # noqa: F811
+    slug = storage.slug_for(str(source))
+    first = api.study(str(source))
+    run = storage.generation_of(first)
+    note, receipt = {"title": "Ice, explained", "project_name": "p"}, {"event_id": "e", "state": "accepted"}
+    storage.annotate_study(slug, first, project_reference=note, engagement=receipt)
+    if not same_video:
+        another_ending(source)
+    for _ in range(2):  # a third study still names the run the notes came from
+        api.study(str(source))
+        found = storage.load_breakdown(slug).provenance
+        if same_video:
+            assert found["project_reference"] == note and found["engagement"] == receipt
+            assert found["note_origin"] == {"project_reference": run, "engagement": run}
+            assert "note_history" not in found
+        else:
+            assert not {"project_reference", "engagement", "note_origin"} & set(found)
+            assert found["note_history"] == [{"generation": run, "project_reference": note},
+                                             {"generation": run, "engagement": receipt}]
+
+
+def test_a_new_note_replaces_the_carried_one_and_its_origin(tools, source):  # noqa: F811
+    slug = storage.slug_for(str(source))
+    storage.annotate_study(slug, api.study(str(source)), project_reference={"title": "old"}, engagement={"state": "spooled"})
+    second = api.study(str(source))
+    storage.annotate_study(slug, second, project_reference={"title": "new"})
+    found = storage.load_breakdown(slug).provenance
+    assert found["project_reference"] == {"title": "new"} and list(found["note_origin"]) == ["engagement"]
+
+
+def test_a_project_note_on_an_old_layout_study_is_kept_when_the_file_is_the_same(tools, source):  # noqa: F811
+    slug = old_layout(source)
+    note = {"title": "Ice, explained", "sha256": storage._sha256(source)}
+    b = storage.load_breakdown(slug)
+    storage.annotate_study(slug, b, project_reference=note)
+    api.study(str(source))
+    found = storage.load_breakdown(slug).provenance
+    assert found["project_reference"] == note and found["note_origin"] == {"project_reference": "legacy"}
+
+
+def test_direction_is_written_before_anyone_else_can_change_the_judgment(tools, source, monkeypatch):  # noqa: F811
+    from myzing import direction
+
+    slug = storage.slug_for(str(source))
+    api.study(str(source))
+    monkeypatch.setattr(storage, "LOCK_WAIT_S", 0.0)
+    held = []
+
+    def render(direct, slug):
+        try:
+            with storage.record_lock(slug):
+                held.append(False)
+        except storage.StudyBusy:
+            held.append(True)
+        return f"# {direct['headline']}\n"
+
+    monkeypatch.setattr(direction, "render_direction", render)
+    monkeypatch.setattr(mcp_server, "load_prompt", lambda section: None)
+    receipt = mcp_server.h_save_judgment(slug, {"headline": "Film the ice"}, section="direct")
+    assert held == [True]
+    assert Path(receipt["direction_md"]).read_text(encoding="utf-8") == "# Film the ice\n"
+    assert storage.load_breakdown(slug).judgment["direct"]["headline"] == "Film the ice"
+
+
+def test_disk_report_counts_stills_and_later_measurements_of_replaced_studies(tools, source):  # noqa: F811
+    slug = storage.slug_for(str(source))
+    api.study(str(source))
+    first = storage.open_study(slug)
+    first.derived.mkdir(parents=True)
+    (first.derived / "audio-map.json").write_bytes(b"x" * 1000)
+    assert storage.retained_runs() == (0, 0)
+    api.study(str(source))
+    own = sum(p.stat().st_size for p in first.run_folder.rglob("*") if p.is_file() and p.stem != "media")
+    assert (first.run_folder / "frames").is_dir()
+    assert storage.retained_runs() == (1, own + 1000)

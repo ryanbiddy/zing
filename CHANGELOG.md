@@ -31,6 +31,11 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Refuse a video with no length, no picture size, or no picture at its start or
   near its end. A saved copy that does not play is downloaded again. A disk
   error while saving stops the study and keeps the earlier one.
+- Tell a connected AI which study it is looking at. `get_breakdown` returns
+  `generation`, `frames_dir` and `hook_frames` besides `dir`, and `get_frames`
+  takes an optional `generation` and says so when that study was replaced.
+- Keep a study's project reference and Uoink receipt when the same video is
+  studied again. If the video changed, they are kept as history.
 - Keep job status and Uoink receipts right when two Zing servers share a
   workspace. A study, match or render that was given up on and restarted can no
   longer report over the new one, a study already running in another server is

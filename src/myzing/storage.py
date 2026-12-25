@@ -979,19 +979,43 @@ def _keep_record(d: Path, json_path: Path, prior: dict[str, Any]) -> None:
         _write_atomic(d / GENERATIONS / generation / json_path.name, json_path.read_bytes(), flush=True)
 
 
+def _carry_notes(b: Breakdown, prior: dict[str, Any], earlier: str) -> None:
+    """Notes other Zing features added to the earlier study: which project
+    reference it was, and its Uoink receipt. They describe one video, so they
+    stay in place only when this run studied the same bytes; otherwise they
+    are kept as history. Both say which run they were written about."""
+    provenance = prior.get("provenance") if isinstance(prior.get("provenance"), dict) else {}
+    if provenance.get("note_history"):
+        b.provenance["note_history"] = list(provenance["note_history"])
+    studied = (b.provenance.get("study_media") or {}).get("sha256")
+    before = provenance.get("study_media") if isinstance(provenance.get("study_media"), dict) else {}
+    origins = provenance.get("note_origin") if isinstance(provenance.get("note_origin"), dict) else {}
+    for name in ("project_reference", "engagement"):
+        note = provenance.get(name)
+        if not isinstance(note, dict) or note == b.provenance.get(name):
+            continue
+        origin = origins.get(name, earlier)
+        if name not in b.provenance and studied and studied in (before.get("sha256"), note.get("sha256")):
+            b.provenance[name] = note
+            b.provenance.setdefault("note_origin", {})[name] = origin
+        else:
+            b.provenance.setdefault("note_history", []).append({"generation": origin, name: note})
+
+
 def _carry_judgment(b: Breakdown, prior: dict[str, Any]) -> None:
     """Judgment is the user's AI's work; a re-study keeps it and says which
     run it was written about."""
     provenance = prior.get("provenance") if isinstance(prior.get("provenance"), dict) else {}
+    try:
+        earlier = generation_of(prior) or "legacy"
+    except ValueError:
+        earlier = "unknown"
+    _carry_notes(b, prior, earlier)
     if provenance.get("judgment_history"):
         b.provenance["judgment_history"] = provenance["judgment_history"]
     if b.judgment or not isinstance(prior.get("judgment"), dict) or not prior["judgment"]:
         return
     b.judgment = prior["judgment"]
-    try:
-        earlier = generation_of(prior) or "legacy"
-    except ValueError:
-        earlier = "unknown"
     known = provenance.get("judgment_origin")
     known = known if isinstance(known, dict) else {}
     b.provenance["judgment_origin"] = {
@@ -1074,10 +1098,14 @@ def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> str:
             raise StudyReplaced(f"'{slug}' was studied again meanwhile; the newer study is unchanged")
         current = Breakdown.from_dict(stored)
         current.provenance.update(provenance)
+        origins = current.provenance.get("note_origin")
+        if isinstance(origins, dict):  # a note written now is about this run
+            current.provenance["note_origin"] = {k: v for k, v in origins.items() if k not in provenance}
         return _write_breakdown_json(d, current)
 
 
-def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = None) -> Breakdown:
+def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = None,
+                  then: Callable[[Path, Breakdown], None] | None = None) -> Breakdown:
     """Merge judgment into a stored Breakdown and persist it.
 
     Top-level keys are sections; each provided section replaces the stored
@@ -1087,6 +1115,9 @@ def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = 
     ``generation`` names the run the judgment is about. If a re-study has
     replaced that run, the judgment goes to ``provenance.judgment_history``
     instead of becoming advice about the new video.
+
+    ``then(folder, breakdown)`` runs after the save and before any other
+    writer, for a file that must match the judgment it was made from.
     """
     if not isinstance(judgment, dict):
         raise TypeError(f"judgment must be a dict of sections, got {type(judgment).__name__}")
@@ -1104,14 +1135,16 @@ def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = 
                 b.provenance.setdefault("judgment_origin", {}).update(
                     {section: {"generation": current, "bound": bool(generation)} for section in judgment})
         _write_breakdown_json(d, b)
+        if then is not None:
+            then(d, b)
     return b
 
 
 def retained_runs() -> tuple[int, int]:
     """(folders, bytes) of study runs that no current record names: earlier
-    studies, and runs that failed or were killed. Bytes shared with a current
-    study through a hard link are not counted, nor are the small stills in
-    ``frames/``."""
+    studies, and runs that failed or were killed, with what was measured from
+    them later. Bytes shared with a current study through a hard link are not
+    counted."""
     kept: dict[tuple[int, int], int] = {}
     current: set[tuple[int, int]] = set()
     folders = 0
@@ -1129,17 +1162,17 @@ def retained_runs() -> tuple[int, int]:
             pass
         for folder in root.iterdir():
             folders += folder.name != named
-            for path in folder.glob("*"):
-                try:
-                    found = path.stat()
-                except OSError:
-                    continue
+        for path in [*root.rglob("*"), *(d / DERIVED).rglob("*")]:
+            try:
                 if not path.is_file():
                     continue
-                if folder.name == named:
-                    current.add((found.st_dev, found.st_ino))
-                else:
-                    kept[found.st_dev, found.st_ino] = found.st_size
+                found = path.stat()
+            except OSError:
+                continue
+            if path.relative_to(d).parts[1] == (named or "legacy"):
+                current.add((found.st_dev, found.st_ino))
+            else:
+                kept[found.st_dev, found.st_ino] = found.st_size
     return folders, sum(size for identity, size in kept.items() if identity not in current)
 
 
