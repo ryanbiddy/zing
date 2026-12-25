@@ -259,7 +259,8 @@ def resolve_ytdlp_argv() -> list[str] | None:
     Prefer the interpreter's module, so fetch can supply Python options;
     fall back to a standalone binary when no module is installed."""
     if _has_module("yt_dlp"):
-        return [sys.executable, "-m", "yt_dlp"]
+        # -P keeps the folder Zing was started in off the import path.
+        return [sys.executable, "-P", "-m", "yt_dlp"]
     path = _which("yt-dlp")
     return [path] if path else None
 

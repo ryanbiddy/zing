@@ -17,6 +17,7 @@ from myzing.layout.types import Box, EventLayout, FaceTrack, Keyframe, Mask, box
 from myzing.layout.chooser import check_overlap
 from myzing.layout.caption_safety import is_face, remember
 from myzing.layout.framing import centered_framing, swept_output_box
+from myzing.study.proc import MEDIA_DEMUXERS
 
 CLEAN = .18
 CONTRAST = 4.5
@@ -32,7 +33,7 @@ def sample_frame(source, time, framing_json, width, height):
     sw, sh = 270, round(270 * height / width / 2) * 2
     filters = framing_filter(framing, width, height, 30) + f",scale={sw}:{sh},format=rgb24[out]"
     result = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", str(time),
-        "-protocol_whitelist", "file,pipe", "-i", source, "-filter_complex", filters,
+        "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-i", source, "-filter_complex", filters,
         "-map", "[out]", "-frames:v", "1", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
         capture_output=True, timeout=30, check=False)
     if result.returncode or len(result.stdout) != sw*sh*3:
