@@ -15,6 +15,7 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
+- On Windows, keep other programs from listening on the factory dashboard's port while it is open.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
   Library of Congress photos with no known restrictions.
 - Let covers and scene images save again after a killed run.
