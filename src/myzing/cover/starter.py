@@ -10,6 +10,7 @@ from pathlib import Path
 from myzing.factory.tools import ffmpeg, run
 from myzing.render.hyperframes_publish import atomic_publish
 from myzing.layout.detector import LayoutError, YuNetDetector, model_path, verified_model
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from . import CoverError
 from .contract import STYLES, finite
@@ -62,6 +63,7 @@ def new(directory: Path, *, frame=None, video=None, at=None, style=None) -> dict
             image = Path(temp) / "frame.png"
             try:
                 run(ffmpeg(), "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
+                    "-format_whitelist", MEDIA_DEMUXERS,
                     "-ss", at, "-i", source, "-map", "0:v:0", "-frames:v", 1, "-update", 1, image,
                     capture_output=True, timeout=120)
             except subprocess.CalledProcessError as exc:

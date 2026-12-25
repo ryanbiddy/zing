@@ -7,7 +7,10 @@ import re
 import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from . import campaign, color, cutout, depth, scenes, tools, upscale
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
@@ -29,7 +32,7 @@ def warn_uhd(project: Path, say=print) -> None:
     if scale(cfg) == 1:
         return
     src = json.loads((project / "source.json").read_text(encoding="utf-8"))
-    got = run(ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+    got = run(ffprobe(), "-v", "error", "-format_whitelist", MEDIA_DEMUXERS, "-select_streams", "v:0", "-show_entries", "stream=width,height",
               "-of", "json", src["media"], capture_output=True, text=True, encoding="utf-8")
     video = json.loads(got.stdout)["streams"][0]
     short = min(video["width"], video["height"])
@@ -407,6 +410,35 @@ def picture_face(path: Path) -> list[float] | None:
     return None
 
 
+def detect_faces(files: list[Path]) -> list[list[list[float]]] | None:
+    """Every face in each picture as [left, top, right, bottom] fractions, or None when faces cannot be looked for."""
+    from myzing.layout.detector import LayoutError, YuNetDetector, model_path, verified_model
+    if not files or not verified_model(model_path()):
+        return None
+    try:
+        import cv2
+        detector, out = YuNetDetector(download=False), []
+        for path in files:
+            img = cv2.imread(str(path))
+            if img is None:
+                out.append([])
+                continue
+            size = 960 / max(img.shape[:2])
+            if size < 1:
+                img = cv2.resize(img, None, fx=size, fy=size, interpolation=cv2.INTER_AREA)
+            out.append([[round(v, 4) for v in (f.box.x, f.box.y, f.box.right, f.box.bottom)]
+                        for f in detector.detect(img) if f.box.height >= .03])
+        return out
+    except (ImportError, OSError, ValueError, LayoutError):
+        return None
+
+
+def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] | None:
+    """The faces in every frame the title is on screen, so the scene can keep it off all of them."""
+    count = min(frames, math.ceil(max(0, until) * 30 - 1e-6))
+    return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
+
+
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -505,7 +537,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             fd.mkdir(parents=True, exist_ok=True)
             for f in fd.glob("*.jpg"):
                 f.unlink()
-            run(ffmpeg(), "-v", "error", "-y", "-i", moved or p, "-t", "20", "-vf", "fps=30" if moved or uhd else "fps=30,scale=1280:-2",
+            run(ffmpeg(), "-v", "error", "-y", "-format_whitelist", MEDIA_DEMUXERS, "-i", moved or p, "-t", "20", "-vf", "fps=30" if moved or uhd else "fps=30,scale=1280:-2",
                 "-q:v", "3", numbered(fd, "%05d.jpg"))
             w, h = Image.open(fd / "00001.jpg").size
             visuals[vid] = {"dir": fd.resolve().as_uri(), "frames": len(list(fd.glob("*.jpg"))), "w": w, "h": h,
@@ -531,11 +563,27 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             match = re.search(r"(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", url, re.I)
             visuals[vid].update(card=bool(card), domain=match[1] if match else "")
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
+    title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
+    if theme.get("look") == "newsroom":
+        title_until = 0                                # its headline has a strip of its own
+    faces = title_faces(d, min(title_until, duration), cam["frames"]) if title_until > 0 else None
+    for vid in {s.get("visual") for s in shots if s["from"] < title_until} & set(visuals):
+        v = visuals[vid]                               # the title stays off faces in the pictures shown with it too
+        if "dir" in v:                                 # a clip: one list per frame it can show by then
+            pictures = [d / "vis" / vid / f"{i:05d}.jpg" for i in range(1, v["frames"] + 1)]
+            if not v.get("move"):
+                pictures = pictures[:math.ceil(title_until * 30)]
+        else:
+            pictures = [Path(url2pathname(urlsplit(v["src"]).path))]
+        seen = detect_faces(pictures)
+        if seen and any(seen):
+            v["faces"] = seen
     source = d.parent / "source.json"
     W, H = SHAPES[shape]
     return {"fps": 30, **({"scale": 2} if uhd else {}),
             "words": words["words"], "frames": cam["frames"], "framesDir": Path(footage["frames_dir"]).as_uri(),
             "color": footage["color"],
+            **({"titleFaces": faces} if faces else {}),
             "srcSize": cam["size"], "cams": cam["cams"], "burnTop": cam.get("burn_top"), "shots": shots, "quotes": moments,
             **({"overlays": cam["overlays"]} if cam.get("overlays") else {}),
             **({"mattesDir": lifted["dir"].resolve().as_uri()} if lifted else {}),

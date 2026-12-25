@@ -434,20 +434,37 @@ function faceFrame(cam, b, t, lean=1) {
   } else z *= move;
   return at(Math.max(base*move, Math.min(z*base, cap)));   // the caps limit zoom past filling the panel, never the fill
 }
-function contain(img, iw, ih, bw, bh) {
-  const s = Math.min(bw/iw, bh/ih), vw = iw*s, vh = ih*s;
-  applyCrop(img, iw, ih, {tx:(bw-vw)/2, ty:(bh-vh)/2, s});
+function containCrop(iw, ih, bw, bh) {
+  const s = Math.min(bw/iw, bh/ih);
+  return {tx:(bw-iw*s)/2, ty:(bh-ih*s)/2, s};
+}
+function visualCrop(v, bw, bh, z, fx=.5, fy=.5, whole=false) {
+  const [x, y, w, h] = v.crop || [0, 0, v.w, v.h];
+  const r = whole ? containCrop(w, h, bw, bh) : crop(w, h, bw, bh, z, fx, fy);
+  return {tx:r.tx-x*r.s, ty:r.ty-y*r.s, s:r.s};
 }
 function fitVisual(img, v, bw, bh, z, fx=.5, fy=.5, whole=false) {
-  const [x, y, w, h] = v.crop || [0, 0, v.w, v.h], s = Math.min(bw/w, bh/h);
-  const r = whole ? {tx:(bw-w*s)/2, ty:(bh-h*s)/2, s} : crop(w, h, bw, bh, z, fx, fy);
-  applyCrop(img, v.w, v.h, {tx:r.tx-x*r.s, ty:r.ty-y*r.s, s:r.s});
+  const [x, y, w, h] = v.crop || [0, 0, v.w, v.h];
+  applyCrop(img, v.w, v.h, visualCrop(v, bw, bh, z, fx, fy, whole));
   img.style.clipPath = v.crop ? `inset(${y}px ${v.w-x-w}px ${v.h-y-h}px ${x}px)` : '';
 }
 function textCut(cam, iw, ih, bw, bh, z) {
   if (!cam.text_box) return cam.text;
   const [l, t, r, b] = cam.text_box, {tx, ty, s} = crop(iw, ih, bw, bh, z, .5, .38, D.burnTop);
   return l < -tx/(iw*s) || r > (bw-tx)/(iw*s) || t < -ty/(ih*s) || b > (bh-ty)/(ih*s);
+}
+
+// the crop the speaker is drawn with at t, in a panel b
+function speakerCrop(cam, b, t, lean=1) {
+  const [iw, ih] = D.srcSize;
+  if (STYLE && (STYLE === 'newsroom' || D.aspect === '16x9')) return containCrop(iw, ih, b.w, b.h);
+  if (cam.mode === 'face') return faceCrop(cam, b, t, lean);
+  if (textCut(cam, iw, ih, b.w, b.h, lean) || cam.faces > 1) return containCrop(iw, ih, b.w, b.h);   // keep the whole card or group
+  const r = crop(iw, ih, b.w, b.h, lean, .5, .38, D.burnTop), overlays = overlaysAt(t);
+  if (!overlays.length) return r;
+  const at = Math.max(cam.from, shotAt(t).from, ...overlays.map(o => o.from));
+  const q = (D.quotes || []).find(q => at >= q.from && at < q.to);
+  return overlayCrop(crop(iw, ih, b.w, b.h, quoteLean(q, at), .5, .38, D.burnTop), b, overlays) || r;
 }
 
 // ---- graphics ----
@@ -597,6 +614,21 @@ function geometry(layout) {
   if (layout === 'solo') return {spk:full, cap, hook:'pill', pill};
   return {[layout==='split'?'top':'gfx']:full, cap, hook:'pill', pill};
 }
+// which frame of the footage, and of a moving picture, is on screen at t
+const footageFrame = t => Math.min(D.frames, Math.max(1, Math.floor(t*FPS)+1));
+function visualFrame(v, shot, t) {
+  const tin = t-shot.from, d = shot.to-shot.from;
+  return (v.move && !STYLE ? Math.min(v.frames-1, Math.floor(lin(tin, 0, Math.min(d, D.duration-shot.from))*(v.frames-1)))
+    : Math.floor(tin*FPS) % v.frames) + 1;
+}
+// zoom and focus of a picture at t: [zoom, x, y, whole]
+function visualMove(v, shot, t) {
+  if (STILL || v.fit === 'contain') return [1, .5, .5, v.fit === 'contain'];
+  const tin = t-shot.from, d = shot.to-shot.from, pop = mix(1.06, 1, easeOut(lin(tin, 0, .25)));
+  if (v.move) return [pop, .5, .45];   // the camera already moves through the photo
+  const dir = (shot.idx % 2) ? 1 : -1;
+  return [pop*(1.02 + (v.frames ? .02 : .07)*lin(tin, 0, d)), .5 + dir*.06*lin(tin,0,d), .45];
+}
 function visualBox(G, shot, page=false) {
   const v = G.top && D.visuals[shot.visual];
   if (!v || v.fit !== 'contain' || (page ? !v.page : ASPECT !== '9x16')) return null;
@@ -670,6 +702,36 @@ function captionPlate(box, on) {
   box.style.background = on ? own ? TH0.cap_bg : 'rgba(5,12,36,.75)' : '';
   box.style.padding = on && !own ? '.18em .45em' : '';
   box.style.borderRadius = on && !own ? '.18em' : '';
+}
+function captionPlace(gi, G, shot, t) {   // write a default caption and say where it goes
+  const cap = $('cap'), box = cap.firstChild, grp = groups[gi], cbox = visualBox(G, shot), page = visualBox(G, shot, true);
+  captionPlate(box, false);
+  if (KIN) { cap.classList.add('kin');
+    box.innerHTML = grp.map(j => { const w = W[j], p = easeOut(lin(t, w.os - .04, w.os + .14)), big = j === KEYS[gi];
+      return `<span class="w${big ? ' big' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1-p)*.18).toFixed(3)}em) scale(${mix(big ? 1.06 : 1, 1, p).toFixed(3)})">${esc(w.w.replace(/[,;:]$/,''))}</span>`; }).join(' ');
+  } else
+  box.innerHTML = grp.map(j => { const w = W[j], on = w.os <= t+.02 && t < (W[j+1]?.os ?? w.oe+.3);
+    const em = !on && EMPH && (EMPH.has(norm(w.w)) || /\d/.test(w.w));
+    return `<span class="${on?'on':em?'em':''}">${esc(w.w.replace(/[,;:]$/,''))}</span>`; }).join(' ');
+  if (CAP_SCALE > 1) { const fs = parseFloat(box.style.fontSize) || CAP_SIZE;   // room for the active word's scale, so it never eats a space
+    for (const s of box.children || []) s.style.margin = `0 ${((CAP_SCALE - 1) / 2 * (s.offsetWidth || 0) / fs).toFixed(3)}em`; }
+  if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi);
+  const centered = ASPECT === '9x16' || CAP.y != null;
+  let cy = captionBase(G, cbox, cap.offsetHeight, centered);
+  if (!KIN || page) cy = captionY(gi, cy, cap, box, centered);
+  if (page) {
+    const scale = Math.max(1, CAP_SCALE) * Math.max(1, CAP.pop_from) * (CAP.overshoot ? 1.03 : 1);
+    const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0);
+    const h = (cap.offsetHeight+stroke*2)*scale, w = (box.offsetWidth+stroke*2)*scale;
+    const y = cy + (centered ? 0 : cap.offsetHeight/2);
+    if (y+h/2 > page.y0 && y-h/2 < page.y1 && (SW+w)/2 > page.x0 && (SW-w)/2 < page.x1) {
+      captionPlate(box, true);
+      if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi+':page');
+      const h = (cap.offsetHeight+stroke*2)*scale;
+      cy = Math.min(cy, (ASPECT === '9x16' ? 1440 : SH9) - (centered ? h/2 : h));
+    }
+  }
+  return {cy, centered};
 }
 function place(el, b) { if (!b) { el.style.display='none'; return; }
   el.style.display='block'; el.style.left=b.x+'px'; el.style.top=b.y+'px'; el.style.width=b.w+'px'; el.style.height=b.h+'px'; }
@@ -858,20 +920,24 @@ function captionBand(t=0) {
   const slot = span.edge < 1540*k && bar < SH9-40*k ? bar : 1150*k;
   return clear(slot) ? slot : bandY;
 }
-function drawBand(t, visible=true) {
+function bandCue(t) {   // the caption at t: its lines, where they start, and until when they stay
   prepareBand();
-  const cap = $('cap'), box = cap.firstChild, spec = bandSpec();
   let gi = -1;
   for (let i=0; i<groups.length; i++) if (W[groups[i][0]].os <= t) gi = i;
   const grp = groups[gi], last = grp && W[grp[grp.length-1]], next = groups[gi+1];
-  const until = last ? next && W[next[0]].os-last.oe < 1.5 ? W[next[0]].os : last.oe+.5 : 0;
-  cap.style.opacity = visible && gi>=0 && t<until ? 1 : 0;
-  if (!grp) return;
-  const lay = bandLayout(grp), size = lay.size, lead = size*1.3, h = spec.size*2.6;
+  if (!grp) return null;
+  const until = next && W[next[0]].os-last.oe < 1.5 ? W[next[0]].os : last.oe+.5, {width, size} = bandSpec();
   const left = TH0.cap_align === 'left' || ['editorial','newsroom'].includes(STYLE), news = STYLE === 'newsroom' && ASPECT !== '16x9';
-  cap.style.left = (left ? ASPECT === '16x9' ? SW*.1 : (TH0.cap_x || (STYLE === 'editorial' ? 96 : 72))*SW/1080 : (SW-spec.width)/2)+'px';
+  const x = left ? ASPECT === '16x9' ? SW*.1 : (TH0.cap_x || (STYLE === 'editorial' ? 96 : 72))*SW/1080 : (SW-width)/2;
+  return {lay:bandLayout(grp), on:t<until, x, width, size, left, under:news || !!tightBox()};   // under: hangs from its top line
+}
+function drawBand(t, visible=true) {
+  const cap = $('cap'), box = cap.firstChild, spec = bandSpec(), cue = bandCue(t);
+  cap.style.opacity = visible && cue?.on ? 1 : 0;
+  if (!cue) return;
+  const {lay, left, under} = cue, size = lay.size, lead = size*1.3, h = spec.size*2.6;
+  cap.style.left = cue.x+'px';
   cap.style.right = 'auto'; cap.style.width = spec.width+'px'; cap.style.top = captionBand(t)+'px';
-  const under = news || !!tightBox();   // these captions hang from their top line
   cap.style.transform = under ? 'none' : 'translateY(-100%)';
   box.style.fontSize = size+'px'; box.style.background = 'transparent'; box.style.padding = '0';
   const x = left ? 0 : spec.width/2, y = under ? size*.76 : h-(lay.lines.length-1)*lead;
@@ -938,6 +1004,137 @@ function drawPop(t, visible=true) {
       return `<text x="${SW/2}" y="${y}" text-anchor="middle" transform="translate(${SW/2} ${cy}) scale(${s}) translate(${-SW/2} ${-cy})" fill="${esc(ink)}" font-family="${esc(family)}" font-size="${fs}" font-weight="${weight}" style="paint-order:stroke fill;stroke:${TH0.cap_stroke || '#000000'};stroke-width:${stroke};stroke-linejoin:round${esc(glow)}">${esc(line.text)}</text>`;
     }).join('')+'</svg>';
 }
+// The title gets one place for the whole time it is up, clear of every face in every one of those frames. It keeps its
+// usual spot when that is free. Otherwise it moves, then shrinks, then leaves early, and with no room at all it is not
+// drawn. Faces, captions and picture cards block a place. Hair and on-screen text only make it worse.
+const boxHit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+function facesAt(t) {   // face boxes in fractions of the source; the camera's own face stands in where none was found
+  const seen = D.titleFaces?.[footageFrame(t)-1], cam = camAt(t);
+  if (seen?.length || !cam || cam.mode !== 'face') return seen || [];
+  const w = cam.fh*.8*D.srcSize[1]/D.srcSize[0];
+  return [[cam.cx-w/2, cam.cy-cam.fh/2, cam.cx+w/2, cam.cy+cam.fh/2]];
+}
+function cardBox(v, below=0) {   // a picture framed over the dimmed speaker, under the title when that sits above it
+  const s = lookScale(), y = Math.max(330*SH9/1920, below);
+  const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
+  return {x:90*SW/1080, y, w:900*SW/1080, h};
+}
+const cardTurn = () => 640*SH9/1920;   // a title starting above this pushes a card down; one below it must clear the card
+function titleBlocks(t, shot, G) {   // what a title may not cover at t (hard), and what it should not (soft)
+  const hard = [], soft = [], cam = camAt(t), k = lookScale();
+  const add = (list, b, r, iw, ih, clip=null) => {
+    const win = clip ? [Math.max(b.x, b.x+clip[0]*r.s+r.tx), Math.max(b.y, b.y+clip[1]*r.s+r.ty),
+      Math.min(b.x+b.w, b.x+clip[2]*r.s+r.tx), Math.min(b.y+b.h, b.y+clip[3]*r.s+r.ty)] : [b.x, b.y, b.x+b.w, b.y+b.h];
+    for (const [l, top, right, bottom] of list) {
+      const face = [b.x+l*iw*r.s+r.tx, b.y+top*ih*r.s+r.ty, b.x+right*iw*r.s+r.tx, b.y+bottom*ih*r.s+r.ty];
+      if (!boxHit(face, win)) continue;
+      const h = face[3]-face[1], pad = 8*k+h*.05;
+      hard.push([face[0]-pad, face[1]-pad, face[2]+pad, face[3]+pad]);
+      soft.push([face[0]-pad, face[1]-h*.35-pad, face[2]+pad, face[1]-pad]);   // the detector's box stops at the brows,
+      soft.push([face[0]-pad, face[3]+pad, face[2]+pad, face[3]+h*.4]);        // and a plate right under a chin reads as a collar
+    }
+  };
+  const v = (shot.layout === 'split' || shot.layout === 'front') && D.visuals?.[shot.visual], up = v && G.top && (!STYLE || t >= 3);
+  const flat = up && STYLE && STYLE !== 'newsroom' && v.card;
+  if (G.spk && !(up && STYLE && !flat)) {
+    const q = (D.quotes || []).find(q => t >= q.from && t < q.to), r = speakerCrop(cam, G.spk, t, quoteLean(q, t));
+    const [iw, ih] = D.srcSize;
+    add(facesAt(t), G.spk, r, iw, ih, r.clip);
+    if (cam?.text_box) { const [l, top, right, bottom] = cam.text_box;
+      soft.push([G.spk.x+l*iw*r.s+r.tx, G.spk.y+top*ih*r.s+r.ty, G.spk.x+right*iw*r.s+r.tx, G.spk.y+bottom*ih*r.s+r.ty]); }
+  }
+  const pictured = up && !flat && v.faces?.[v.frames ? visualFrame(v, shot, t)-1 : 0];
+  if (pictured?.length) {
+    const b = {...G.top, ...(G.win || {})};
+    add(pictured, b, visualCrop(v, b.w, b.h, ...(STYLE ? [1, .5, .5, false] : visualMove(v, shot, t))), v.w, v.h);
+  }
+  const card = flat ? cardBox(v) : null;
+  return {hard, soft, card:card && [card.x, card.y-24*k, card.x+card.w, card.y+card.h+80*k]};   // the credit under it too
+}
+function captionBlock(t) {   // the caption on screen at t, for packs that draw their own
+  const pad = 28*lookScale();
+  if (POP) {
+    const {page, visible} = popState(t), {lead, size, width, family, weight} = popSpec();
+    if (!page || !visible) return null;
+    const w = Math.min(width, Math.max(...page.map(l => textWidth(l.text, size, family, weight))))+pad;
+    return [(SW-w)/2-pad, popTop-pad, (SW+w)/2+pad, popTop+page.length*lead+pad];
+  }
+  const cue = bandCue(t);
+  if (!cue?.on) return null;
+  const {lay, x, width, under, size} = cue, y = captionBand(t), rows = (lay.lines.length-1)*lay.size*1.3;
+  return under ? [x-pad, y-pad, x+width+pad, y+size*1.05+rows+pad] : [x-pad, y-rows-size*.8-pad, x+width+pad, y+size*.28+pad];
+}
+// frames: [{f, hard, soft, card}]; blocks: [{w, h, cost, xs}]. Returns the cheapest free place, or the one that stays free longest.
+function findPlace(frames, blocks, home, low, high, hold) {
+  let best = null;
+  const n = frames.length, step = Math.max(4, 8*lookScale()), better = (a, b) => !b || a.n > b.n || a.n === b.n && a.cost < b.cost;
+  for (const block of blocks) {
+    const {w, h} = block, floor = high-h, ys = [clamp(home, low, Math.max(low, floor))];
+    if (floor < low) continue;
+    for (let y=low; y<=floor; y+=step) ys.push(y);
+    ys.push(floor);
+    for (const [side, x] of block.xs.entries()) for (const y of ys) {
+      const r = [x, y, x+w, y+h], base = block.cost + side*.06 + Math.abs(y-home)/SH9;
+      if (best?.n === n && base >= best.cost) continue;
+      let free = 0, worst = 0;
+      for (; free<n; free++) {
+        const at = frames[free];
+        if (at.hard.some(b => boxHit(r, b)) || at.card && y >= cardTurn() && boxHit(r, at.card)) break;
+        for (const b of at.soft) if (boxHit(r, b)) worst = Math.max(worst, (Math.min(r[3], b[3])-Math.max(r[1], b[1]))/Math.min(h, b[3]-b[1]));
+      }
+      const got = {...block, x, y, n:free, cost:base+worst*.8};
+      if (better(got, best)) best = got;
+    }
+  }
+  return best && (best.n === n || best.n/FPS >= hold) ? best : null;
+}
+const pillPlaces = new Map();
+function pillPlace(shot, G) {   // where the hook pill sits for as long as this shot keeps it on screen
+  if (pillPlaces.has(shot.idx ?? shot.from)) return pillPlaces.get(shot.idx ?? shot.from);
+  const pill = $('pill'), span = pill.firstChild, cbox = visualBox(G, shot), left = ASPECT === '9x16' ? 90 : 0, low = ASPECT === '9x16' ? 150 : 40*SH9/1080;
+  const high = ASPECT === '9x16' ? 1440 : STAGE_H-40*SH9/1080, frames = [], k = lookScale();
+  pill.style.left = pill.style.right = '';
+  const usual = h => { let py = G.pill;
+    if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= 100 ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
+    return ASPECT === '9x16' ? clamp(py, 150 + h*.02, 1440 - h*1.02) : py; };
+  span.style.fontSize = '';
+  const h = pill.offsetHeight, home = usual(h), start = Math.max(0, Math.ceil(shot.from*FPS-1e-6));
+  const measured = new Map(), captions = gi => {   // a caption keeps its place while it is up, so measure it once
+    if (!measured.has(gi)) {
+      const cap = $('cap'), box = cap.firstChild, {cy, centered} = captionPlace(gi, G, shot, W[groups[gi][0]].os), pad = 16*k;
+      const ch = cap.offsetHeight*Math.max(1, CAP_SCALE), cw = Math.min(box.offsetWidth, SW)*Math.max(1, CAP_SCALE), mid = cy+(centered ? 0 : cap.offsetHeight/2);
+      measured.set(gi, [(SW-cw)/2-pad, mid-ch/2-pad, (SW+cw)/2+pad, mid+ch/2+pad]);
+    }
+    return measured.get(gi);
+  };
+  for (let f=start; f<Math.min(D.hookUntil, shot.to, D.duration)*FPS-1e-6; f++) {
+    const t = f/FPS, now = captionState(t);
+    if (now.layout !== shot.layout) { frames.push({hard:[], soft:[]}); continue; }   // a quote moment has no pill
+    const at = titleBlocks(t, shot, G);
+    if (now.show && now.visible) at.hard.push(BAND ? captionBlock(t) || [0,0,0,0] : captions(now.gi));
+    if (cbox) at.hard.push([0, cbox.y0-12, SW, cbox.y1+12]);
+    frames.push(at);
+  }
+  const blocks = [];
+  for (const shrink of [1, .85, .7]) {
+    span.style.fontSize = shrink < 1 ? `calc(var(--pill-size,44px)*${shrink})` : '';
+    const w = Math.min(span.offsetWidth, SW-2*left), mid = (SW-w)/2, side = Math.max(left, 40*k);
+    blocks.push({shrink, w, h:pill.offsetHeight, cost:(1-shrink)*1.2, xs:[mid, ...(mid > side+8 ? [side, SW-side-w] : [])]});
+  }
+  span.style.fontSize = '';
+  const stay = {y:home, dx:0, left, shrink:1, until:D.hookUntil};
+  const clear = r => frames.every(at => !at.hard.some(b => boxHit(r, b)));
+  let got = stay;
+  if (!clear([blocks[0].xs[0], home, blocks[0].xs[0]+blocks[0].w, home+h])) {
+    const free = findPlace(frames, blocks, home, low, high, readTime(headlineText()));
+    got = free ? {y:free.y, dx:free.x-(SW-free.w)/2, left, shrink:free.shrink, until:free.n === frames.length ? D.hookUntil : (start+free.n)/FPS}
+      : {...stay, until:0};
+  }
+  pillPlaces.set(shot.idx ?? shot.from, got);
+  return got;
+}
+const readTime = text => Math.max(1.2, .35*text.split(/\s+/).filter(Boolean).length+.5);
+
 function headlineText() { return (D.hookHtml || '').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\*/g,''); }
 function balanced(text, size, width, family, weight, italic=false) {
   const words = text.split(/\s+/).filter(Boolean);
@@ -977,26 +1174,59 @@ function svg(lines) { return `<svg xmlns="http://www.w3.org/2000/svg" width="${S
 function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, SH9/1920); }
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
-function headlineLayout() {
+function headlineShape(shrink=1, narrow=1) {
   const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
-  const x = 72*SW/1080, top = wide ? 64*s : (news || desk ? 300 : 360)*SH9/1920;
-  const text = desk ? headlineText().toUpperCase() : headlineText();
-  const lay = balanced(text, (desk ? 60 : news ? 69 : 83)*s, (wide ? SW*.72 : 936*SW/1080)-(desk ? 52*s : 0), family, weight);
+  const text = desk ? headlineText().toUpperCase() : headlineText(), size = (desk ? 60 : news ? 69 : 83)*s*shrink;
+  const room = (wide ? SW*.72 : 936*SW/1080)-(desk ? 52*s : 0);
+  let lay = balanced(text, size, room, family, weight);
+  if (narrow < 1) { const lines = wrapped(text, lay.size, room*narrow, family, weight, false, 2, 3); if (!lines.length) return null; lay = {lines, size:lay.size}; }
   const lead = lay.size*(desk ? 1.1 : news ? .96 : 1.02);
-  const bottom = top+(lay.lines.length-1)*lead+(desk ? lay.size*.728+36*s : lay.size*.97);
-  return {news,desk,wide,s,family,weight,x,top,lay,lead,bottom};
+  const height = (lay.lines.length-1)*lead+(desk ? lay.size*.728+36*s : lay.size*.97);
+  const width = Math.max(...lay.lines.map(l => textWidth(l,lay.size,family,weight)))+(desk ? 52*s : 0);
+  return {news,desk,wide,s,family,weight,lay,lead,height,width};
+}
+let headline;
+function headlineLayout() {   // the headline's shape and the one place it keeps, or shown:false when no place is free
+  if (headline) return headline;
+  const k = SH9/1920, left = 72*SW/1080, usual = headlineShape(), {news,desk,wide,s} = usual;
+  const home = wide ? 64*s : (news || desk ? 300 : 360)*k;
+  const put = (shape, x, top, until, push=true) => ({...shape, x, top, bottom:top+shape.height, until, push, shown:until > 0});   // push: a card moves down for it
+  if (news || D.scenes || !headlineText()) return headline = put(usual, left, home, HEADLINE_UNTIL);   // newsroom keeps a strip of its own for it
+  const frames = [], tag = desk || !D.sourceTag ? 0 : 70*(wide ? s : k);   // editorial's source line rides above its headline
+  for (let f=0; f<Math.min(HEADLINE_UNTIL, D.duration)*FPS-1e-6; f++) {
+    const t = f/FPS, shot = shotAt(t);
+    if (shot.layout === 'graphic') { frames.push({hard:[], soft:[]}); continue; }   // a card hides the title
+    const at = titleBlocks(t, shot, geometry(shot.layout)), cap = captionBlock(t);
+    if (cap) at.hard.push(cap);
+    frames.push(at);
+  }
+  const blocks = [], seen = new Set(), line = (D.sourceTag || '').toUpperCase();
+  const tagged = tag ? Math.min(SW-2*left, textWidth(line,36*s,'ZingCaption',700)+3*s*line.length) : 0;
+  for (const shrink of [1, .85, .7]) for (const narrow of [1, .62, .42]) {
+    const shape = headlineShape(shrink, narrow), id = shape && shape.lay.lines.join('|')+shape.lay.size;
+    if (!shape || seen.has(id)) continue;
+    seen.add(id);
+    const w = Math.max(shape.width, tagged);
+    blocks.push({shape, w, h:shape.height+tag, cost:(1-shrink)*1.2+(1-narrow)*.25, xs:[left, SW-left-w]});
+  }
+  const notice = D.disclosure, edge = ASPECT === '9x16' ? 150*k : 40*s;
+  let low = edge;
+  if (notice && notice.from < HEADLINE_UNTIL) {   // the paid-post notice holds the top of the frame
+    const el = $('disclosure'); el.style.display = 'block'; el.style.left = '32px'; el.style.width = SW-64+'px'; el.firstChild.textContent = notice.text;
+    low = Math.max(low, 80+el.offsetHeight+16*s);
+  }
+  const got = findPlace(frames, blocks, home-tag, low, ASPECT === '9x16' ? 1440*k : SH9-40*s, readTime(headlineText()));
+  if (!got) return headline = put(usual, left, home, 0);
+  return headline = put(got.shape, got.x, got.y+tag, got.n === frames.length ? HEADLINE_UNTIL : got.n/FPS, got.y < cardTurn());
 }
 function drawHeadline(t, card, end) {
-  const {news,desk,wide,s,family,weight,x,top,lay,lead} = headlineLayout(), hook = $('hook'), kicker = $('kicker');
-  hook.style.opacity = !card && (news || !end && t<HEADLINE_UNTIL) ? 1 : 0;
+  const {news,desk,wide,s,family,weight,x,top,lay,lead,width,height,until} = headlineLayout(), hook = $('hook'), kicker = $('kicker');
+  hook.style.opacity = !card && (news || !end && t<until) ? 1 : 0;
   hook.style.transform = 'none'; hook.style.left = '0'; hook.style.top = '0'; hook.style.width = SW+'px'; hook.style.height = SH9+'px';
   let ink = '';
   if (news && wide) ink += `<rect width="${SW}" height="${top+104*s+lay.lines.length*lead}" fill="#000000" fill-opacity=".55"/>`;
-  if (desk) {
-    const width = Math.max(...lay.lines.map(l => textWidth(l,lay.size,family,weight)))+52*s;
-    ink += `<rect x="${x}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+36*s}" fill="${plateFill}"/>`;
-  }
+  if (desk) ink += `<rect x="${x}" y="${top}" width="${width}" height="${height}" fill="${plateFill}"/>`;
   lay.lines.forEach((line,i) => {
     const y = desk ? top+18*s+lay.size*.728+i*lead : news && !wide ? 570*SH9/1920-(lay.lines.length-1-i)*lead
       : top+(news ? 104*s : lay.size*.72)+i*lead;
@@ -1005,8 +1235,9 @@ function drawHeadline(t, card, end) {
   hook.innerHTML = svg(ink);
   kicker.style.display = !desk && D.sourceTag && !card && (!end || news) ? 'block' : 'none';
   kicker.style.left = '0'; kicker.style.top = '0';
-  const ky = wide ? top : (news ? 300 : 290)*SH9/1920;
-  kicker.innerHTML = svg(svgText((D.sourceTag || '').toUpperCase(), x, ky+26*s, (news ? 37 : 36)*s,
+  const riding = !news && t<until;   // beside its headline, then at its usual place
+  const ky = wide ? riding ? top-70*s : 64*s : news ? 300*SH9/1920 : riding ? top-70*SH9/1920 : 290*SH9/1920;
+  kicker.innerHTML = svg(svgText((D.sourceTag || '').toUpperCase(), riding || news ? x : 72*SW/1080, ky+26*s, (news ? 37 : 36)*s,
     news ? 'IBM Plex Sans' : 'ZingCaption', 700, news ? '#FFD23F' : '#FFFFFF', 'start', `letter-spacing="${3*s}" opacity="${news ? 1 : .75}"`));
 }
 function drawTakeaway(g, end=false) {
@@ -1275,25 +1506,20 @@ async function seekLook(t) {
   const spk = $('spk'), top = $('top'), gfx = $('gfx'), dim = $('dim'), scrim = $('scrim');
   window.exportFront = false;
   place(spk,G.spk); place(top,null); place(gfx,null); place(dim,null);
-  const f = Math.min(D.frames,Math.max(1,Math.floor(t*FPS)+1)), [iw,ih] = D.srcSize;
+  const f = footageFrame(t), [iw,ih] = D.srcSize;
   await setImg($('spkImg'),`${D.framesDir}/${String(f).padStart(5,'0')}.jpg`);
-  if (news || wide) contain($('spkImg'),iw,ih,G.spk.w,G.spk.h);
-  else if (cam.mode === 'face') applyCrop($('spkImg'),iw,ih,faceCrop(cam,G.spk,t));
-  else if (textCut(cam,iw,ih,G.spk.w,G.spk.h,1) || cam.faces>1) contain($('spkImg'),iw,ih,G.spk.w,G.spk.h);
-  else { const r = crop(iw,ih,G.spk.w,G.spk.h,1,.5,.38,D.burnTop);
-    applyCrop($('spkImg'),iw,ih,overlayCrop(r,G.spk,overlaysAt(t)) || r); }
+  applyCrop($('spkImg'),iw,ih,speakerCrop(cam,G.spk,t));
   spk.style.filter = STYLE === 'editorial' && card ? 'grayscale(1)' : 'none';
   $('credit').textContent = '';
   let picture = false;
   if (shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
     let b = G.top;
-    if (flat) { const y = Math.max(330*SH9/1920,t<HEADLINE_UNTIL ? headlineLayout().bottom+24*s : 0);
-      const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
-      b = {x:90*SW/1080,y,w:900*SW/1080,h}; }
+    if (flat) { const head = headlineLayout();
+      b = cardBox(v, t<head.until && head.push ? head.bottom+24*s : 0); }
     place(top,b); top.style.border = STYLE === 'editorial' && flat ? `${2*s}px solid #F2F0EB` : '0';
     place($('topWin'),{x:0,y:0,w:b.w,h:b.h});
-    const frame = v.frames ? `${v.dir}/${String(Math.floor((t-shot.from)*FPS)%v.frames+1).padStart(5,'0')}.jpg` : v.src;
+    const frame = v.frames ? `${v.dir}/${String(visualFrame(v, shot, t)).padStart(5,'0')}.jpg` : v.src;
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
     const credit = $('credit'), domain = v.domain || '';
@@ -1352,7 +1578,7 @@ window.seek = async function(t) {
   // speaker
   spk.classList.toggle('front', !!G.front);
   if (G.spk) {
-    const f = Math.min(D.frames, Math.max(1, Math.floor(t*FPS)+1));
+    const f = footageFrame(t);
     const src = `${D.framesDir}/${String(f).padStart(5,'0')}.jpg`;
     await Promise.all([setImg($('spkImg'), src), setImg($('spkBlur'), src),
                        G.front ? setImg($('matte'), `${D.mattesDir}/${String(f).padStart(5,'0')}.png`) : null]);
@@ -1360,17 +1586,7 @@ window.seek = async function(t) {
     cover($('spkBlur'), iw, ih, BW, BH, 1.1);
     // a quote moment leans in on the speaker, holds, and eases back as the quote steps away
     const lean = quoteLean(Q, t);
-    if (cam.mode === 'face') {
-      applyCrop(body, iw, ih, faceCrop(cam, G.spk, t, lean));
-    } else if (textCut(cam, iw, ih, BW, BH, lean) || (cam.mode === 'wide' && cam.faces > 1)) contain(body, iw, ih, BW, BH);   // keep the whole card or group
-    else if (overlaysAt(t).length) {
-      const r = crop(iw, ih, BW, BH, lean, .5, .38, D.burnTop);
-      const overlays = overlaysAt(t), at = Math.max(cam.from, shot.from, ...overlays.map(o => o.from));
-      const q = (D.quotes || []).find(q => at >= q.from && at < q.to);
-      const fixed = crop(iw, ih, BW, BH, quoteLean(q, at), .5, .38, D.burnTop);
-      applyCrop(body, iw, ih, overlayCrop(fixed, G.spk, overlays) || r);
-    }
-    else cover(body, iw, ih, BW, BH, lean, .5, .38, D.burnTop);
+    applyCrop(body, iw, ih, speakerCrop(cam, G.spk, t, lean));
     if (G.front) {             // the frame, kept only where its matte says the speaker is
       if (body.width !== iw) { body.width = iw; body.height = ih; }
       const c = body.getContext('2d');
@@ -1387,17 +1603,11 @@ window.seek = async function(t) {
     let vsrc = v.src;
     const d = shot.to-shot.from;
     // a depth move plays once across the shot; stock video loops
-    if (v.frames) { const k = (v.move ? Math.min(v.frames-1, Math.floor(lin(tin, 0, Math.min(d, D.duration-shot.from))*(v.frames-1)))
-                                      : Math.floor(tin*FPS) % v.frames) + 1;
+    if (v.frames) { const k = visualFrame(v, shot, t);
                     vsrc = `${v.dir}/${String(k).padStart(5,'0')}.jpg`; }
     await Promise.all([setImg($('topImg'), vsrc), setImg($('topBlur'), vsrc)]);
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
-    const pop = mix(1.06, 1, easeOut(lin(tin, 0, .25)));
-    if (STILL) fitVisual($('topImg'), v, BW, BH, 1, .5, .5, v.fit === 'contain');
-    else if (v.fit === 'contain') fitVisual($('topImg'), v, BW, BH, 1, .5, .5, true);
-    else if (v.move) fitVisual($('topImg'), v, BW, BH, pop, .5, .45);   // the camera already moves through the photo
-    else { const dir = (shot.idx % 2) ? 1 : -1;
-      fitVisual($('topImg'), v, BW, BH, pop*(1.02 + (v.frames ? .02 : .07)*lin(tin, 0, d)), .5 + dir*.06*lin(tin,0,d), .45); }
+    fitVisual($('topImg'), v, BW, BH, ...visualMove(v, shot, t));
     $('credit').textContent = v.credit || '';
     // a visual on the top half credits at its top edge: its bottom edge is the caption seam
     const seamed = G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75);   // in front, the speaker has the foot
@@ -1423,10 +1633,8 @@ window.seek = async function(t) {
   const gr = $('grain'), fr = Math.floor(t*FPS); gr.style.display = LOOK.grain ? 'block' : 'none';
   if (LOOK.grain) { gr.style.opacity = LOOK.grain; gr.style.backgroundPosition = `${(fr*37)%240}px ${(fr*91)%240}px`; }
 
-  // a page shown whole sits mid-frame in 9x16: the hook goes above it and the captions below it, never over it
-  const cbox = visualBox(G, shot), page = visualBox(G, shot, true);
-
-  // hook: a header over solo in 9x16, otherwise a pill for the first seconds
+  // hook: a header over solo in 9x16, otherwise a pill for the first seconds (a page shown whole sits mid-frame in 9x16:
+  // the hook goes above it and the captions below it, never over it)
   const hookOn = t < D.hookUntil;
   const hp = easeOut(lin(t, 0, .35)) * (1 - lin(t, D.hookUntil-.25, D.hookUntil));
   const hook = $('hook'), pill = $('pill');
@@ -1437,10 +1645,11 @@ window.seek = async function(t) {
     while ((hook.scrollHeight > 240 || hook.scrollWidth > 900) && size > 1) hook.style.fontSize = --size + 'px';
     hook.style.opacity = D.hookUntil > 0 ? easeOut(lin(t, 0, .35)) : 0; pill.style.opacity = 0; }
   else { hook.style.opacity = 0; pill.firstChild.innerHTML = D.hookHtml; pill.style.opacity = hookOn ? hp : 0;
-         let py = G.pill; const h = pill.offsetHeight;
-         if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= 100 ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
-         if (ASPECT === '9x16') py = clamp(py, 150 + h*.02, 1440 - h*1.02);
-         pill.style.top = py+'px';
+         const at = pillPlace(shot, G);   // hidden from the frame where it would touch a face with no other place to go
+         if (hookOn && at.until < D.hookUntil) pill.style.opacity = t < at.until ? easeOut(lin(t, 0, .35)) * (1 - lin(t, at.until-.25, at.until)) : 0;
+         pill.firstChild.style.fontSize = at.shrink < 1 ? `calc(var(--pill-size,44px)*${at.shrink})` : '';
+         pill.style.left = at.dx ? at.left+at.dx+'px' : ''; pill.style.right = at.dx ? at.left-at.dx+'px' : '';
+         pill.style.top = at.y+'px';
          pill.style.transform = `scale(${mix(.85,1,back(lin(t,0,.35)))})`; }
 
   // quote moment: the captions take over, building the line word by word, key words swiped with the highlighter
@@ -1493,39 +1702,14 @@ window.seek = async function(t) {
   else lab.style.display = 'none';
 
   // captions
-  const cap = $('cap'), box = cap.firstChild;
-  captionPlate(box, false);
+  const cap = $('cap');
+  captionPlate(cap.firstChild, false);
   if (BAND) drawBand(t, show && visible);
   else if (show) {
-    const grp = groups[gi];
-    if (KIN) { cap.classList.add('kin');
-      box.innerHTML = grp.map(j => { const w = W[j], p = easeOut(lin(t, w.os - .04, w.os + .14)), big = j === KEYS[gi];
-        return `<span class="w${big ? ' big' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1-p)*.18).toFixed(3)}em) scale(${mix(big ? 1.06 : 1, 1, p).toFixed(3)})">${esc(w.w.replace(/[,;:]$/,''))}</span>`; }).join(' ');
-    } else
-    box.innerHTML = grp.map(j => { const w = W[j], on = w.os <= t+.02 && t < (W[j+1]?.os ?? w.oe+.3);
-      const em = !on && EMPH && (EMPH.has(norm(w.w)) || /\d/.test(w.w));
-      return `<span class="${on?'on':em?'em':''}">${esc(w.w.replace(/[,;:]$/,''))}</span>`; }).join(' ');
-    if (CAP_SCALE > 1) { const fs = parseFloat(box.style.fontSize) || CAP_SIZE;   // room for the active word's scale, so it never eats a space
-      for (const s of box.children || []) s.style.margin = `0 ${((CAP_SCALE - 1) / 2 * (s.offsetWidth || 0) / fs).toFixed(3)}em`; }
-    if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi);
-    const centered = ASPECT === '9x16' || CAP.y != null;
-    let cy = captionBase(G, cbox, cap.offsetHeight, centered);
-    if (!KIN || page) cy = captionY(gi, cy, cap, box, centered);
-    if (page) {
-      const scale = Math.max(1, CAP_SCALE) * Math.max(1, CAP.pop_from) * (CAP.overshoot ? 1.03 : 1);
-      const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0);
-      const h = (cap.offsetHeight+stroke*2)*scale, w = (box.offsetWidth+stroke*2)*scale;
-      const y = cy + (centered ? 0 : cap.offsetHeight/2);
-      if (y+h/2 > page.y0 && y-h/2 < page.y1 && (SW+w)/2 > page.x0 && (SW-w)/2 < page.x1) {
-        captionPlate(box, true);
-        if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi+':page');
-        const h = (cap.offsetHeight+stroke*2)*scale;
-        cy = Math.min(cy, (ASPECT === '9x16' ? 1440 : SH9) - (centered ? h/2 : h));
-      }
-    }
+    const {cy, centered} = captionPlace(gi, G, shot, t), from = W[groups[gi][0]].os;
     cap.style.top = cy + 'px';
     cap.style.opacity = visible ? 1 : 0;
-    const pop = lin(t, W[grp[0]].os, W[grp[0]].os + CAP.pop_ms/1000);
+    const pop = lin(t, from, from + CAP.pop_ms/1000);
     cap.style.transform = `${centered ? 'translateY(-50%) ' : ''}scale(${mix(CAP.pop_from,1,CAP.overshoot ? back(pop) : easeOut(pop))})`;
   } else cap.style.opacity = 0;
   $('prog').style.width = (100*clamp(t/D.duration))+'%';

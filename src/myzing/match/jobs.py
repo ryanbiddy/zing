@@ -14,7 +14,7 @@ from .state import interrupted, read, write
 
 
 def worker_command():
-    return [sys.executable, "-m", "myzing.match.worker"]
+    return [sys.executable, "-P", "-m", "myzing.match.worker"]
 
 
 def execute(options, *, progress=None, cancel=None, locked=False):

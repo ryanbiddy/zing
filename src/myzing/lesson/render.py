@@ -9,6 +9,7 @@ from myzing.factory.tools import ffmpeg, ffprobe, run
 from myzing.storage import _write_atomic
 from myzing.story.audio import mix
 from myzing.story.render import capture, encode
+from myzing.study.proc import MEDIA_DEMUXERS
 from . import LessonError, TightError, data_path, theme
 from .contract import human_voice, read, require
 from .models import LessonPlan
@@ -51,6 +52,8 @@ def _music_record(file, credit):
         "error",
         "-protocol_whitelist",
         "file,pipe",
+        "-format_whitelist",
+        MEDIA_DEMUXERS,
         "-show_entries",
         "format_tags=artist,title,license,copyright",
         "-of",

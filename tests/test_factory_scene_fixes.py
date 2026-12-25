@@ -22,9 +22,10 @@ def offline(monkeypatch):
 def body(value):
     return scene(value, r"""
       let fit;
-      const fitContain = contain, fitCover = cover;
-      contain = (img, ...args) => { if (img === $('spkImg')) fit = 'contain'; return fitContain(img, ...args); };
-      cover = (img, ...args) => { if (img === $('spkImg')) fit = 'cover'; return fitCover(img, ...args); };
+      // the speaker's crop comes from speakerCrop, which shows the picture whole through containCrop
+      const speaker = speakerCrop, whole = containCrop;
+      speakerCrop = (...args) => { fit = 'cover'; return speaker(...args); };
+      containCrop = (...args) => { fit = 'contain'; return whole(...args); };
       await window.seek(.5);
       console.log(JSON.stringify({fit, panel:geometry('solo').spk,
         crop:$('spkImg').style.transform.match(/-?[\d.]+/g).map(Number)}));
