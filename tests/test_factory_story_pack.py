@@ -39,7 +39,7 @@ def test_factory_mcp_passes_story_to_project_settings(tmp_path, monkeypatch):
         return {"project": str(project)}
 
     monkeypatch.setattr(pipeline, "init", create)
-    result = mcp_server.h_factory_new(str(tmp_path / "talk"), str(tmp_path / "episode.mp4"), pack="story")
+    result = mcp_server.h_factory_new(str(tmp_path / "talk"), str(tmp_path / "episode.mp4"), rights="unknown", pack="story")
     assert result["ok"] is True
     assert calls[0]["pack"] == "story"
 

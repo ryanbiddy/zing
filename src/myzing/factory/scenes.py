@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from myzing.match.process import run_lock
+from myzing.rights import restricted, settle
 
 STYLE = "cinematic still, shallow depth of field, moody, 9:16, the subject fills the frame from top to bottom"
 FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
@@ -102,6 +103,9 @@ def inventory(d: Path, planned: list[dict]) -> list[dict]:
                     with path.open("rb") as stream:
                         if hashlib.file_digest(stream, "sha256").hexdigest() == entry.get("sha256"):
                             status = "attached"
+                            entry = {**entry, "rights": _entry_rights(entry)}
+                            if entry["rights"] == "refused":
+                                status = "NC or ND license without recorded permission"
                 else:
                     status = "missing"
         rows.append({**req, "status": status, **({"attachment": entry} if status == "attached" else {})})
@@ -112,7 +116,29 @@ def planned(d: Path) -> list[dict]:
     return _read(d / "plan.json", {}).get("scenes", [])
 
 
-def attach(d: Path, rid: str, file: Path, *, kind: str, made_with: str, source="", license="") -> dict:
+def _rights(kind: str, license="", rights=None, permission="") -> str:
+    """Your own image is yours to edit, and a generated one has no holder to name. A photo needs a license or a claim."""
+    from .visuals import rights_for
+    if kind == "own":
+        rights = rights or "own"
+    elif kind == "generated" and rights is None and not permission.strip() and not restricted(license):
+        return "generated"
+    named = rights_for({"source": "scene", "title": "", "license": license})[0]
+    return settle(license, named=named, rights=rights, permission=permission, say="--rights", record="--permission")
+
+
+def _entry_rights(entry: dict) -> str:
+    """Label a still attached before Zing recorded rights. The rule can refuse it, so it stops rendering."""
+    if entry.get("rights"):
+        return entry["rights"]
+    try:
+        return _rights(entry.get("kind"), entry.get("license", ""))
+    except ValueError:
+        return "refused" if restricted(entry.get("license")) else "unknown"
+
+
+def attach(d: Path, rid: str, file: Path, *, kind: str, made_with: str, source="", license="",
+           rights=None, permission="") -> dict:
     from PIL import Image
     from .pipeline import _write
     req = next((r for r in planned(d) if r["id"] == rid), None)
@@ -123,6 +149,7 @@ def attach(d: Path, rid: str, file: Path, *, kind: str, made_with: str, source="
     if kind == "photo" and (urlsplit(source).scheme not in ("http", "https")
                             or not urlsplit(source).hostname or not license.strip()):
         raise ValueError("a photo needs --source URL and --license TEXT")
+    label = _rights(kind, license, rights, permission)
     data = file.read_bytes()
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -141,7 +168,8 @@ def attach(d: Path, rid: str, file: Path, *, kind: str, made_with: str, source="
     folder.mkdir(exist_ok=True)
     name = rid + ext
     entry = {"file": name, "kind": kind, "made_with": made_with.strip(), "source": source.strip(),
-             "license": license.strip(), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+             "license": license.strip(), "rights": label,
+             **({"permission": permission.strip()} if permission.strip() else {}), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
              "width": width, "height": height, "request_sha256": _signature(req)}
     with run_lock(folder, folder=".scene-job",
                   busy_message="Another image is being attached to this clip. Try again in a moment."):

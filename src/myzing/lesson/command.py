@@ -81,6 +81,7 @@ def run(argv):
             cmd.add_argument("--music", type=Path)
         if name in ("render", "build"):
             cmd.add_argument("--music-credit")
+            cmd.add_argument("--music-permission", metavar="TEXT", help="who let you use an NC or ND track, and when")
             cmd.add_argument("--out", type=Path)
         if name in ("tight", "render", "build"):
             cmd.add_argument("--look", type=Path, help="local theme JSON")

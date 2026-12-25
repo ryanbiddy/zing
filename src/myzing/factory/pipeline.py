@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
+from myzing import rights as rights_rule
 from myzing.storage import _replace, _write_atomic
 
 from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
@@ -24,7 +25,7 @@ from .tools import FactoryError
 MODES = ("context", "fun", "documentary", "launch")
 SETTINGS = {"moments": 8, "mode": "context", "shapes": ["9x16", "1x1"], "pack": "desk", "public": False, "parallax": True,
             "cutout": False, "upscale": True, "uhd": False, "brand": None, "focus": None, "show": None, "vocab": [],
-            "news": None, "offline": False, "visuals": None, "rights": "unknown", "channel": None, "source": None,
+            "news": None, "offline": False, "visuals": None, "rights": "unknown", "license": "", "permission": "", "channel": None, "source": None,
             "uoink_ref": None, "no_sync_check": False, "rank": None, "scene_tag": True,
             "color_look": "source", "color_strength": .5, "color_exposure": 0.0,
             "color_temperature": 0.0, "color_tint": 0.0}
@@ -91,12 +92,21 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
     project, media = Path(project).resolve(), Path(media).resolve()
     if not media.is_file():
         raise FactoryError(f"media not found: {media}")
+    if rights is None and settings.get("permission"):
+        rights = "permission"
     if not isinstance(rights, str) or rights not in campaign.RIGHTS:
         raise FactoryError(f"rights must be one of {', '.join(campaign.RIGHTS)}")
     rules = None
     if brief is not None:
         rules = campaign.validate(dict(brief)) if isinstance(brief, dict) else campaign.load(Path(brief).expanduser())
-    settings["rights"] = rights
+    license = settings.get("license", "")
+    if not isinstance(license, str) or len(license) > 300:
+        raise FactoryError("license must be text of up to 300 characters")
+    try:
+        settings["rights"] = rights_rule.settle(license, rights=rights, permission=settings.get("permission", ""),
+                                                say="rights", record="permission")
+    except ValueError as exc:
+        raise FactoryError(str(exc)) from None
     unknown = set(settings) - set(SETTINGS)
     if unknown:
         raise FactoryError(f"unknown settings: {', '.join(sorted(unknown))}")

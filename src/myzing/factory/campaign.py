@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .tools import FactoryError
 
+# The labels in myzing.rights, as a reader sees them.
 RIGHTS = {"own": "you own this source", "licensed": "licensed", "permission": "you have permission",
           "unknown": "unknown. Check before posting."}
 POSTED = ("x", "instagram", "tiktok", "youtube_title")   # the first comment isn't the post; required tags go in these

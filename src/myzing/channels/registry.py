@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from myzing.factory import campaign, pipeline, render
 from myzing.factory.tools import FactoryError
 from myzing.playbook import feeds
+from myzing.rights import restricted
 from myzing.storage import workspace_root
 
 KINDS = ("youtube", "podcast", "uoink", "folder", "own", "recordings")
@@ -381,7 +382,10 @@ def effective_rights(src: dict, now: datetime | None = None) -> str:
     today = (now or datetime.now(timezone.utc)).date()
     if rights.get("expires") and date.fromisoformat(rights["expires"]) < today:
         return "unknown"
-    return rights.get("status", "unknown") if rights.get("grant", "").strip() else "unknown"
+    grant = rights.get("grant", "").strip()
+    if not grant or (rights.get("status") == "licensed" and restricted(grant)):    # an NC or ND license is not a grant
+        return "unknown"
+    return rights.get("status", "unknown")
 
 
 def project_settings(slug: str, source_id: str | None = None, **settings) -> dict:
@@ -395,6 +399,11 @@ def project_settings(slug: str, source_id: str | None = None, **settings) -> dic
         if src["kind"] == "recordings":
             settings["rights"] = effective_rights(src)      # a take is always the owner's own
         settings.setdefault("rights", effective_rights(src))
+        status, grant = src["rights"]["status"], src["rights"].get("grant", "")[:300]
+        if status == "licensed" and grant:
+            settings.setdefault("license", grant)          # so a new project gets the same license check
+        elif status == "permission" == settings["rights"]:
+            settings.setdefault("permission", grant)
         settings.setdefault("name", src["name"])
         settings["url"] = next((url for url in (settings.get("url"), src.get("url"))
                                 if url and url.startswith(("http://", "https://"))), "")

@@ -171,7 +171,8 @@ def test_receipt_preserves_photo_rights(tmp_path):
     output.write_bytes(b"test render output")
     saved = json.loads(receipt.write(tmp_path, output).read_text(encoding="utf-8"))
     assert saved["voice"] == {"provider": "kokoro", "name": "af_heart", "synthetic": True}
-    assert saved["photos"] == [{"cast": "mira", "name": "Mira Vale", **story["cast"]["mira"]["photos"][0]}]
+    assert saved["photos"] == [{"cast": "mira", "name": "Mira Vale", **story["cast"]["mira"]["photos"][0],
+                               "rights": "attribution"}]
 
 
 def test_documented_example_passes_the_real_contract():
@@ -393,5 +394,5 @@ def test_music_credit_is_in_generated_end_card_and_receipt(tmp_path):
     output = tmp_path / "story.mp4"
     output.write_bytes(b"test output")
     saved = json.loads(receipt.write(tmp_path, output).read_text(encoding="utf-8"))
-    assert saved["music"] == music
+    assert saved["music"] == {**music, "rights": "cleared"}
     assert saved["voice"]["synthetic"] is True

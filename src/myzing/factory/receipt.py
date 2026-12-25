@@ -98,7 +98,8 @@ def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
         what = _text([r.get("query") or r.get("entity") or c.get("entity") or c.get("title") or rid])
         source = c.get("source_url") or c.get("credit_text") or v.get("credit") or c.get("file_url") \
             or c.get("creator") or c.get("source") or "unknown"
-        put(a, b, "picture", what, source, c.get("license") or v.get("license") or "")
+        put(a, b, "picture", what, source, c.get("license") or v.get("license") or "",
+            rights=c.get("rights") or v.get("rights") or "unknown")
 
     for s in shots:
         a, b = s["from"], s["to"]
@@ -110,7 +111,8 @@ def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
                 credit = "generated image, supplied by the user" if entry["kind"] == "generated" else "user's own image"
                 source = f"{credit} ({entry['made_with']})"
             put(a, b, "scene", row["prompt"], source, entry["license"], scene_id=row["id"], provenance=entry["kind"],
-                made_with=entry["made_with"], sha256=entry["sha256"])
+                made_with=entry["made_with"], sha256=entry["sha256"], rights=entry["rights"],
+                **({"permission": entry["permission"]} if entry.get("permission") else {}))
         if s.get("layout") == "split" and s.get("visual") in plan.get("visuals", {}):
             picture(s["visual"], a, b)
         if s.get("layout") == "graphic":
@@ -133,7 +135,9 @@ def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
     if any(row["kind"] == "story" for row in items):
         kinds = (*kinds, "story")
     tag = cfg.get("scene_tag", True) if scene_tag is None else scene_tag
-    return {"duration": duration, "added": total, "share": round(total / duration, 2) if duration else 0,
+    source = {"rights": cfg.get("rights") or "unknown",
+              **{key: cfg[key] for key in ("license", "permission") if cfg.get(key)}}
+    return {**source, "duration": duration, "added": total, "share": round(total / duration, 2) if duration else 0,
             "by_kind": {k: _seconds([s for s in items if s["kind"] == k]) for k in kinds}, "items": items,
             **({"scene_tag": "on" if tag else "off",
                 "skipped_scenes": [{"id": r["id"], "reason": r["status"]} for r in scene_rows if r["status"] != "attached"]}

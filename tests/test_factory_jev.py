@@ -236,7 +236,7 @@ def test_rank_is_a_setting_and_a_cli_flag(tmp_path, episode):
     media, captions, _ = episode
     assert pipeline.SETTINGS["rank"] is None
     root = tmp_path / "cli"
-    assert command.run(["new", str(root), "--media", str(media), "--transcript", str(captions), "--rank", "jev"]) == 0
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--transcript", str(captions), "--rank", "jev"]) == 0
     assert pipeline._read(root / "factory.json")["rank"] == "jev"
 
 
@@ -280,5 +280,5 @@ def test_rank_must_be_jev_or_nothing(tmp_path, episode):
 
 def test_factory_new_tool_takes_rank(tmp_path, episode):
     media, captions, _ = episode
-    result = mcp_server.h_factory_new(str(tmp_path / "m"), str(media), transcript=str(captions), rank="jev")
+    result = mcp_server.h_factory_new(str(tmp_path / "m"), str(media), rights="unknown", transcript=str(captions), rank="jev")
     assert result["ok"] and pipeline._read(tmp_path / "m" / "factory.json")["rank"] == "jev"

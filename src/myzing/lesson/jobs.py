@@ -10,6 +10,7 @@ from myzing.project.locking import _pid_alive
 from myzing.storage import _write_atomic, read_status_at
 from . import LessonError, TightError
 from .contract import require
+from .render import _music_record
 
 STATUS = "lesson-status.json"
 _JOBS: dict[str, threading.Thread] = {}  # builds running in this process, by lesson folder
@@ -92,10 +93,12 @@ def build(directory, *, background=False, **options):
                 for k, v in options.items()
                 if k in ("provider", "voice", "speed", "take", "lines_dir", "human", "music")
             }
+            if options.get("music"):       # refuse a track before voicing the whole lesson
+                _music_record(options["music"], options.get("music_credit"), options.get("music_permission"))
             timings = generate(directory, **audio)
             _write(directory, "running", pid=os.getpid(), step="tight")
             picture = {
-                k: v for k, v in options.items() if k in ("look", "sheet", "out", "music", "music_credit")
+                k: v for k, v in options.items() if k in ("look", "sheet", "out", "music", "music_credit", "music_permission")
             }
             result = render(directory, **picture)
             if timings.get("notes"):

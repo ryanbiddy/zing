@@ -12,7 +12,7 @@ their pack's placement. Lists center the full block and reveal each item in plac
 
 ## Factory story cards
 
-Choose `zing factory new talk --media talk.mp4 --pack story` for cards that pair a
+Choose `zing factory new talk --media talk.mp4 --rights own --pack story` for cards that pair a
 named person or company with a number, deal or outcome said in the clip. The pack
 keeps desk's fixed captions and hard cuts, and uses the bundled OFL-licensed
 Instrument Serif for card text. Captions stay white without a yellow active word.

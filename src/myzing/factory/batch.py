@@ -52,7 +52,8 @@ def _settings(media: Path, settings: dict) -> dict:
         date = datetime.strptime(info["upload_date"], "%Y%m%d").date().isoformat() if info.get("upload_date") else ""
     transcript = sibling_transcript(media)
     defaults = {"name": info.get("title"), "url": info.get("webpage_url") or "", "date": date,
-                "tag": info.get("uploader") or info.get("channel") or "", "transcript": transcript}
+                "tag": info.get("uploader") or info.get("channel") or "", "transcript": transcript,
+                "license": str(info.get("license") or "")[:300]}
     return {**defaults, **{k: v for k, v in settings.items() if v is not None}}
 
 

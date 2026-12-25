@@ -41,7 +41,7 @@ def inputs(tmp_path, monkeypatch, zing_workspace):
 
 
 def complete(inputs, **overrides):
-    a = {"path": "g", "episode": str(inputs.media), **overrides}
+    a = {"path": "g", "episode": str(inputs.media), "rights": "unknown", **overrides}
     questions = []
     for _ in range(8):
         step = flow.next_step(a)
@@ -252,7 +252,7 @@ def test_stdin_pause_resume_and_finished_resume_keep_project(inputs, monkeypatch
     monkeypatch.setattr("sys.stdin", io.StringIO(f"7\n{inputs.media}\nq\n"))
     assert command.run(["--no-open"]) == 0
     assert load_session(inputs.project).status == "paused" and not pages
-    monkeypatch.setattr("sys.stdin", io.StringIO("\n\n\n\nyes\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n\n4\n\n\n\nyes\n"))    # Enter cannot answer the rights question
     assert command.run(["--resume", str(inputs.project)]) == 0
     text = capsys.readouterr().out
     assert "Press Run to begin." in text and f'zing factory status "{inputs.project}"' in text

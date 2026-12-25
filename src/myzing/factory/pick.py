@@ -4,6 +4,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from myzing.rights import restricted
+
 from .tools import data_path, ffmpeg, run
 from .visuals import nsfw
 
@@ -122,6 +124,11 @@ def picks_from(answer: dict) -> dict[str, dict]:
     return out
 
 
+def _refused(c: dict) -> bool:
+    """A flagged picture, or one whose NC or ND license an older search kept."""
+    return nsfw(c) or restricted(c.get("license"), c.get("license_url"))
+
+
 def _keys(visdir: Path, c: dict) -> set:
     keys = {("path", (visdir / c["path"]).resolve())}
     keys.update((k, str(c[k])) for k in ("sha256", "hash", "phash", "dhash") if c.get(k) not in (None, ""))
@@ -140,12 +147,12 @@ def chosen(visdir: Path, requests: list[dict], manifest: dict, picks: dict[str, 
         cands = manifest.get(rid) or []
         if rid in picks:
             k = picks[rid]["pick"]
-            if k is None or not 0 <= k < len(cands) or nsfw(cands[k]):
+            if k is None or not 0 <= k < len(cands) or _refused(cands[k]):
                 continue                                 # a flagged pick shows nothing, not a tile nobody vetted
             cands = [cands[k]]
         else:
             cands = [c for c in (cands or []) if not c.get("places_off")]
-        c = next((c for c in cands if not nsfw(c) and not used.intersection(_keys(visdir, c))), None)
+        c = next((c for c in cands if not _refused(c) and not used.intersection(_keys(visdir, c))), None)
         if c is None:
             continue
         used.update(_keys(visdir, c))

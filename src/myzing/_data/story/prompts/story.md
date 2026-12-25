@@ -113,7 +113,7 @@ Top-level fields:
 - `outro`: end-card seconds, 1 to 30, default 3.2.
 - `captions`: boolean, default true. In panel looks, reserve x=0..1080, y=1560..1720 for the caption strip. Ignored in `headline`.
 - `sfx`: boolean, default true. Synthesized whooshes, pops and stamp thuds stay below the voice. `--no-sfx` on render or build also turns them off.
-- `music`: optional `{path, credit, license, source_url}` for a supplied local file inside the story folder. Use the photo rights rules: no NC, ND, unknown or editorial-only licenses. Never invent music rights. Music loops or trims to length, fades at both ends and ducks under speech. Its credit goes on the end card and receipt. No music ships with Zing.
+- `music`: optional `{path, credit, license, source_url}` for a supplied local file inside the story folder. Use the photo rights rules below: no NC, ND, unknown or editorial-only licenses. Never invent music rights. Music loops or trims to length, fades at both ends and ducks under speech. Its credit goes on the end card and receipt. No music ships with Zing.
 
 Do not add unused fields such as `title`, `credits` or a beat's `set`.
 Unknown fields are errors. Set and cast colors use hex notation such as
@@ -126,6 +126,8 @@ optional `face: [x, y, width, height]`. `path` is at most 240 characters,
 `credit` 120, and `license` 100. Paths are local and relative to the
 story folder, and must stay inside it. Use supplied photos with cleared or
 attribution rights, or fetch a licensed Commons file. No NC, ND or editorial-only photos.
+The user can lift that for a photo, image or music file. Only when the user tells you who gave permission and
+when, copy it into `permission`. Only when the user says nobody knows the rights, set `rights` to `unknown`.
 Never invent a credit or license. A cast member with no photo gets a paper
 head with initials in `cutout`, or an initials badge in `headline`. Do not
 supply `heads` or `portraits`; `zing story heads` makes them. Each portrait

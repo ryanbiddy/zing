@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Use one rights rule for footage, pictures and music in the factory, stories,
+  covers and lessons. NC and ND licenses are refused unless the file is yours or
+  you record who gave permission. `scenes attach` and covers accepted them before.
+- Ask who holds the source rights before starting a factory project, a batch or a
+  Studio episode. `unknown` still works when you say it. **Scripts that call
+  `zing factory new`, `zing factory batch` or `factory_new` must now pass rights.**
+- Add `rights` to clip, story and lesson receipts, for the source and for each
+  picture, still and track.
+
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt

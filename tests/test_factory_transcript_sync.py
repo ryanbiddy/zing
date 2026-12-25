@@ -198,7 +198,7 @@ def test_two_matching_probes_are_enough(tmp_path, episode, monkeypatch, offsets,
 def test_cli_explicit_offset_and_opt_out_skip_probes(tmp_path, episode, flags, method, offset, capsys):
     media, captions, _ = episode
     root = tmp_path / "project"
-    assert command.run(["new", str(root), "--media", str(media), "--transcript", str(captions), *flags]) == 0
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--transcript", str(captions), *flags]) == 0
     assert command.run(["run", str(root)]) == 0
     cfg = pipeline._read(root / "factory.json")
     assert cfg["transcript_sync"] == {"status": "skipped", "method": method}
@@ -213,7 +213,7 @@ def test_mcp_keeps_automatic_check_and_explicit_overrides(tmp_path, episode, mon
     media, captions, words = episode
     root = tmp_path / "project"
     calls = probes(monkeypatch, words, (0, 0, 0))
-    assert mcp_server.h_factory_new(str(root), str(media), transcript=str(captions), **settings)["ok"]
+    assert mcp_server.h_factory_new(str(root), str(media), rights="unknown", transcript=str(captions), **settings)["ok"]
     result = pipeline.run(root, judge.Judge(root), say=lambda m: None)
     assert result["settings"]["transcript_sync"]["method"] == method
     assert len(calls) == (2 if method == "probes" else 0)

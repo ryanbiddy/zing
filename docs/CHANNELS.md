@@ -192,6 +192,7 @@ Each check writes `clipNN/gate.json` with `publishable` and `blockers`.
 A clip waits if any of these apply.
 
 - Project source rights or the current registered grant are unknown or expired.
+  A `licensed` grant that names an NC or ND license counts as unknown.
 - A picked visual has rights other than `cleared` or `attribution`, unless the
   channel allows `editorial`. Unknown or missing visual rights always block.
 - `context.json` is missing, has an error or has flags.

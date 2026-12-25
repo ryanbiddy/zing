@@ -189,7 +189,8 @@ The file must be at least 60 seconds long. The plan recommends 3 moments,
 `9x16`, and `claude` if its CLI is on PATH, otherwise `host`.
 An optional transcript can be SRT, VTT or JSON words or segments. Studio suggests
 a matching transcript beside the episode and skips unreadable JSON. Enter accepts
-the suggestion. Type `none` to let Zing transcribe.
+the suggestion. Type `none` to let Zing transcribe. Studio then asks who holds the
+rights (`own`, `licensed`, `permission` or `unknown`). Ask the user; there is no default.
 Confirm to create the factory project, then press Run on its review page.
 
 `zing studio --no-open` prints the dashboard link and leaves the browser
@@ -220,7 +221,7 @@ the `reused` and `downloaded` flags. Errors print a JSON envelope and exit 1.
 `--allow-download` permits a source download when Uoink did not keep the
 video. Without it, a known source URL returns `error="download_needed"`. Downloads
 go in `<project>/source/` and time out after one hour. Failures return
-`error="download_failed"`. Rights stay `unknown`, so the posting gate still applies.
+`error="download_failed"`. Rights are `unknown` unless you pass `--rights`, so the posting gate still applies.
 Progress goes to stderr as JSON lines with `--json`, or `Downloading 42%`
 in plain mode. The first stdout line arrives after the download. Kept media
 and reused projects report `downloaded` as `false`.
@@ -580,8 +581,14 @@ See [Captions from another version](https://github.com/ryanbiddy/zing/blob/main/
 zing factory new talk --media talk.mp4 --rights permission --brief campaign.json
 ```
 
-`--rights own|licensed|permission|unknown` labels source rights and defaults to
-`unknown`. It never blocks a clip or grants rights. `--brief FILE` validates and
+`--rights own|licensed|permission|unknown` is required for a new project or batch.
+Ask the user. `unknown` is allowed when they say it, and every receipt shows it.
+`--license TEXT` is the source's license. NC and ND are refused unless rights are
+`own` or `--permission TEXT` records who gave permission and when. Never write a
+permission the user did not give you. The same rule covers `scenes attach`
+(`--license`, `--rights`, `--permission`), story photos, images and music (`rights`,
+`permission`), covers (`source.rights`, `source.permission`) and lesson music
+(`--music-permission`). The label does not grant rights. `--brief FILE` validates and
 copies a JSON campaign brief to `brief.json`. Both flags also work with `batch`.
 The brief can set length bounds, tags, banned terms, a disclosure and scout notes.
 Length violations and missing required disclosure stop rendering that clip.
@@ -591,14 +598,14 @@ for the JSON fields. Zing does not make a clip legal.
 
 ## Factory Jev ranking
 
-`zing factory new PROJECT --media FILE --rank jev` scores 40 to 90 second transcript windows with Simple Jev and gives the scout the best 15 as a shortlist. Scores are cached in `answers/jev.json`; `zing factory redo PROJECT jev` forgets them. A failure shows under `rank` in `status` and the scout runs as usual.
+`zing factory new PROJECT --media FILE --rights own --rank jev` scores 40 to 90 second transcript windows with Simple Jev and gives the scout the best 15 as a shortlist. Scores are cached in `answers/jev.json`; `zing factory redo PROJECT jev` forgets them. A failure shows under `rank` in `status` and the scout runs as usual.
 
 Transcript text goes to Jev's API (`JEV_API_KEY`, recommended; `TYPESAFE_API_KEY` also works), Featherless (`FEATHERLESS_API_KEY`) or the free Featherless demo when no key is set. The demo allows 2 requests a second, so long episodes are slow. Set keys in your own shell. Cost is about $0.07 per hour of audio, approximate. Offline projects refuse. MCP: `factory_new(..., rank="jev")`.
 
 ## Factory offline projects
 
 ```sh
-zing factory new launch --media demo.mp4 --transcript demo.vtt --mode launch --offline --visuals ./launch-media
+zing factory new launch --media demo.mp4 --rights own --transcript demo.vtt --mode launch --offline --visuals ./launch-media
 zing factory run launch
 zing factory status launch
 ```
@@ -638,8 +645,8 @@ project and is not recorded. Downloads still need `--yes`.
 ## Factory batch
 
 ```sh
-zing factory batch ./inbox --out ./projects --judge claude --moments 4
-zing factory batch ./inbox --out ./projects --watch --every 60 --limit 2
+zing factory batch ./inbox --out ./projects --rights own --judge claude --moments 4
+zing factory batch ./inbox --out ./projects --rights own --watch --every 60 --limit 2
 ```
 
 `--out DIR` holds one project per episode and `batch.jsonl`. Batch scans only
@@ -669,7 +676,7 @@ logs one line per processed episode. Failed episodes do not stop the rest. See
 ## Factory vocabulary
 
 ```sh
-zing factory new talk --media talk.mp4 --vocab "Pompliano, Starbase" --vocab "Vermilion Parish"
+zing factory new talk --media talk.mp4 --rights own --vocab "Pompliano, Starbase" --vocab "Vermilion Parish"
 ```
 
 Repeat `--vocab` or separate terms with commas. The supplied spellings are saved in
@@ -695,7 +702,7 @@ relative video paths still work. No MCP tool is added.
 ## Factory 4K output
 
 ```sh
-zing factory new talk --media talk.mp4 --4k
+zing factory new talk --media talk.mp4 --rights own --4k
 zing factory render talk/clip01 --4k
 ```
 

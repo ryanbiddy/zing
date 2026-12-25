@@ -373,12 +373,12 @@ def test_cli_and_mcp_save_offline_and_visuals(tmp_path, capsys):
     folder = tmp_path / "own"
     folder.mkdir()
     root = tmp_path / "cli"
-    assert command.run(["new", str(root), "--media", str(media), "--offline", "--visuals", str(folder)]) == 0
+    assert command.run(["new", str(root), "--media", str(media), "--rights", "unknown", "--offline", "--visuals", str(folder)]) == 0
     assert json.loads(capsys.readouterr().out)["settings"]["offline"] is True
     assert command.run(["run", str(root), "--judge", "claude"]) == 2
     assert "offline project:" in capsys.readouterr().err
     assert command.run(["fetch-depth", "--project", str(root), "--yes"]) == 2
     assert "offline project:" in capsys.readouterr().err
-    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), offline=True, visuals=str(folder))
+    result = mcp_server.h_factory_new(str(tmp_path / "mcp"), str(media), rights="unknown", offline=True, visuals=str(folder))
     assert result["ok"] and result["settings"]["offline"] and result["settings"]["visuals"] == str(folder.resolve())
-    assert not mcp_server.h_factory_new(str(root), str(media), visuals=str(folder / "missing"))["ok"]
+    assert not mcp_server.h_factory_new(str(root), str(media), rights="unknown", visuals=str(folder / "missing"))["ok"]

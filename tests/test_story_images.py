@@ -173,7 +173,7 @@ def test_image_credits_deduplicate_with_photos_and_receipt_lists_images(tmp_path
     output.write_bytes(b"test video output")
     saved = json.loads(receipt.write(tmp_path, output).read_text(encoding="utf-8"))
     assert saved["images"] == [{"image_id": "drawing", **picture,
-                                "image": "images/drawing-photo.png", "cut": "photo"}]
+                                "image": "images/drawing-photo.png", "cut": "photo", "rights": "cleared"}]
     prepared = prepare(value, timings())
     assert prepared["images"]["drawing"]["prepared"] == "images/drawing-photo.png"
     assert "prepared" not in value["images"]["drawing"]

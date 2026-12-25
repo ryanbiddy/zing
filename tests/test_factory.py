@@ -376,7 +376,7 @@ def test_review_page_lists_rendered_clips_and_flags_rights(tmp_path):
 
 def test_mcp_handlers_drive_the_host_judge(tmp_path):
     from myzing import mcp_server
-    assert not mcp_server.h_factory_new(str(tmp_path / "p"), str(tmp_path / "missing.mp4"))["ok"]
+    assert not mcp_server.h_factory_new(str(tmp_path / "p"), str(tmp_path / "missing.mp4"), rights="unknown")["ok"]
     assert not mcp_server.h_factory_status(str(tmp_path))["ok"]
     root = project(tmp_path)["project"]
     pipeline.run(Path(root), judge.Judge(Path(root)), say=lambda m: None)

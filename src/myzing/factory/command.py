@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from myzing.rights import RIGHTS, SAY_RIGHTS
+
 
 def _shapes(value: str) -> list[str]:
     return [s.strip() for s in value.split(",") if s.strip()]
@@ -56,8 +58,11 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
     new.add_argument("--name", help="source credit, e.g. the show and episode")
     new.add_argument("--url", default="", help="the source link used in first comments")
     new.add_argument("--date", default="", help="the source's date; copy never calls older news 'new'")
-    new.add_argument("--rights", choices=("own", "licensed", "permission", "unknown"), default="unknown",
-                     help="label the source rights; this never blocks a clip")
+    new.add_argument("--rights", choices=RIGHTS,
+                     help="who holds the rights to the source. Zing asks for it; 'unknown' is allowed and marked on each receipt")
+    new.add_argument("--license", metavar="TEXT",
+                     help="the source's license, e.g. 'CC BY 4.0'. NC and ND are refused without --permission or --rights own")
+    new.add_argument("--permission", default="", metavar="TEXT", help="who gave you permission and when, kept on each receipt")
     new.add_argument("--brief", type=Path, metavar="FILE", help="JSON campaign rules to copy into the project")
     new.add_argument("--tag", default="", help="short on-screen source tag")
     new.add_argument("--moments", type=int, default=None,
@@ -94,7 +99,8 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
 def _settings(args: argparse.Namespace) -> dict:
     return dict(transcript=args.transcript, offset=args.offset, no_sync_check=args.no_sync_check,
                 name=args.name, url=args.url, date=args.date, tag=args.tag,
-                rights=args.rights or "unknown", brief=args.brief,
+                rights=args.rights, permission=args.permission, brief=args.brief,
+                **({"license": args.license} if args.license is not None else {}),
                 vocab=[term for group in (args.vocab or []) for term in group.split(",")],
                 mode=args.mode or "context", public=args.public, parallax=args.parallax, cutout=args.cutout,
                 upscale=args.upscale, uhd=args.uhd, offline=args.offline, visuals=args.visuals,
@@ -107,12 +113,18 @@ def _settings(args: argparse.Namespace) -> dict:
                 **({"news": {"peg": args.news_peg, "links": args.news}} if args.news_peg or args.news else {}))
 
 
+def _say_rights(args: argparse.Namespace) -> None:
+    if args.rights is None and not args.permission.strip():
+        raise ValueError(SAY_RIGHTS.format("--rights"))
+
+
 def _channel_settings(args: argparse.Namespace) -> tuple[Path, dict]:
     from myzing.channels import registry
     settings = _settings(args)
     if not args.channel:
         if args.source:
             raise registry.ChannelError("--source needs --channel")
+        _say_rights(args)
         if args.project is None:
             raise registry.ChannelError("a project path or --channel is required")
         return args.project, settings
@@ -121,7 +133,11 @@ def _channel_settings(args: argparse.Namespace) -> tuple[Path, dict]:
             settings.pop(key, None)
     settings["brand"] = {key: value for key, value in (("name", args.brand_name), ("url", args.brand_url), ("cta", args.cta))
                          if value is not None}
+    if not settings["permission"].strip():
+        settings.pop("permission")                       # the source's own grant can supply it
     settings = registry.project_settings(args.channel, args.source, **settings)
+    if "rights" not in settings:                         # a channel without --source has nobody to ask
+        _say_rights(args)
     project = args.project if args.project is not None else registry.directory(args.channel) / "projects" / args.media.stem
     return project, settings
 
@@ -212,7 +228,9 @@ def run(argv: list[str]) -> int:
     attach.add_argument("--made-with", required=True)
     attach.add_argument("--kind", required=True, choices=("generated", "photo", "own"))
     attach.add_argument("--source", default="")
-    attach.add_argument("--license", default="")
+    attach.add_argument("--license", default="", help="a photo's license. NC and ND are refused without --permission")
+    attach.add_argument("--rights", choices=RIGHTS, help="say this when the license does not settle it; 'unknown' is marked on the receipt")
+    attach.add_argument("--permission", default="", metavar="TEXT", help="who gave you permission and when")
     exp = commands.add_parser("export", help="export layers and a timeline for Premiere Pro or DaVinci Resolve")
     exp.add_argument("clipdir", type=Path, help="the finished clip folder")
     exp.add_argument("--shape", default="9x16", choices=("9x16", "4x5", "1x1", "16x9"), help="frame shape (default 9x16)")
@@ -273,6 +291,7 @@ def run(argv: list[str]) -> int:
             result = pipeline.init(project, args.media, **settings)
         elif args.command == "batch":
             from .batch import run as run_batch
+            _say_rights(args)
             result = run_batch(args.inbox, args.out, judge=args.judge, watch=args.watch, every=args.every, limit=args.limit,
                                say=lambda m: print(m, file=sys.stderr, flush=True), **_settings(args))
             if args.watch:
@@ -327,7 +346,8 @@ def run(argv: list[str]) -> int:
                 result = scenes.inventory(args.clipdir, scenes.planned(args.clipdir))
             else:
                 result = scenes.attach(args.clipdir, args.id, args.file, kind=args.kind, made_with=args.made_with,
-                                       source=args.source, license=args.license)
+                                       source=args.source, license=args.license, rights=args.rights,
+                                       permission=args.permission)
         elif args.command == "color":
             result = {"color": pipeline.configure_color(args.project, **_color_values(args))}
         elif args.command == "redo":

@@ -123,9 +123,9 @@ Check the saved state before retrying a write.
 
 ## Example session
 
-Ask Hermes to make three vertical clips from `episode.mp4`, using `episode.vtt`
+Ask Hermes to make three vertical clips from your own `episode.mp4`, using `episode.vtt`
 and only local assets, under a new `clips` folder. It calls `factory_new` with
-`moments=3`, `shapes=["9x16"]` and `offline=true`, then `factory_run`. It polls
+`moments=3`, `shapes=["9x16"]`, `rights="own"` and `offline=true`, then `factory_run`. It polls
 `factory_status`, reads each `factory_prompt`, supplies its own `factory_answer`
 and resumes. When the clips are ready, it returns the review page and receipts.
 

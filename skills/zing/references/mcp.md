@@ -125,7 +125,10 @@ transcripts get the per-clip word check.
 
 `factory_new(..., rights="permission", brief="./campaign.json")` labels source
 rights and copies a JSON campaign brief into the project. `rights` accepts `own`,
-`licensed`, `permission` or `unknown` (the default) and never blocks a clip.
+`licensed`, `permission` or `unknown`. The call is refused without it, so ask the
+user. `license` is the source's license text. NC and ND are refused unless `rights`
+is `own` or `permission` records who gave it and when. Never write a permission the
+user did not give you. Every receipt keeps these answers.
 `brief` is an optional local path. Length errors and missing required disclosure
 stop that clip before render. Banned terms and missing tags are review flags.
 The label and checks do not grant rights or make a clip legal. See

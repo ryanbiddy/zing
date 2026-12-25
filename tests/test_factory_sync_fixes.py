@@ -281,7 +281,7 @@ def test_batch_passes_opt_out_to_every_new_project(tmp_path, episode, monkeypatc
     other.with_suffix(".srt").write_bytes(captions.read_bytes())
     out = tmp_path / "projects"
     monkeypatch.setattr(batch.time, "sleep", lambda seconds: None)
-    assert command.run(["batch", str(tmp_path), "--out", str(out), "--no-sync-check"]) == 0
+    assert command.run(["batch", str(tmp_path), "--out", str(out), "--rights", "unknown", "--no-sync-check"]) == 0
     for name in ("episode", "other"):
         cfg = pipeline._read(out / name / "factory.json")
         assert cfg["no_sync_check"] is True

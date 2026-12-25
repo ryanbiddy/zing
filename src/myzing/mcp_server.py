@@ -1871,7 +1871,8 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
                   focus: str | None = None, show: str | None = None, vocab: list[str] | None = None,
                   news_peg: str | None = None, news_links: list[str] | None = None,
                   uhd: bool = False, offline: bool = False, visuals: str | None = None,
-                  rights: Literal["own", "licensed", "permission", "unknown"] = "unknown",
+                  rights: Literal["own", "licensed", "permission", "unknown"] | None = None,
+                  license: str = "", permission: str = "",
                   brief: str | None = None, no_sync_check: bool = False,
                   rank: Literal["jev"] | None = None,
                   color_look: Literal["source", "cinematic-cool"] | None = None,
@@ -1892,7 +1893,9 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
     rank="jev" scores transcript windows with Jev first and gives the scout a shortlist; the transcript text goes to
     Jev's API or Featherless.
     offline fetches nothing. visuals names a folder of your images and videos for the pick step.
-    rights labels the source and never blocks a clip. brief is a JSON campaign file checked before render.
+    rights says who holds the source: own, licensed, permission or unknown. Ask the user. It is refused when left out,
+    and unknown is allowed only when you say it. Every receipt keeps the answer. license is the source's license text.
+    NC and ND are refused unless rights is own or permission records who gave it and when. brief is a JSON campaign file checked before render.
     Supplied transcripts are checked with up to five speech probes before scouting. offset supplies the shift in
     seconds and skips that check, including offset=0. no_sync_check skips it without shifting the transcript.
     color_look saves a footage preset before captions and graphics: source preserves original footage (the default),
@@ -1901,13 +1904,17 @@ def h_factory_new(project: str, media: str, transcript: str | None = None, offse
     """
     from myzing.factory import pipeline
     from myzing.factory.tools import FactoryError
+    from myzing.rights import SAY_RIGHTS
+    if rights is None and not permission.strip():
+        return _err(SAY_RIGHTS.format("rights="))
     brand = {k: v for k, v in {"name": brand_name, "url": brand_url, "cta": cta}.items() if v} if brand_name else None
     news = {"peg": news_peg or "", "links": list(news_links or [])} if news_peg or news_links else None
     try:
         result = pipeline.init(Path(project).expanduser(), Path(media).expanduser(),
                                transcript=Path(transcript).expanduser() if transcript else None, offset=offset,
                                name=name, url=url, date=date, tag=tag, mode=mode, public=public, cutout=cutout, uhd=uhd,
-                               offline=offline, visuals=visuals, rights=rights, no_sync_check=no_sync_check,
+                               offline=offline, visuals=visuals, rights=rights, license=license,
+                               permission=permission, no_sync_check=no_sync_check,
                                brief=Path(brief).expanduser() if brief is not None else None,
                                **{k: v for k, v in {"moments": moments if moments != 8 or mode != "launch" else None,
                                                     "shapes": shapes, "pack": pack, "brand": brand, "focus": focus,
@@ -2250,12 +2257,14 @@ def _lesson_path(root: Path, name: str, value: str) -> Path:
 def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "lines", "qwen"] | None = None,
                    voice: str | None = None, speed: float = 1.0, lines_dir: str | None = None,
                    take: str | None = None, human: bool = False, look: str | None = None,
-                   music: str | None = None, music_credit: str | None = None, sheet: bool = False,
+                   music: str | None = None, music_credit: str | None = None,
+                   music_permission: str | None = None, sheet: bool = False,
                    out: str | None = None) -> dict[str, Any]:
     """Build in the background. Measures each spoken line before rendering. ElevenLabs sends text to its service.
 
     Relative paths start at the lesson folder. out is a .mp4 inside that folder. look is a theme .json,
-    lines_dir a folder of line WAVs, take and music existing audio files.
+    lines_dir a folder of line WAVs, take and music existing audio files. An NC or ND track is refused without
+    music_permission, which records who gave permission and when. The receipt keeps the music's rights.
     """
     from myzing.lesson import jobs
     from myzing.factory.tools import FactoryError
@@ -2264,7 +2273,8 @@ def h_lesson_build(directory: str, provider: Literal["kokoro", "elevenlabs", "li
         paths = {k: _lesson_path(root, k, v) for k, v in
                  (("lines_dir", lines_dir), ("take", take), ("look", look), ("music", music), ("out", out)) if v}
         return _ok(**jobs.build(root, background=True, provider=provider, voice=voice,
-                                speed=speed, human=human, sheet=sheet, music_credit=music_credit, **paths),
+                                speed=speed, human=human, sheet=sheet, music_credit=music_credit,
+                                music_permission=music_permission, **paths),
                    hint="Poll lesson_status(directory) for the video and receipt.")
     except (FactoryError, OSError, ValueError) as exc:
         return _err(str(exc))

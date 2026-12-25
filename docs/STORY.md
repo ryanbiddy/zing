@@ -377,7 +377,7 @@ white edge as heads. Optional `box: [x, y, width, height]` sets the subject
 rectangle in source-image pixels. The box must leave some background around
 it. Review `zing story images <dir> --sheet` after changing the cut or box.
 Sticker cuts need the same OpenCV and NumPy install as heads. Every path
-must stay inside the story folder; image rights follow the photo rules.
+must stay inside the story folder; image rights follow the [photo rules](#credits-and-photo-rights).
 
 ### Find and fetch Commons pictures
 
@@ -507,7 +507,7 @@ To add your own music, put a file inside the story folder and declare:
 ```
 
 Music follows the same local-path and rights rules as photos. NC, ND,
-editorial-only and unknown licenses are refused. Use the real license and
+editorial-only and unknown licenses are refused without the statement described below. Use the real license and
 credit, not the sample values above. FFmpeg loops or trims the file to the
 story length. A volume envelope fades the first and last 0.6 seconds and
 ducks beneath each spoken line, with a short attack and release. The music
@@ -524,6 +524,14 @@ Every photo needs a credit, a license and a source URL. The rights check uses
 the factory's license rules and accepts only cleared or attribution licenses.
 NC (noncommercial), ND (no derivatives), unknown and editorial-only licenses
 are refused. A local file is not automatically cleared for reuse.
+
+Two optional fields on a photo, image or music entry record what the license cannot:
+
+- `"permission": "Jane Doe, email, 2026-12-01"` says who let you use an NC or ND file, and when.
+- `"rights"` is `own`, `licensed`, `permission` or `unknown`. Use `unknown` only when
+  nobody knows. It does not lift an NC or ND refusal.
+
+The story receipt repeats both. [One rule](FACTORY.md#rights-and-campaign-briefs) covers every Zing command.
 The cutter tries the frontal detector, then the profile detector on both
 the image and its mirror. If a detector finds several faces, the largest
 box wins and the command reports that choice. An explicit `face` box
