@@ -1189,12 +1189,14 @@ function headlineLayout() {   // the headline's shape and the one place it keeps
     if (cap) at.hard.push(cap);
     frames.push(at);
   }
-  const blocks = [], seen = new Set();
+  const blocks = [], seen = new Set(), line = (D.sourceTag || '').toUpperCase();
+  const tagged = tag ? Math.min(SW-2*left, textWidth(line,36*s,'ZingCaption',700)+3*s*line.length) : 0;
   for (const shrink of [1, .85, .7]) for (const narrow of [1, .62, .42]) {
     const shape = headlineShape(shrink, narrow), id = shape && shape.lay.lines.join('|')+shape.lay.size;
     if (!shape || seen.has(id)) continue;
     seen.add(id);
-    blocks.push({shape, w:shape.width, h:shape.height+tag, cost:(1-shrink)*1.2+(1-narrow)*.25, xs:[left, SW-left-shape.width]});
+    const w = Math.max(shape.width, tagged);
+    blocks.push({shape, w, h:shape.height+tag, cost:(1-shrink)*1.2+(1-narrow)*.25, xs:[left, SW-left-w]});
   }
   const notice = D.disclosure, edge = ASPECT === '9x16' ? 150*k : 40*s;
   let low = edge;
