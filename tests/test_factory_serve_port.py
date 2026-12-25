@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import errno
+import socket
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 
@@ -24,3 +26,16 @@ def test_unavailable_port_names_the_port_and_the_fix(tmp_path, monkeypatch, caps
     assert main(["serve", str(tmp_path), "--port", "8769"]) != 0
     err = capsys.readouterr().err
     assert "Port 8769 is not available" in err and "WinError" not in err and "Traceback" not in err
+
+
+def test_no_other_program_can_listen_beside_the_dashboard():
+    with serve.ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server, socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        with pytest.raises(OSError):
+            other.bind(server.server_address)
+            other.listen()
+        address = server.server_address
+        with socket.create_connection(address):
+            server.socket.accept()[0].close()  # closing first leaves the port in TIME_WAIT
+    with serve.ThreadingHTTPServer(address, BaseHTTPRequestHandler):
+        pass  # reopening on the same port works straight away
