@@ -13,6 +13,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Start each factory clip on the first word of its first sentence and end it on
+  the last word of its last one. Clips could lose a word or two at the start,
+  run one sentence long, and caption the first word of the next sentence.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
