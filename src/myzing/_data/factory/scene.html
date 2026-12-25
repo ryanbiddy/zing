@@ -1567,10 +1567,7 @@ async function seekLook(t) {
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
     const credit = $('credit'), domain = v.domain || '';
-    // The whole credit, author and license included; only a web address in it is cut to its site.
-    const named = (v.credit || '').replace(/(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:\/\S*)?/gi, '$1');
-    const site = domain && !named.toLowerCase().includes(domain.toLowerCase()) ? domain : '';
-    credit.textContent = (flat && domain ? 'Source: ' : '')+[site, named].filter(Boolean).join(' · ');
+    credit.textContent = (flat && domain ? 'Source: ' : '')+(v.creditLine ?? v.credit ?? '');   // render.credit_line() wrote it
     credit.style.font = `700 ${36*s}px ZingCaption`; credit.style.color = 'rgba(255,255,255,.85)'; credit.style.textShadow = 'none';
     credit.style.left = b.x+'px'; credit.style.right = 'auto'; credit.style.top = b.y+b.h+46*s-36*s*.76+'px';
     if (!flat) { credit.style.font = `${news ? 400 : 700} ${29*s}px ${news ? '"IBM Plex Sans"' : 'ZingCaption'}`;

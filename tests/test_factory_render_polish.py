@@ -255,3 +255,17 @@ def test_encode_has_a_social_quality_target_and_keeps_uhd(clip, monkeypatch, sha
     assert enc[enc.index("-bufsize") + 1] == ("80M" if uhd else "24M")
     assert enc[enc.index("-pix_fmt") + 1] == "yuv420p"
     assert enc[enc.index("-movflags") + 1] == "+faststart"
+
+
+def test_the_scene_gets_the_whole_credit_and_the_picture_site(clip):
+    from PIL import Image
+    Image.new("RGB", (1200, 1600), "gray").save(clip / "photo.jpg")
+    file = clip / "plan.json"
+    plan = json.loads(file.read_text(encoding="utf-8"))
+    plan["shots"][0] |= {"layout": "split", "visual": "v1"}
+    credit = "\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive"
+    for extra, site, line in (({}, "", credit), ({"source_url": "https://www.example.com/a"}, "example.com", f"example.com \u00b7 {credit}")):
+        plan["visuals"] = {"v1": {"path": str(clip / "photo.jpg"), "credit": credit, **extra}}
+        file.write_text(json.dumps(plan), encoding="utf-8")
+        got = render.scene_data(clip, "9x16", "desk", parallax=False, front=False, sharpen=False)["visuals"]["v1"]
+        assert (got["credit"], got["domain"], got["creditLine"]) == (credit, site, line)

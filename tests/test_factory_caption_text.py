@@ -201,31 +201,56 @@ def test_a_long_credit_stays_on_one_line(shape, card):
     assert wrap == "nowrap" and wide <= room*.95 and size >= 12
 
 
-CREDITS = [    # what the plan holds, then what is printed
-    ("\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive", "\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive"),
-    ("\u201cRainwater\u201d by A. Person, CC BY 3.0, via example.org", "\u201cRainwater\u201d by A. Person, CC BY 3.0, via example.org"),
-    ("https://www.example.org/news/story-1.html", "example.org"),
-    ("https://example.org/a/b \u00b7 upscaled", "example.org \u00b7 upscaled"),
-    ("A. Person / Example Archive", "A. Person / Example Archive"),
+LONG = "\u201cRainwater\u201d by A. Person, CC BY-SA 4.0, via Example Archive"
+CREDITS = [    # the plan's credit, the picture's own address, the site, the line as printed
+    (LONG, "", "", LONG),
+    ("A. Person / Example Archive", "", "", "A. Person / Example Archive"),
+    ("A.Person/Agency", "", "", "A.Person/Agency"),
+    ("rain.jpg by J.R. Smith, U.S. Navy, St. Louis, CC BY 4.0", "", "", "rain.jpg by J.R. Smith, U.S. Navy, St. Louis, CC BY 4.0"),
+    ("rain.jpg/J.R. Smith, CC BY 4.0", "", "", "rain.jpg/J.R. Smith, CC BY 4.0"),
+    ("Rain by A. Person, via example.org", "", "", "Rain by A. Person, via example.org"),
+    ("photo by A, http://ww, CC BY 4.0", "", "", "photo by A, http://ww, CC BY 4.0"),
+    ("Jos\u00e9 \u674e \u00b7 upscaled", "", "", "Jos\u00e9 \u674e \u00b7 upscaled"),
+    ("", "", "", ""), ("upscaled", "", "", "upscaled"),
+    # an address is cut to its site, and nothing around it is lost
+    ("https://www.example.org/news/story-1.html", "", "example.org", "example.org"),
+    ("https://example.org/a/b \u00b7 upscaled", "", "example.org", "example.org \u00b7 upscaled"),
+    ("example.org/news/1 \u00b7 upscaled", "", "example.org", "example.org \u00b7 upscaled"),
+    ("example.org", "", "example.org", "example.org"),
+    ("https://example.org?photo=42", "", "example.org", "example.org"),
+    ("https://example.org:8080/a", "", "example.org", "example.org"),
+    ("https://example.org/a\u00b7J.R. Smith, CC BY 4.0", "", "example.org", "example.org\u00b7J.R. Smith, CC BY 4.0"),
+    ("Photo (https://example.org/a), CC BY 4.0", "", "example.org", "Photo (example.org), CC BY 4.0"),
+    ("Photo, https://example.org/Rain_(cropped).jpg, CC BY 4.0", "", "example.org", "Photo, example.org, CC BY 4.0"),
+    ("Photo (https://example.org/Rain_(cropped)), CC BY 4.0", "", "example.org", "Photo (example.org), CC BY 4.0"),
+    ("https://example.org/a,https://other.net/b", "", "example.org", "example.org,other.net"),
+    ("https://example.org/a, https://www.other.net/b \u00b7 upscaled", "", "example.org", "example.org, other.net \u00b7 upscaled"),
+    ("https://m\u00fcnchen.de/bild", "", "m\u00fcnchen.de", "m\u00fcnchen.de"),
+    ("https://\u4f8b\u5b50.\u4e2d\u56fd/\u7167\u7247", "", "\u4f8b\u5b50.\u4e2d\u56fd", "\u4f8b\u5b50.\u4e2d\u56fd"),
+    ("https://example.xn--p1ai/a", "", "example.xn--p1ai", "example.xn--p1ai"),
+    # the address the picture came from goes first, unless the credit names that site
+    (LONG, "https://www.example.com/a", "example.com", f"example.com \u00b7 {LONG}"),
+    ("By Ada, notexample.com", "https://example.com/a", "example.com", "example.com \u00b7 By Ada, notexample.com"),
+    ("By Ada, example.com.au", "https://example.com/a", "example.com", "example.com \u00b7 By Ada, example.com.au"),
+    ("By Ada, Example.com.", "https://example.com/a", "example.com", "By Ada, Example.com."),
+    ("", "example.com/a", "example.com", "example.com"),
 ]
 
 
+@pytest.mark.parametrize("credit,address,site,printed", CREDITS)
+def test_a_credit_keeps_every_name_and_license(credit, address, site, printed):
+    assert render.credit_line(credit, address) == (site, printed)
+
+
 @pytest.mark.parametrize("card", [True, False])
-@pytest.mark.parametrize("credit,printed", CREDITS)
-def test_a_credit_is_printed_whole(credit, printed, card):
+@pytest.mark.parametrize("credit,address", [(LONG, ""), (LONG, "https://example.com/a")])
+def test_the_scene_prints_the_credit_line(credit, address, card):
     shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
-    for found, want in ((render.site(credit), printed), ("example.com", f"example.com \u00b7 {printed}")):
-        value = clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={
-            "v1": {"src": "v.jpg", "w": 1400, "h": 1400, "card": card, "credit": credit, "domain": found}})
-        got = scene(value, "await window.seek(4); console.log(JSON.stringify($('credit').textContent));")
-        assert got == ("Source: " if card and found else "") + want
-
-
-@pytest.mark.parametrize("text,want", [
-    ("CC BY-SA 4.0", ""), ("NASA/JSC", ""), ("photo by A. Person, CC BY 2.5", ""), ("", ""),
-    ("https://www.example.co.uk/a.html", "example.co.uk"), ("Example (example.org), CC BY 4.0", "example.org")])
-def test_a_license_version_is_not_a_website(text, want):
-    assert render.site(text) == want
+    site, line = render.credit_line(credit, address)
+    value = clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={
+        "v1": {"src": "v.jpg", "w": 1400, "h": 1400, "card": card, "credit": credit, "domain": site, "creditLine": line}})
+    got = scene(value, "await window.seek(4); console.log(JSON.stringify($('credit').textContent));")
+    assert got == ("Source: " if card and site else "") + line
 
 
 def test_a_logo_under_the_captions_sits_below_the_credit():

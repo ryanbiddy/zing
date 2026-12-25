@@ -430,10 +430,45 @@ def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] |
     return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
 
 
-def site(text: str) -> str:
-    """The website named in ``text``, or "". A version such as the 4.0 in "CC BY 4.0" is not one."""
-    match = re.search(r"(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b", text, re.I)
-    return match[1] if match else ""
+# An address someone wrote out: it ends at a space, a " · " mark or the next address.
+ADDRESS = re.compile(r"(?:https?://(?:www\.)?|www\.)([^\s/?#·,;()]+)((?:(?![,;]?https?://)[^\s·])*)", re.I)
+# A credit that is nothing but a site, as in "example.org/news/1". Lower case, or it could be "A.Person/Agency".
+ONLY_SITE = re.compile(r"((?:[^\W_A-Z][^\W_A-Z-]*(?:-+[^\W_A-Z-]+)*\.)+(?:xn--[a-z0-9-]+|[^\W\d_A-Z]{2,}))(?:[/?#]\S*)?")
+
+
+def credit_line(credit: str, address: str = "") -> tuple[str, str]:
+    """The website a picture came from, or "", and its credit as printed.
+
+    Only a written-out web address is shortened, to its site. Every other word is kept as it is:
+    a license asks for the author, and "4.0", "rain.jpg" or "J.R. Smith" is not a site."""
+    found = []
+
+    def shorten(match):
+        host, rest = match[1].split(":")[0].rstrip("."), match[2]
+        if "." not in host:
+            return match[0]
+        kept = rest                         # a closing bracket or comma belongs to the sentence, not the address
+        while kept and (kept[-1] in ".,;:!'\"\u201d\u2019" or kept[-1] == ")" and kept.count(")") > kept.count("(")
+                        or kept[-1] == "]" and kept.count("]") > kept.count("[")):
+            kept = kept[:-1]
+        found.append(host)
+        return host + rest[len(kept):]
+
+    text, mark, upscaled = credit.strip().partition(" \u00b7 upscaled")
+    if whole := ONLY_SITE.fullmatch(text):
+        text = whole[1]
+        found.append(text)
+    else:
+        text = ADDRESS.sub(shorten, text)
+    text += mark + upscaled
+    if address:
+        source = ADDRESS.match(address.strip()) or re.match(r"([^\s/?#]+)", address.strip())
+        name = source[1].split(":")[0].rstrip(".") if source else ""
+        if "." in name:
+            if not re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", text, re.I):
+                text = " \u00b7 ".join(filter(None, (name, text)))
+            return name, text
+    return (found[0] if found else ""), text
 
 
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
@@ -556,7 +591,8 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if v.get("page", vid in pages and v.get("fit") == "contain"):
             visuals[vid]["page"] = True
         if theme.get("look"):
-            visuals[vid].update(card=bool(card), domain=site(v.get("source_url") or v.get("url") or credit))
+            domain, line = credit_line(credit, v.get("source_url") or v.get("url") or "")
+            visuals[vid].update(card=bool(card), domain=domain, creditLine=line)
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
     if theme.get("look") == "newsroom":
