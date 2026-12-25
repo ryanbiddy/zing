@@ -1,0 +1,160 @@
+"""`zing fonts fetch` against a real local server that fails in the ways a font host does."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import socketserver
+import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import URLError
+
+import pytest
+
+from myzing.fonts import command, library
+
+BODIES = {
+    "/one.ttf": b"first font " * 4000,
+    "/one.txt": b"first license",
+    "/two.ttf": b"second font " * 4000,
+    "/two.txt": b"second license",
+}
+
+
+class FontServer(ThreadingHTTPServer):
+    """Answers each path from its plan, one step per request; the last step repeats."""
+
+    daemon_threads = True
+
+    def __init__(self):
+        self.plans, self.requests = {}, []
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server_address[1]}"
+
+    def server_bind(self):  # skip HTTPServer's reverse name lookup, which stalls on macOS
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        seen = self.server.requests.count(self.path)
+        self.server.requests.append(self.path)
+        plan = self.server.plans.get(self.path, ["ok"])
+        step, body = plan[min(seen, len(plan) - 1)], BODIES[self.path]
+        self.close_connection = True
+        if step == "no answer":
+            return
+        if isinstance(step, int):
+            self.send_response(step)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        if step == "drop chunked":
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"%x\r\n" % len(body) + body[: len(body) // 2])
+            return
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write({"ok": body, "drop": body[: len(body) // 2], "drop at start": b"",
+                          "wrong bytes": b"x" * len(body)}[step])
+
+
+@pytest.fixture
+def server(monkeypatch):
+    with FontServer() as httpd:
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
+        monkeypatch.setattr(library, "manifest", lambda: {"version": 1, "fonts": [
+            dict(id=name, family=f"Family {name.title()}", bundled=False, weights=[None], license="OFL-1.1",
+                 file=f"{name}.ttf", license_file="LICENSE.txt",
+                 url=f"{httpd.url}/{name}.ttf", license_url=f"{httpd.url}/{name}.txt",
+                 sha256=hashlib.sha256(BODIES[f"/{name}.ttf"]).hexdigest(),
+                 license_sha256=hashlib.sha256(BODIES[f"/{name}.txt"]).hexdigest())
+            for name in ("one", "two")]})
+        yield httpd
+        httpd.shutdown()
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    seen = []
+    monkeypatch.setattr(library, "sleep", seen.append, raising=False)
+    return seen
+
+
+def fetch(workspace, *extra):
+    return command.run(["fetch", "--all", "--workspace", str(workspace), *extra])
+
+
+def saved(workspace):
+    return {path.relative_to(workspace / "fonts").as_posix()
+            for path in (workspace / "fonts").rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize("failure", [503, 500, "drop", "drop at start", "drop chunked", "no answer"])
+def test_a_failure_that_clears_does_not_stop_the_fetch(tmp_path, server, waits, capsys, failure):
+    server.plans = {"/one.ttf": [failure, failure, "ok"], "/two.txt": [failure, "ok"]}
+    assert fetch(tmp_path, "--json") == 0
+    out, err = capsys.readouterr()
+    assert [row["available"] for row in json.loads(out)["fonts"]] == [True, True]
+    assert (tmp_path / "fonts/one/one.ttf").read_bytes() == BODIES["/one.ttf"]
+    assert saved(tmp_path) == {"one/one.ttf", "one/LICENSE.txt", "two/two.ttf", "two/LICENSE.txt"}
+    assert waits == [1, 2, 1]
+    assert "Family One font (one)" in err and "trying again in 1 s" in err
+
+
+@pytest.mark.parametrize("failure", [503, "drop", "drop chunked", "no answer"])
+def test_a_failure_that_stays_names_the_font_and_keeps_the_rest(tmp_path, server, waits, capsys, failure):
+    server.plans = {"/two.ttf": [failure]}
+    assert fetch(tmp_path) == 1
+    message = capsys.readouterr().out
+    assert "Family Two font (two)" in message and f"{server.url}/two.ttf" in message
+    assert "after 5 tries" in message and "run the same zing fonts fetch command again" in message
+    assert server.requests.count("/two.ttf") == 5 and waits == [1, 2, 4, 8]
+    assert saved(tmp_path) == {"one/one.ttf", "one/LICENSE.txt"}  # nothing half-written for "two"
+    assert [row["status"] for row in library.inventory(tmp_path)] == ["fetched", "not fetched"]
+
+    server.plans, server.requests = {}, []
+    assert fetch(tmp_path) == 0
+    assert server.requests == ["/two.ttf", "/two.txt"]
+
+
+@pytest.mark.parametrize("status", [404, 403, 410])
+def test_a_missing_file_is_asked_for_once(tmp_path, server, waits, capsys, status):
+    server.plans = {"/one.ttf": [status]}
+    assert fetch(tmp_path) == 1
+    message = capsys.readouterr().out
+    assert "Family One font (one)" in message and f"{server.url}/one.ttf" in message
+    assert str(status) in message and "after 1 try:" in message
+    assert server.requests == ["/one.ttf"] and waits == []
+    assert saved(tmp_path) == set()
+
+
+def test_wrong_bytes_are_refused_without_another_try(tmp_path, server, waits, capsys):
+    server.plans = {"/one.txt": ["wrong bytes"]}
+    assert fetch(tmp_path) == 1
+    message = capsys.readouterr().out
+    assert "SHA-256 mismatch: one license" in message and f"{server.url}/one.txt" in message
+    assert server.requests == ["/one.ttf", "/one.txt"] and waits == []
+    assert saved(tmp_path) == set()
+
+
+def test_a_bad_certificate_is_not_tried_again(tmp_path, server, waits, monkeypatch):
+    calls = []
+
+    def refuse(url, **kwargs):
+        calls.append(url)
+        raise URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(library, "urlopen", refuse)
+    with pytest.raises(OSError, match="Family One font .*certificate verify failed"):
+        library.fetch(["one"], tmp_path)
+    assert len(calls) == 1 and waits == []

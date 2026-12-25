@@ -13,6 +13,8 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Try a font download again when the server has an error or the connection
+  drops. If it still fails, `zing fonts fetch` names the font and the address.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep

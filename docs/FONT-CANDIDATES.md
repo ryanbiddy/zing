@@ -24,6 +24,12 @@ search system fonts or download missing files. Match reuses the saved geometry
 and media; it does not rerun OCR or change the breakdown's judgment. The media
 SHA-256 must agree with the geometry's recorded hash.
 
+If the font host has a server error or the connection drops, fetch waits and
+tries that file again, up to five times over about 15 seconds. It does not
+retry a missing file (404) or a file whose hash is wrong. When it gives up it
+names the font and the address. Fonts it already saved are kept, so run the
+same command again to get the rest.
+
 ## Library and provenance
 
 Anton and IBM Plex Sans are bundled. The remaining files are cached under
