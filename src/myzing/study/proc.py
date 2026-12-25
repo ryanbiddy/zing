@@ -13,6 +13,15 @@ import threading
 from contextlib import contextmanager
 
 
+# Exclude reference-following formats (concat, HLS, DASH, SDP, image2, ...),
+# even when a playlist has been renamed to an allowed media extension.
+MEDIA_DEMUXERS = (
+    "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegvideo,mpegts,"
+    "asf,flv,ogg,mxf,mp3,wav,aac,flac,aiff,"
+    "caf,au,w64,ac3,eac3,amr,ape,wv,tta,h264,hevc,m4v,ivf,gif"
+)
+
+
 class MediaError(RuntimeError):
     """A study step failed in a way the user must hear about honestly."""
 

@@ -9,6 +9,7 @@ from statistics import median
 
 from myzing.contracts import Record
 from myzing.audio import analyze
+from myzing.study.proc import MEDIA_DEMUXERS
 from .ducking import DEFAULT_SPEECH_TO_MUSIC_LU
 
 
@@ -240,7 +241,8 @@ def probe_duration(path):
     if not probe:
         return None
     try:
-        out = subprocess.run([probe, "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries",
+        out = subprocess.run([probe, "-v", "error", "-protocol_whitelist", "file,pipe",
+                              "-format_whitelist", MEDIA_DEMUXERS, "-show_entries",
                               "format=duration", "-of", "default=nokey=1:noprint_wrappers=1", str(path)],
                              capture_output=True, text=True, timeout=30, check=False).stdout.strip()
         value = float(out)
