@@ -11,12 +11,15 @@ from test_mcp_stdio import EXPECTED_TOOLS
 pytest.importorskip("mcp", reason='mcp SDK not installed (pip install "myzing[mcp]")')
 
 READ_ONLY = {
+    "creative_library", "creative_catalog", "creative_status", "creative_find",
+    "creative_packet", "creative_patterns", "creative_sounds",
     "brief_questions", "factory_prompt", "factory_status", "get_frames", "get_profile",
     "get_prompt", "list_breakdowns", "list_presets", "list_profiles", "meme_check",
     "meme_ideas", "meme_templates", "music_check", "zing_moments", "story_check", "story_status", "cover_check",
     "lesson_check", "lesson_status",
 }
 OPEN_WORLD = {
+    "creative_catalog", "creative_study", "creative_sources", "creative_player",
     "factory_run", "match_start", "meme_render", "setup_taste", "study_uoink_item",
     "study_video", "zing_explain", "zing_studio_run", "story_build", "lesson_build",
 }

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from myzing import local_http
 from myzing.factory import judge, pipeline, serve
 from myzing.factory.tools import FactoryError
 
@@ -124,7 +125,7 @@ def test_request_at_idle_deadline_finishes_before_the_next_idle_period(dashboard
     now = [0.0]
     parsing, parsed, allow_parse = threading.Event(), threading.Event(), threading.Event()
     acting, allow_action, polling = threading.Event(), threading.Event(), threading.Event()
-    monkeypatch.setattr(serve, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(local_http, "time", SimpleNamespace(monotonic=lambda: now[0]))
     original_handler, handle_request = serve.handler, serve.ThreadingHTTPServer.handle_request
     result = {"saved": "x", "text": "x" * 4096}
 

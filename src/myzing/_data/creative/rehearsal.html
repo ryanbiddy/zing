@@ -1,0 +1,116 @@
+<style>
+#cue-rehearsal{box-sizing:border-box;background:#111a26;color:#fff6ed;width:min(880px,96vw);max-width:96vw;max-height:96svh;padding:clamp(14px,4vw,34px);border:0;border-radius:14px;overflow-wrap:anywhere}
+#cue-rehearsal[open]{display:flex;flex-direction:column;min-height:min(72svh,615px)}
+#cue-rehearsal::backdrop{background:#080f19e0}
+#cue-rehearsal :focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
+#cue-rehearsal strong{color:#ffd23f;font-size:17px}
+#cue-rehearsal button{margin:0;padding:9px 13px;font:inherit;font-size:15px;font-weight:680;min-height:44px;color:#fff6ed;background:#111a26;border:1px solid #9aaec5;border-radius:8px;cursor:pointer}
+#cue-rehearsal button:hover{text-decoration:underline}
+#cue-rehearsal button:disabled{cursor:default;opacity:.5;text-decoration:none}
+#cue-steps[hidden]{display:none}
+#cue-steps{margin-bottom:6px}
+#cue-rehearsal .cue-primary,#cue-rehearsal button[aria-pressed=true]{background:#ffd23f;color:#111a26;border-color:#ffd23f}
+.cue-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+#cue-card{padding:clamp(12px,2.4vh,24px) 0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
+#cue-timing{font-size:15px;font-weight:650;color:#ffd23f;margin:0 0 6px;font-variant-numeric:tabular-nums}
+#cue-camera,#cue-sound{font-size:clamp(14px,2.25vw,18px);line-height:1.35;color:#cbd2da;margin:9px 0 0}
+#cue-card p:empty{display:none}
+#cue-now{font-size:clamp(20px,4vw,32px);color:#fff6ed;font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:0}
+#cue-words{font-size:clamp(30px,6vw,62px);line-height:1.12;font-weight:780;letter-spacing:-.03em;margin:14px 0}
+#cue-doing{font-size:clamp(17px,3vw,25px);line-height:1.35;margin:0}
+#cue-upcoming{font-size:16px;color:#cbd2da;margin:16px 0 0}
+#cue-clock{width:100%;height:8px;accent-color:#ffd23f;display:block;margin-block:8px 16px}
+@media(max-width:550px){#cue-rehearsal button{font-size:14px;padding:7px 8px}.cue-controls{gap:6px}}
+@media(max-width:380px){
+ #cue-transport{display:grid;grid-template-columns:1.45fr .86fr 1.13fr}
+ #cue-transport button{min-width:0;padding-inline:3px}
+}
+@media(max-height:660px) and (max-width:559px){
+ #cue-rehearsal{padding:10px 12px}#cue-card{padding:8px 0}
+ #cue-words{font-size:26px;margin:9px 0}#cue-upcoming{margin-top:9px}
+ #cue-clock{margin-block:4px 10px}
+}
+@media(max-height:540px) and (min-width:560px){
+ #cue-rehearsal[open]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(0,1fr) auto auto;column-gap:10px;align-items:center;height:96svh;min-height:0;padding:10px 14px}
+ #cue-rehearsal>.cue-controls:first-child{display:contents}
+ #cue-take{grid-area:1/1}#cue-close{grid-area:1/3}
+ #cue-steps{grid-area:1/2;margin:0}
+ #cue-rehearsal button{padding:7px 9px;font-size:14px}
+ #cue-card,#cue-transport,#cue-clock{grid-column:1/-1}
+ #cue-card{align-self:stretch;min-height:0;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:20px;padding:10px 0}
+ #cue-now{font-size:20px}#cue-words{font-size:clamp(23px,4.4vw,36px);margin:8px 0 0}
+ #cue-doing{font-size:17px}#cue-camera,#cue-sound,#cue-upcoming{font-size:14px;margin-top:6px}
+ #cue-clock{margin-block:4px 10px}
+}
+@media print{#cue-rehearsal[open]{display:none}}
+</style>
+<dialog id="cue-rehearsal" aria-labelledby="cue-take">
+  <div class="cue-controls"><strong id="cue-take"></strong><button id="cue-close">Close</button></div>
+  <div id="cue-card" aria-live="polite" aria-atomic="true">
+    <div><p id="cue-timing"></p><h2 id="cue-now"></h2><p id="cue-words"></p></div>
+    <div><p id="cue-doing"></p><p id="cue-sound"></p><p id="cue-camera"></p><p id="cue-upcoming"></p></div>
+  </div>
+  <div id="cue-steps" class="cue-controls" hidden>
+    <button id="cue-prev">← Previous beat</button><button id="cue-next">Next beat →</button>
+  </div>
+  <progress id="cue-clock" aria-label="Rehearsal time"></progress>
+  <div class="cue-controls" id="cue-transport">
+    <button class="cue-primary" id="cue-play">Start count-in</button>
+    <button id="cue-restart">Restart</button><button id="cue-mirror" aria-pressed="false">Mirror text</button>
+  </div>
+</dialog>
+<script>
+(()=>{
+const $=id=>document.getElementById('cue-'+id);
+let current,elapsed,origin,frame=0,mark='',fps;
+function beatAt(sec){
+ const i=current.beats.findIndex(b=>sec*fps+1e-7<b.end_frame);
+ return i<0?current.beats.length:i;
+}
+function stage(sec,idle=false){
+ $('clock').value=Math.max(0,sec);
+ const i=beatAt(sec);
+ const k=idle?'idle':sec<0?'count'+Math.ceil(-sec):String(i);if(mark===k)return;mark=k;
+ $('prev').disabled=i===0;$('next').disabled=i>=current.beats.length-1;
+ const b=current.beats[i];
+ const duration=b?(b.end_frame-(current.beats[i-1]?.end_frame||0))/fps:0;
+ $('timing').textContent=b?'Beat '+b.number+' · '+duration.toFixed(2)+' s':'';
+ $('now').textContent=idle?'Get in position':sec<0?'Get in position · '+Math.ceil(-sec):b?b.title:'Cut';
+ $('words').textContent=b?.line||'';
+ $('doing').textContent=b?.action||'Check the ending before moving on.';
+ $('sound').textContent=b?.sound?'Sound · '+b.sound:'';
+ $('camera').textContent=b?.camera?'Camera · '+b.camera:'';
+ $('upcoming').textContent=sec<0?'First · '+current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
+ $('card').scrollTop=0;
+}
+function tick(){
+ elapsed=(performance.now()-origin)/1000;
+ if(elapsed>=current.required){frame=0;stage(current.required+1);$('play').textContent='Again';return}
+ stage(elapsed);frame=requestAnimationFrame(tick);
+}
+function stop(){cancelAnimationFrame(frame);frame=0}
+function reset(){stop();elapsed=-3;mark='';$('clock').max=current.required;stage(elapsed,true);$('play').textContent='Start count-in'}
+function step(delta){
+ const target=beatAt(elapsed)+delta;
+ if(!current.beats[target])return;
+ stop();elapsed=(current.beats[target-1]?.end_frame||0)/fps;stage(elapsed);
+ $('play').textContent='Play from here';
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+window.rehearseTake=(take,rate)=>{
+ current=take;fps=rate;
+ $('steps').hidden=take.beats.length<2;
+ $('take').textContent='Take '+String(take.take).padStart(2,'0')+' · '+take.required.toFixed(2)+' s'+($('steps').hidden?'':' · '+take.beats.length+' beats');
+ reset();$('rehearsal').showModal();$('play').focus();
+};
+$('play').onclick=()=>{
+ if(frame){stop();$('play').textContent='Resume';return}
+ if(elapsed>=current.required)reset();
+ origin=performance.now()-elapsed*1000;$('play').textContent='Pause';tick();
+};
+$('restart').onclick=reset;
+$('close').onclick=()=>$('rehearsal').close();$('rehearsal').onclose=stop;
+$('mirror').onclick=()=>{const on=$('mirror').getAttribute('aria-pressed')!=='true';$('mirror').setAttribute('aria-pressed',on);$('card').style.transform=on?'scaleX(-1)':''};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&frame)$('play').click()});
+})();
+</script>

@@ -2,7 +2,17 @@
 
 <!-- mcp-name: io.github.ryanbiddy/zing -->
 
-**Give it a long episode. Get back a pack of Shorts, each with a receipt.**
+**Cut Shorts from a recording or plan a video you’ll film yourself.**
+
+| What do you want to make? | Start in `zing studio` | What you get |
+| --- | --- | --- |
+| A Short from my episode | Choose **7** and open the video. | Captioned clips to review, each with a list of edits and sources. |
+| A video of my own | Choose **8** and try an example or bring a reference. | An editable script, camera directions and a timed rehearsal. You film the takes. |
+
+Already saved a line in Uoink? Choose **Plan my version** in its reader.
+Uoink supplies the exact moment. Zing and your assistant turn it into
+three ideas you can edit. A timed transcript is enough for this step.
+You can also start in Zing with a local video and skip Uoink entirely.
 
 Zing is a free, local clipping factory that runs in your terminal and that AI
 agents can drive. Point it at a podcast, a talk or an interview. It finds the
@@ -14,15 +24,19 @@ changed the meaning. Zing opens a review page on your machine. Nothing is posted
 
 It can also match your clips to a reference video's style and make memes from
 your photos. Measurement and rendering run on your machine; your AI supplies the
-judgment through the CLI or **55 MCP tools**. No Zing API key needed. Needs
+judgment through the CLI or **78 MCP tools**. No Zing API key needed. Needs
 Python, FFmpeg and, for the factory, Node.js 20+.
 
 ## Start here: zing studio
 
-Run `zing studio` and pick "Turn a long episode into Shorts" for a podcast episode.
-Pick a reference match for your own clips.
-The episode path opens a review page. Press Run to make captioned vertical clips.
-Nothing is posted.
+Run `zing studio`. For an episode, press Run on the review page to make
+captioned vertical clips. To match existing clips to a style, choose a reference match.
+
+Choose **8** to direct a launch, sketch or talking head. Try the
+[park launch or one-take sketch](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md#try-a-shoot-before-collecting-references).
+Zing draws the shots, times the lines and checks your recordings for
+missing beats. Choose **Phone rehearsal** to take your latest lines with you.
+You can start with an empty library.
 
 ## Get started
 
@@ -163,6 +177,7 @@ folder; no Zing plugin marketplace or skill-install command is shipped here.
 | Explain how a video was made | [Explain](https://github.com/ryanbiddy/zing/blob/main/docs/EXPLAIN.md): `zing explain reference.mp4 --out ./style-card`; measured JSON, plain English, phone-readable PNG and a reusable recipe. Add `--against draft.mp4` to compare. |
 | Match a reference with your clips | [Match](https://github.com/ryanbiddy/zing/blob/main/docs/MATCH.md): `zing match reference.mp4 --clips ./clips --out ./project --brief brief.json`; resumable A/B/C rendering, full decode, PNGs and measured reports. |
 | Find short cuts inside source clips | [Source map](https://github.com/ryanbiddy/zing/blob/main/docs/SOURCE-MAP.md): confirmed extra boundaries for planning, with frame evidence and unchanged public study shots. |
+| Study a sketch or launch film | [Creative library](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md) · Open `zing creative live` to follow public sources or add `--shelf "path to a Uoink shelf"` for new saves. Replay jokes, find shots with X posts and turn your references into a storyboard. |
 | Study and direct footage | [Direct flow](https://github.com/ryanbiddy/zing/blob/main/docs/DIRECT-FLOW.md): measured cuts, words, OCR, raw keeper candidates and agent judgment; `--transitions` opts into transition detector v6. |
 | Compare worked and under-performing Shorts | [Playbook](https://github.com/ryanbiddy/zing/blob/main/docs/PLAYBOOK.md): channel-relative cohorts, local measurements, blind Gemini notes and versioned contrast statistics. |
 | Inventory a project | [Project inventory](https://github.com/ryanbiddy/zing/blob/main/docs/PROJECT-INVENTORY.md): stable asset IDs, hashes, probes, provenance and rescans. |
@@ -192,7 +207,7 @@ folder; no Zing plugin marketplace or skill-install command is shipped here.
 | Improve vertical drafts | [CLIPQ2](https://github.com/ryanbiddy/zing/blob/main/docs/CLIPQ2.md): close-shot gates, sampled caption bands, display-only stutter cleanup, and NASA re-plan instructions. |
 | Choose and place music | [Music advice and editing](https://github.com/ryanbiddy/zing/blob/main/docs/MUSIC.md): local track checks, beat-aware cuts, drop alignment and measured speech ducking. |
 | Make a concept lesson | [Lessons](https://github.com/ryanbiddy/zing/blob/main/docs/LESSON.md) walks through planning a sourced explanation, checking each line and building a narrated video. |
-| Connect an AI or Uoink | [Connect](https://github.com/ryanbiddy/zing/blob/main/docs/CONNECT.md): 55 MCP tools, prompt pack, local stdio and optional suite integration. |
+| Connect an AI or Uoink | [Connect](https://github.com/ryanbiddy/zing/blob/main/docs/CONNECT.md): 78 MCP tools, prompt pack, local stdio and optional suite integration. |
 | Check MCP compatibility | [MCP SDK 2](https://github.com/ryanbiddy/zing/blob/main/docs/MCP-SDK2.md): legacy and modern stdio, wire fixtures and regeneration. |
 | Check installed capabilities | [Doctor](https://github.com/ryanbiddy/zing/blob/main/docs/DOCTOR.md): optional runtimes, verified models and remedies. |
 | Install, develop and test | [Developer guide](https://github.com/ryanbiddy/zing/blob/main/docs/DEVELOPER-GUIDE.md): setup, rendering paths and tests. |
@@ -278,6 +293,13 @@ approach. Zing works standalone with local files.
 Uoink 3.16.0 and later has a "Make a Short with Zing" button in its reader.
 It shows only when Zing is installed and opens the saved item with
 `zing from-uoink`. See [Hand-off with Uoink](https://github.com/ryanbiddy/zing/blob/main/docs/UOINK-MEMORY.md#hand-off-with-uoink).
+
+To film your own take, open a pin or choose **Plan my version** in a
+compatible Uoink reader. Pick the line you meant, tell Zing who and what
+you can film, then compare three pitches. Edit one and rehearse it with
+camera and sound cues. A timed transcript is enough to start. See
+[Direct a shoot](https://github.com/ryanbiddy/zing/blob/main/docs/CREATIVE.md#start-with-the-second-time-someone-says-a-line)
+for the local model, assistant, CLI and MCP paths.
 
 Suite-aware commands may make loopback HTTP calls to a local Uoink helper for
 peer health, retained media, corpus notes and engagement. Zing never puts the

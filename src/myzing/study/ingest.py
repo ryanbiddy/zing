@@ -109,6 +109,7 @@ def ingest(
     handoff: dict[str, Any] | None = None,
     ref_start=None, ref_end=None, reference_range=None,
     analysis_seconds=None, analysis_max_side=None,
+    local_file_only: bool = False,
 ) -> IngestResult:
     """Workspace routing is storage's job (ContextVar pin via
     use_workspace); ingest never carries roots around.
@@ -141,6 +142,8 @@ def ingest(
     dest.mkdir(parents=True, exist_ok=True)
     selecting = any(v is not None for v in (ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side))
     in_place = not is_url(source) and os.environ.get("ZING_LOCAL_MEDIA_IN_PLACE") == "1"
+    if local_file_only and (is_url(source) or selecting or in_place):
+        raise MediaError("Choose a complete local file that can be staged before analysis.")
 
     if is_url(source):
         # Keep the original download separate from the canonical studied media.
@@ -186,6 +189,12 @@ def ingest(
             provenance["reference_range"] = selection
             if selection["analysis_limited"]:
                 warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
+    if local_file_only:
+        # Validate the actual private copy before any other reader opens it.
+        # A playlist renamed to .mp4 is not a self-contained recording.
+        from myzing.project.probe import probe_file
+        checked = probe_file(media)
+        probed = {"streams": checked.streams, "format": checked.format}
     if probed is None:
         probed = probe(media)
     vstream = _video_stream(probed, media)

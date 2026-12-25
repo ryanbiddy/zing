@@ -1,6 +1,6 @@
 # MCP surface
 
-The current server has 55 tools. Inspect the connected client's tool schemas for
+The current server has 78 tools. Inspect the connected client's tool schemas for
 arguments and defaults; a client may prefix these names. Do not replace real
 tool calls with invented CLI commands. `zing serve-mcp --print-config` prints
 absolute interpreter paths for setup; launch the server on the media's machine.
@@ -15,7 +15,20 @@ client's SDK to supply them. There is no HTTP MCP endpoint.
 | Tools | Purpose |
 |---|---|
 | `zing_studio` | Stateless front door: path and answers so far to the next evidence-backed question or a plan. |
-| `zing_studio_run` | Confirmed a/b/d/f plans start a job to poll by project; cancel=true stops an owned job. Path g creates a factory project and returns calls to factory_run and factory_status. It starts no browser server. |
+| `zing_studio_run` | Poll a confirmed job by project. Path g creates a factory project. Path h starts Creative. An example or library returns immediately. Poll for a study or pickup report. |
+| `creative_example` | Start with park, mugs or presenter. Adapt the returned script without a reference library. |
+| `creative_library`, `creative_find` | List films and search for precise techniques, spoken words or screen text. Follow the next offset for more. |
+| `creative_catalog`, `creative_study` | Ask before fetching a public listing or downloading a film. A local Uoink item folder needs no peer. |
+| `creative_sync`, `creative_sources` | Scan selected shelves once or manage public follows. Confirm each feed change or check. Mirroring new social URLs to Uoink requires separate permission. |
+| `creative_player`, `creative_status` | Build offline pages or confirm a live session. Poll jobs until done, failed or interrupted. An open player can be stopped with its job ID. |
+| `creative_packet`, `creative_review` | Read the overview and individual sections. Include the source hash and review revision with checked notes. Append to preserve earlier work. |
+| `creative_rescan`, `creative_suggest` | Retry local screen OCR or draft interpretations with configured local vision. Inspect evidence before promoting a draft. |
+| `creative_sound`, `creative_sounds` | Save a credit, detect possible cues or compare recent use of an exact sound ID in the local library. |
+| `creative_brainstorm` | Request a brief, then repeat the inputs with the same revision and a schema-matching answer. The optional local model runs as a job. |
+| `creative_plan`, `creative_prepare` | Create a shoot from a directed board or checked moments. Check take lengths and export shape. Report pickups and crop or audio warnings. |
+| `creative_assemble` | Bind your recordings, one per take. Send the resulting EDL to `render_edl` and poll `get_render`. |
+| `creative_rate`, `creative_learn` | Save an explicit keep or skip, or apply a player export. |
+| `creative_outcome`, `creative_patterns` | Record a comparable percentage and baseline for a plan, or compare technique counts and outcomes. Avoid causal claims. |
 | `zing_explain` | Write a style card and reusable recipe; optional draft comparison. Paths/metadata only, local models; offline=false requires explicit URL download consent. |
 | `zing_status` | Doctor summary, stored breakdowns and study job status. |
 | `study_video` | Start a background study of a local file or authorized URL. |
@@ -166,8 +179,8 @@ Use `inspect_timeline(video=..., edl=..., out=..., around=2, radius=0.5)` for an
 output-time cut. Omit the range to center rows on internal EDL cuts.
 Verify an image was created and inspect its pixels before claiming visual review.
 
-There are no MCP equivalents here for project scanning, assembly, color matching,
-audio analysis, layout planning or font matching. Use the real CLI where
+Use the CLI for general project scanning, color matching,
+layout planning or font matching where
 available. The HyperFrames sidecar has no standalone MCP tool; `render_edl`
 accepts v2 HyperFrames captions when the local sidecar is configured.
 

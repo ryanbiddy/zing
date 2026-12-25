@@ -6,6 +6,7 @@ This is a regression guard, not a complete secret or copyright detector.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -36,6 +37,15 @@ def text_issues(text: str) -> list[tuple[int, str]]:
 
 def allowed_assets(root: Path) -> set[str]:
     allowed = set()
+    # Original AI framing sheets for the bundled Creative examples. Review
+    # replacements visually before changing either digest. No library stills.
+    for name, digest in {
+        "mugs": "d68d563bdb49b2b252b2683ba380e5c659f0c412214b0d142e295ef6a6bb6f0c",
+        "park": "9035fe8aff58e163320f1d92bb8dd7dc374f495e942feb7f2c805fdb16b78da0",
+    }.items():
+        sheet = f"src/myzing/_data/creative/{name}.webp"
+        if hashlib.sha256((root / sheet).read_bytes()).hexdigest() == digest:
+            allowed.add(sheet)
     for slug in ("landscape-big-buck-bunny", "short-daily-dweebs",
                  "raw-talking-head-korky-paul", "x-nasa-artemis-backseat-drivers"):
         folder = root / "tools/eval/real_videos" / slug

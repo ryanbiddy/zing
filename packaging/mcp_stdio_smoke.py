@@ -12,10 +12,18 @@ import os
 import queue
 import subprocess
 import sys
+from pathlib import Path
+import tempfile
 import threading
 
 
 EXPECTED_TOOLS = {
+    "creative_example", "creative_library", "creative_catalog", "creative_study",
+    "creative_status", "creative_sync", "creative_sources", "creative_find",
+    "creative_packet", "creative_review", "creative_suggest", "creative_rescan",
+    "creative_sound", "creative_sounds", "creative_rate", "creative_patterns",
+    "creative_learn", "creative_outcome", "creative_brainstorm", "creative_plan",
+    "creative_prepare", "creative_assemble", "creative_player",
     "cover_new",
     "cover_check",
     "cover_render",
@@ -206,10 +214,21 @@ def run_smoke() -> dict:
         if payload.get("ok") is not True:
             raise RuntimeError(f"zing_status returned invalid data: {payload}")
 
+        with tempfile.TemporaryDirectory(prefix="zing-first-shoot-") as folder:
+            for name in ("mugs", "park", "presenter"):
+                dest = Path(folder) / name
+                reply = client.send("tools/call", {"name": "creative_example",
+                                    "arguments": {"name": name, "out": str(dest)}})
+                if not reply or reply.get("isError") or not all(
+                        (dest / file).is_file() for file in ("storyboard.html", "rehearse.html", "plan.json")):
+                    raise RuntimeError(f"Installed Creative example failed: {name}")
+                if "Start count-in" not in (dest / "storyboard.html").read_text(encoding="utf-8"):
+                    raise RuntimeError(f"Missing storyboard rehearsal: {name}")
         return {
             "ok": True,
             "server": server,
             "tool_count": len(tools),
+            "examples": ["mugs", "park", "presenter"],
             "called": "zing_status",
         }
     finally:

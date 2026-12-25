@@ -41,6 +41,19 @@ reports progress. With `--json`, the final `result` event includes `project`
 and `page` as soon as the dashboard is ready. Keep the terminal running while
 using the page. Ctrl+C or 60 idle minutes stops the server.
 
+## Direct a shoot
+
+Choose **8** for [Zing Creative](CREATIVE.md). Try the park launch, a
+one-take mug sketch or a desk presentation. The example opens a storyboard.
+Use `shoot/rehearse.html` to practice and `shoot/Takes` for your recordings.
+Choose **8** again to check takes against `shoot/plan.json`, study a local
+video or Uoink item folder, or browse the saved library.
+
+An agent can start with `zing_studio(path="h")`. Pass the answers to
+`zing_studio_run` after confirmation. It returns paths for the example
+or library. For a study or take check, poll with the returned project.
+MCP and JSON mode leave the browser closed.
+
 ## Your first draft in 10 minutes
 
 Try this after [installation](INSTALL.md) and a successful FFmpeg check in

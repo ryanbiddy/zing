@@ -42,6 +42,13 @@ def test_scanner_rejects_tracked_coordination_even_when_missing(tmp_path, monkey
     ]
 
 
+def test_replacing_a_creative_guide_requires_new_review(monkeypatch):
+    name = "src/myzing/_data/creative/mugs.webp"
+    read = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda p: b"another picture" if p == ROOT / name else read(p))
+    assert name not in public_tree.allowed_assets(ROOT)
+
+
 def test_scanner_reports_locations_without_echoing_sensitive_values():
     value = "gh" + "p_" + "a" * 36
     assert public_tree.text_issues(value) == [(1, "credential-shaped value")]

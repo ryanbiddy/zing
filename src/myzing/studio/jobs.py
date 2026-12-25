@@ -164,15 +164,15 @@ def job(answers=None, *, confirmed=False, project=None, cancel=False):
     if step["status"] != "plan":
         raise ValueError("Studio answers are incomplete; call zing_studio for the next question.")
     a = step["answers"]
-    if a["path"] == "g":
-        from .episode import create
+    if a["path"] == "g" or a["path"] == "h" and a["creative_start"] not in ("study", "prepare"):
+        from .execute import run_confirmed
         from .models import Session, save_session
         root = Path(a["project"])
         with busy_lock(root):
-            result = create(a, step["plan"])
+            result = run_confirmed(a, locked=True)
             save_session(root, Session(answers=a, status="ready", result=result))
         return result
-    if a["path"] not in "abdf":
+    if a["path"] not in "abdfh":
         raise ValueError("Reuse the existing match_start, still_concepts/still_render or music_check tools listed in this plan.")
     root = Path(a["project"])
     root.mkdir(parents=True, exist_ok=True)
