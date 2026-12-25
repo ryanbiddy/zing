@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import median
 
 from . import source
+from .lineup import unspaced
 
 MISMATCH = ('The transcript does not match this video. Check that it is for this file. '
             'If you are sure it matches, run zing factory run "{project}" --no-sync-check '
@@ -17,7 +18,9 @@ AGREE = .45  # share of a probe's heard words found in order; two probes must al
 
 
 def tokens(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+", re.sub(r"['’]", "", text.casefold()))
+    words = re.findall(r"[^\W_]+", re.sub(r"['’]", "", text.casefold()))
+    # scripts without spaces are compared character by character, or a line would count as one word
+    return [part for word in words for part in (word if any(map(unspaced, word)) else [word])]
 
 
 def timed(rows: list[dict]) -> list[dict]:

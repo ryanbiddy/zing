@@ -336,7 +336,9 @@ def test_host_run_stops_at_the_scout_and_answers_are_validated(tmp_path):
 def test_host_run_asks_plan_and_copy_together(tmp_path, monkeypatch):
     status = project(tmp_path)
     root = Path(status["project"])
-    (root / "words.json").write_text(json.dumps(words("We built a rocket.", 1.0)), encoding="utf-8")
+    (root / "transcript.json").write_text(json.dumps([{"s": 1, "e": 2.5, "text": "We built a rocket."},
+                                                      {"s": 2.6, "e": 3.3, "text": "It flew."}]), encoding="utf-8")
+    (root / "words.json").write_text(json.dumps(words("We built a rocket. It flew.", 1.0)), encoding="utf-8")
     pipeline.answer(root, "scout", {"moments": [{"start": 1, "end": 2.5, "hook": "Rocket"}]})
 
     def fake_cut(d, media, ws, start, end):

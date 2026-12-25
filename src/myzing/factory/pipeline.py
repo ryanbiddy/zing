@@ -318,29 +318,43 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
     if not todo:
         return moments
     _checkpoint(stop)
-    words = _read(project / "words.json") or []
+    words = scout.timed(_read(project / "words.json") or [])
+    transcript = _read(project / "transcript.json") or []
     pieces = []                                     # films share spans: transcribe each stretch of the episode once
     for a, b in sorted(ab for m in todo for ab in scout.parts(m)):
         if pieces and a <= pieces[-1]["end"] + 2 * source.MARGIN:
             pieces[-1]["end"] = max(pieces[-1]["end"], b)
         else:
             pieces.append({"start": a, "end": b})
-    if not all(any(p["start"] <= w["s"] <= p["start"] + 2 for w in words)
-               and any(p["end"] - 2 <= w["e"] <= p["end"] for w in words) for p in pieces):
+    if not all(_timed(p["start"], p["end"], words, transcript) for p in pieces):
         say(f"transcribing {len(pieces)} spans for word timing")
         fresh = source.transcribe_moments(media, pieces, **({"vocab": cfg["vocab"]} if cfg.get("vocab") else {}))
         span = [(p["start"] - source.MARGIN, p["end"] + source.MARGIN) for p in pieces]
         words = sorted(fresh + [w for w in words if not any(a <= w["s"] <= b for a, b in span)], key=lambda w: w["s"])
         _write(project / "words.json", words)
     if words and cfg.get("transcript_sync", {}).get("status") == "matched":
-        transcript = _read(project / "transcript.json", [])
         for m in todo:
             error = transcript_sync.guard(transcript, words, scout.parts(m))
             if error:
                 m["timing_error"] = error
-    moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode), "snapped": True} for m in moments]
+    for i, m in enumerate(moments):
+        if not m.get("snapped") and not m.get("timing_error"):
+            try:
+                m = scout.snap(m, words, brief, mode, transcript, HAND if m.get("by") == "hand" else None)
+            except scout.Unsure as exc:                 # keep the pick as asked for; this clip stops, the others go on
+                m = {**m, "timing_error": str(exc)}
+        moments[i] = {**m, "snapped": True}
     _write(path, {**data, "moments": moments})
     return moments
+
+
+def _timed(start: float, end: float, words: list[dict], transcript: list[dict]) -> bool:
+    """Whether the saved word times cover a pick, and the speech on either side of it that its edges are checked against."""
+    def speech(rows, a, b):
+        return any(row["s"] <= b and row["e"] >= a for row in rows)
+    return (any(start <= w["s"] <= start + 2 for w in words) and any(end - 2 <= w["e"] <= end for w in words)
+            and all(speech(words, a, b) or not speech(transcript, a, b)
+                    for a, b in ((start - 2, start - .5), (end + .5, end + 2))))
 
 
 def _ranked(project: Path, cfg: dict, segments: list[dict], say) -> str | None:
@@ -680,7 +694,7 @@ def _run(project: Path, judge: Judge, *, only: set[int] | None = None, say=print
             moments = _moments(project, judge, media, cfg, say, **({"stop": stop} if stop else {}))
         except NeedsAnswer:
             return _finish(project, judge, "waiting")
-        words = _read(project / "words.json", [])
+        words = scout.timed(_read(project / "words.json", []))
         for i, m in enumerate(moments, 1):
             _checkpoint(stop)
             if only and i not in only:

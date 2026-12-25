@@ -137,7 +137,8 @@ def test_only_matched_supplied_transcripts_get_the_clip_guard(tmp_path, episode,
     else:
         cfg["transcript_sync"] = {"status": "skipped", "method": method}
     pipeline._write(root / "factory.json", cfg)
-    rendered = rendering(monkeypatch, [{**w, "w": "different"} for w in episode[2]])
+    rendered = rendering(monkeypatch, episode[2])
+    monkeypatch.setattr(transcript_sync, "guard", lambda *a: pytest.fail("only a matched transcript gets the guard"))
 
     class Pick(Answers):
         def ask(self, task, text, images=()):

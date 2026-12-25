@@ -272,6 +272,20 @@ words are heard in order, that clip fails before cutting or rendering. The
 other clips continue. This guard is skipped with `--offset`, `--no-sync-check`,
 any skipped sync check, and transcripts Zing made itself.
 
+### When a clip stops with "Could not confirm where the clip starts"
+
+A pick comes from the transcript, whose times are rough. The cut uses a second,
+slower pass that times each word. Zing lines the two up, and cuts only when both
+have the same first word, the same last word and the same words just outside.
+Otherwise the clip would start mid-sentence or lose a word, so that clip stops
+and the others go on. Nothing skips this check.
+
+The message shows what each pass has at that spot. **Trim** the clip to a line
+before or after it, then run again. Zing also stops a clip when only one pass
+has a "not" in it, when two voices overlap at an edge, and when two parts of a
+film share a line. Uploaded captions stop more clips than Zing's own transcript,
+because captions are often tidied up.
+
 ## Rights and campaign briefs
 
 ```bash

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Start and end factory clips on the words you picked. Cuts used to start up to a
+  second late and end on the first word of the next sentence. When the transcript
+  and the word timing disagree at an edge, that clip now stops and says why.
+- Keep quiet words when long pauses are removed.
+
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt

@@ -251,11 +251,12 @@ def test_word_guard_fails_only_the_mismatched_clip_and_survives_resume(tmp_path,
     for _ in range(2):
         result = pipeline.run(root, ask, say=lambda m: None)
         assert result["state"] == "done"
-        assert result["failed"] == ({} if settings else {
-            "clip01": "The words heard at 33:20 do not match the transcript. The transcript may be offset from the video."})
-    assert rendered == (["clip01", "clip02"] if settings else ["clip02"])
-    assert (root / "clip01").exists() == bool(settings)
-    assert ("clip01-plan" in ask.prompts) == bool(settings) and "clip02-plan" in ask.prompts
+        assert list(result["failed"]) == ["clip01"]
+        # without the sync check, the clip still stops: its first and last words were not heard
+        assert result["failed"]["clip01"].startswith("Could not confirm where the clip starts (33:20.0)." if settings else
+            "The words heard at 33:20 do not match the transcript. The transcript may be offset from the video.")
+    assert rendered == ["clip02"] and not (root / "clip01").exists()
+    assert "clip01-plan" not in ask.prompts and "clip02-plan" in ask.prompts
     pipeline.trim(root, "clip01", 2100, 2130)
     assert "timing_error" not in pipeline.load_moments(root)["moments"][0]
 
@@ -264,7 +265,7 @@ def test_guard_checks_cached_word_timing_before_a_cut(tmp_path, episode, monkeyp
     root = project(tmp_path, episode)
     probes(monkeypatch, episode[2], (0, 0, 0))
     pipeline.run(root, judge.Judge(root), say=lambda m: None)
-    pipeline._write(root / "words.json", [{"w": "different", "s": i, "e": i + 1} for i in range(2000, 2030)])
+    pipeline._write(root / "words.json", [{"w": "different", "s": i, "e": i + 1} for i in range(1994, 2036)])
     result = pipeline.run(root, Answers(), say=lambda m: None)
     assert "clip01" in result["failed"] and "do not match the transcript" in result["failed"]["clip01"]
     assert not (root / "clip01").exists()

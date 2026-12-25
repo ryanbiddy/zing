@@ -75,7 +75,7 @@ def test_extended_moments_get_words_at_both_ends(project, monkeypatch, start, en
     monkeypatch.setattr(source, "transcribe_moments", transcribe)
     got = pipeline._moments(project, judge.Judge(project), project / "ep.mp4", {"moments": 0}, lambda m: None)
     assert asked == [{"start": start, "end": end}]
-    assert got[-1]["start"] == pytest.approx(start - .05)
+    assert got[-1]["start"] == start            # the transcript has speech before it that no word covers: no room there
     assert got[-1]["end"] > end - 1
 
 
@@ -388,7 +388,7 @@ def test_snap_keeps_the_end_after_leading_fillers():
     got = scout.snap({"start": 0, "end": 1}, [{"w": "Um", "s": 0, "e": .4},
                                              {"w": "So", "s": .5, "e": .9},
                                              {"w": "Rocket", "s": 2, "e": 2.5}])
-    assert 0 <= got["start"] < got["end"] and got["end"] == 2.55
+    assert got["start"] == .45 and got["end"] == .95           # "Rocket" was not picked, so it does not play
 
 
 def test_rejected_cutouts_are_retried_for_different_frames(project, monkeypatch):

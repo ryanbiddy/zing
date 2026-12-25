@@ -173,18 +173,18 @@ uv run --frozen zing factory run "$T/long"
 for c in clip01 clip02 clip03; do
   uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(sys.argv[2], w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/$c/words.json" $c
 done
-# clip01 37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
-# clip02 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
-# clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
+# clip01 ['I', 'really', 'love'] ['about', 'that', 'stuff']
+# clip02 ['kayla', 'this', 'has'] ['Thanks', 'for', 'listening.']
+# clip03 ['Some', 'of', 'us'] ['for', 'the', 'moonwalking']
 ```
 
-Compare the words. A second run gave clip 1 a length of 37.069 with the same
-words.
+Compare the words. These come from running the edge code on that run's saved
+word timings. The cuts themselves have not been made again, see "Known failing".
 
 Pass: every clip's caption words start on the first word of its first
 sentence and end on the last word of its last one. The clip that ends the
-episode ends on the host's last word. Clip 2 passes. Clips 1 and 3 do not, see
-"Known failing".
+episode ends on the host's last word. Last time these
+were really cut, clips 1 and 3 failed, see "Known failing".
 
 Answering the plan and copy prompts and running again renders the clips. That
 half is unverified, see below.
@@ -247,14 +247,23 @@ The third column is the model's own no-speech score, so read these lines as
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
 
-### Failing: cuts that start late and end on a stray word
+### Unverified: clip edges by ear
 
-From "A long source, to the last word", two of three cuts. Clip 1 was asked to start on "I really love the spacewalk training" and starts
-on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
-Both end with the first word of the next sentence, given no length. Clip 3 was
-also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
-Whether the stray word shows in the burned captions is not known until a
-render.
+At `a2861a02`, two of the three cuts in "A long source, to the last word"
+started a word late and ended on the first word of the next sentence. The code
+that picks a clip's first and last words has been replaced since. On that run's
+saved word timings all three now start and end on the right words. The cuts have
+not been made again and nobody has listened to one. Keep this entry until
+someone has.
+
+- A word both speech passes missed cannot be seen. It can sit in the quiet at
+  an edge.
+- A word both passes got wrong in different ways, next to a repeat of the same
+  word, can still put an edge on the wrong copy. In made-up talks with 5 to 10%
+  of words wrong, 0 to 2 cuts in 1,000 did.
+- Zing knows "not", "never" and the like in English only.
+- Zing stops a clip it cannot confirm. On 64 stretches picked in real projects,
+  22 stopped.
 
 ### Unverified: everything that renders
 
