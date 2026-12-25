@@ -76,7 +76,9 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
                     w = {"w": readable(str(x["w"] if "w" in x else x["text"])).strip(),
                          "s": round(float(x["s"] if "s" in x else x["start"]) + offset, 3),
                          "e": round(float(x["e"] if "e" in x else x["end"]) + offset, 3)}
-                    if not w["w"]:
+                    if not w["w"]:                   # its time was still speech
+                        if words:
+                            words[-1]["e"] = max(words[-1]["e"], w["e"])
                         continue
                     if words and joins_previous(w["w"]):
                         words[-1]["w"] += w["w"]

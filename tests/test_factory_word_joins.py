@@ -104,7 +104,10 @@ BROKEN_END = (" they", " remember.", " \ufffd")
 
 
 def test_collect_words_drops_a_character_that_failed_to_decode():
-    assert [w.text for w in _collect_words([segment(*BROKEN_END)])] == ["they", "remember."]
+    got = _collect_words([segment(*BROKEN_END)])
+    assert [w.text for w in got] == ["they", "remember."] and got[-1].end == 1.1     # the clip is no shorter
+    apart = _collect_words([segment(" one"), segment(" \ufffd", " two", start=5)])
+    assert [(w.text, w.end) for w in apart] == [("one", .3), ("two", 5.7)]           # not across a pause
     assert [w.text for w in _collect_words([segment(" caf\ufffd\ufffd", " 20", "\ufffd%", " ok")])] == ["caf", "20%", "ok"]
 
 
@@ -117,7 +120,7 @@ def test_imported_transcripts_drop_broken_characters(tmp_path, name, text):
     (tmp_path / name).write_text(text, encoding="utf-8")
     segments, words = source.load_transcript(tmp_path / name)
     assert [s["text"] for s in segments] == ["remember."]
-    assert words is None or [w["w"] for w in words] == ["remember."]
+    assert words is None or words == [{"w": "remember.", "s": 1, "e": 2.2}]
 
 
 def test_a_clip_cut_with_a_broken_character_renders_without_it(tmp_path):

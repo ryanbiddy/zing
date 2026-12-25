@@ -110,5 +110,5 @@ def test_a_saved_caption_prints_no_broken_character(tmp_path: Path) -> None:
         CaptionSpec(text="top \ufffd\nline", start=2, end=3, position="lower", word_timed=False),
     ], 1080, 1920, output)
     events = pysubs2.load(output, encoding="utf-8").events
-    assert [e.plaintext for e in events[:2]] == ["AB", "C"]
+    assert [(e.plaintext, e.start, e.end) for e in events[:2]] == [("AB", 0, 600), ("C", 600, 2000)]     # no blank between
     assert "\ufffd" not in output.read_text(encoding="utf-8") and len(events[-1].plaintext.splitlines()) == 2

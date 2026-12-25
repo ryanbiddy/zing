@@ -123,11 +123,14 @@ def generate_ass(
         x, y = caption_anchor(caption.position, width, height)
         position_tag = rf"\an5\pos({x},{y})"
         if caption.word_timed:
-            for index, word in enumerate(caption.words):
+            # a word with nothing to print holds the one before it on screen
+            printed = [(word, text) for word in caption.words
+                       if (text := _ass_text(_display_text(word.text, caption.all_caps)))]
+            for index, (word, text) in enumerate(printed):
                 duration_ms = max(1, _milliseconds(word.end - word.start))
                 visible_end = (
-                    caption.words[index + 1].start
-                    if index + 1 < len(caption.words)
+                    printed[index + 1][0].start
+                    if index + 1 < len(printed)
                     else caption.end
                 )
                 karaoke_cs = max(1, round(duration_ms / 10))
@@ -140,9 +143,6 @@ def generate_ass(
                     + rf"\t({pop_ms},{settle_ms},\fscx100\fscy100)"
                     + rf"\kf{karaoke_cs}"
                 )
-                text = _ass_text(_display_text(word.text, caption.all_caps))
-                if not text:
-                    continue
                 subs.events.append(
                     pysubs2.SSAEvent(
                         start=_milliseconds(word.start),
