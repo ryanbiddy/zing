@@ -191,6 +191,8 @@ REGISTERED_IMPORTORSKIP = {
     # Optional myzing[memes] and myzing[fonts]; doctor.check_pillow,
     # doctor.check_fonts and the command install hints expose the same gap.
     "PIL.Image",
+    # Optional myzing[study]; doctor.check_ytdlp reports it and how to install it.
+    "yt_dlp",
 }
 
 
