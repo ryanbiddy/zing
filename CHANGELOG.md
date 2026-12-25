@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Start each factory clip on the first word of its first sentence and end it on
+  the last word of its last one. Clips could lose a word or two at the start,
+  run one sentence long, and caption the first word of the next sentence.
+
 ## 1.0.0rc1
 
 Zing 1.0.0rc1 turns a long episode into Shorts and gives each clip a receipt

@@ -7,6 +7,7 @@ from . import campaign
 from .tools import data_path
 
 FILLER = {"and", "so", "yeah", "well", "um", "uh", "like", "okay", "ok"}
+PICK_S, DRIFT_S = 0.15, 2.0     # a pick this close to a line's time means that line; its words lie this close by
 ARCHETYPES = ("confession", "conflict", "counterintuitive", "how_it_works", "funny", "origin", "prediction", "other")
 
 
@@ -105,27 +106,70 @@ def check(answer: dict, duration: float | None = None, brief: dict | None = None
     return out
 
 
-def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str = "context") -> dict:
-    """End on a sentence end and start after a leading filler word (And/So/Yeah/Well/Um); each span of a film alike."""
+def snap(moment: dict, words: list[dict], brief: dict | None = None, mode: str = "context",
+         segments: list[dict] | None = None) -> dict:
+    """End on a sentence end and start after a leading filler word (And/So/Yeah/Well/Um); each span of a film alike.
+
+    ``segments`` is the transcript the moment was picked from. Its times come from another speech pass than ``words``
+    and can sit a second away from them, so a pick on a transcript line is found again by its words, not its time."""
     if moment.get("spans"):
-        spans = [{**s, **{k: v for k, v in _snap(s, words).items() if k in ("start", "end")}} for s in moment["spans"]]
+        spans = [{**s, **{k: v for k, v in _snap(s, words, segments).items() if k in ("start", "end")}} for s in moment["spans"]]
         snapped = {**moment, "spans": spans, "start": spans[0]["start"], "end": spans[-1]["end"]}
     else:
-        snapped = _snap(moment, words)
+        snapped = _snap(moment, words, segments)
     return moment if campaign.length_errors(length_bounds(brief or {}, mode), sum(b - a for a, b in parts(snapped))) else snapped
 
 
-def _snap(moment: dict, words: list[dict]) -> dict:
-    ws = [w for w in words if moment["start"] - 0.05 <= w["s"] <= moment["end"] + 6.5]
+def _tokens(text: str) -> list[str]:
+    return [t for t in (re.sub(r"[^\w]", "", w.lower()) for w in text.split()) if t]
+
+
+def _line_edge(segments: list[dict] | None, words: list[dict], at: float, edge: str) -> int | None:
+    """Index of the word that opens (edge "s") or closes ("e") the transcript line picked at ``at``."""
+    line = min(segments or [], key=lambda seg: abs(seg[edge] - at), default=None)
+    if line is None or abs(line[edge] - at) > PICK_S or (edge == "e" and not re.search(r"[.?!]$", line["text"].strip())):
+        return None
+    step = 1 if edge == "s" else -1
+    said = _tokens(line["text"])[::step][:4]
+    best = None
+    for i, w in enumerate(words):
+        if not said or abs(w[edge] - at) > DRIFT_S:
+            continue
+        heard = ["".join(_tokens(x["w"])) for x in (words[i:i + 4] if step == 1 else words[max(0, i - 3):i + 1][::-1])]
+        same = sum(a == b for a, b in zip(said, heard))
+        if heard[0] != said[0]:                     # misheard, unless it belongs to the sentence next door
+            border = w if step == 1 else words[max(0, i - 1)]
+            if re.search(r"[.?!]$", border["w"]):
+                continue
+        if same >= min(3, len(said)):
+            best = max(best or (0, 0, 0), (same, -abs(w[edge] - at), i))
+    return best[2] if best else None
+
+
+def _middle(w: dict) -> float:
+    return (w["s"] + w["e"]) / 2
+
+
+def _snap(moment: dict, words: list[dict], segments: list[dict] | None = None) -> dict:
+    first = _line_edge(segments, words, moment["start"], "s")
+    last = _line_edge(segments, words, moment["end"], "e")
+    # a pick between lines keeps the word it lands in when most of that word is inside
+    ws = [w for i, w in enumerate(words) if w["s"] <= moment["end"] + 6.5
+          and (i >= first if first is not None else _middle(w) >= moment["start"])]
     if not ws:
         return moment
     k = 0
     while k < len(ws) - 1 and re.sub(r"[^a-z]", "", ws[k]["w"].lower()) in FILLER:
         k += 1
     start = max(0.0, ws[k]["s"] - 0.05)
-    inside = [w for w in ws[k:] if w["e"] <= moment["end"] + 0.05] or ws[k:k + 1]
+    inside = [w for w in ws[k:] if _middle(w) <= moment["end"]] or ws[k:k + 1]
     end_word = inside[-1]
-    if not moment.get("whole") and not re.search(r"[.?!]$", end_word["w"]):   # a whole recorded take keeps its end
+    near = [w for w in ws[k:] if re.search(r"[.?!]$", w["w"]) and abs(w["e"] - moment["end"]) <= .5]
+    if last is not None and words[last]["s"] >= ws[k]["s"]:
+        end_word = words[last]
+    elif near and not moment.get("whole"):          # the full stop the pick was aimed at, not the sentence after it
+        end_word = min(near, key=lambda w: abs(w["e"] - moment["end"]))
+    elif not moment.get("whole") and not re.search(r"[.?!]$", end_word["w"]):   # a whole recorded take keeps its end
         after = [w for w in ws if w["s"] > end_word["s"] and re.search(r"[.?!]$", w["w"])]
         before = [w for w in inside if re.search(r"[.?!]$", w["w"]) and w["e"] > start + 20]
         end_word = after[0] if after else (before[-1] if before else end_word)

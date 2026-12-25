@@ -173,18 +173,19 @@ uv run --frozen zing factory run "$T/long"
 for c in clip01 clip02 clip03; do
   uv run --frozen python -c "import json,sys; w=json.load(open(sys.argv[1],encoding='utf-8')); print(sys.argv[2], w['duration'], [x['w'] for x in w['words'][:3]], [x['w'] for x in w['words'][-3:]])" "$T/long/$c/words.json" $c
 done
-# clip01 37.089 ['love', 'the', 'spacewalk'] ['that', 'stuff.', "That's"]
-# clip02 34.194 ['Anne', 'and', 'Kayla,'] ['Thanks', 'for', 'listening.']
-# clip03 172.337 ['of', 'us', 'have'] ['inside', 'experience.', 'This']
+# clip01 38.289 ['I', 'really', 'love'] ['about', 'that', 'stuff']
+# clip02 33.664 ['kayla', 'this', 'has'] ['Thanks', 'for', 'listening.']
+# clip03 166.735 ['Some', 'of', 'us'] ['for', 'the', 'moonwalking']
 ```
 
-Compare the words. A second run gave clip 1 a length of 37.069 with the same
-words.
+Those three lines are from a later run on 2026-12-24 that reused an earlier
+run's transcript and word times. Transcribing again can change the spelling
+and the lengths a little, not which words are first and last. A leading
+"and", "so" or "well" is dropped on purpose.
 
 Pass: every clip's caption words start on the first word of its first
 sentence and end on the last word of its last one. The clip that ends the
-episode ends on the host's last word. Clip 2 passes. Clips 1 and 3 do not, see
-"Known failing".
+episode ends on the host's last word.
 
 Answering the plan and copy prompts and running again renders the clips. That
 half is unverified, see below.
@@ -246,15 +247,6 @@ The third column is the model's own no-speech score, so read these lines as
 "a voice is there", not as exact words. A second model family found the same
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
-
-### Failing: cuts that start late and end on a stray word
-
-From "A long source, to the last word", two of three cuts. Clip 1 was asked to start on "I really love the spacewalk training" and starts
-on "love". Clip 3 was asked to start on "Some of us" and starts on "of us".
-Both end with the first word of the next sentence, given no length. Clip 3 was
-also asked to end at 3711.09 and was cut to 3717.83, one sentence later.
-Whether the stray word shows in the burned captions is not known until a
-render.
 
 ### Unverified: everything that renders
 

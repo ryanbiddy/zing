@@ -338,7 +338,8 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
             error = transcript_sync.guard(transcript, words, scout.parts(m))
             if error:
                 m["timing_error"] = error
-    moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode), "snapped": True} for m in moments]
+    lines = _read(project / "transcript.json", [])
+    moments = [m if m.get("snapped") else {**scout.snap(m, words, brief, mode, lines), "snapped": True} for m in moments]
     _write(path, {**data, "moments": moments})
     return moments
 
