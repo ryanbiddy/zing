@@ -3,6 +3,8 @@
 from functools import lru_cache
 import subprocess
 
+from myzing.study.proc import MEDIA_DEMUXERS
+
 
 def thin_border_bounds(frames):
     """Require a <=2% black edge in every sample and a brighter inner boundary."""
@@ -44,7 +46,7 @@ def sample_border_bounds(source, start, end, sw, sh):
     try:
         for fraction in (.1,.5,.9):
             result = subprocess.run(['ffmpeg','-v','error','-nostdin','-ss',str(start+(end-start)*fraction),
-                '-protocol_whitelist','file,pipe','-i',source,'-vf',f'scale={sw}:{sh},format=gray',
+                '-protocol_whitelist','file,pipe','-format_whitelist',MEDIA_DEMUXERS,'-i',source,'-vf',f'scale={sw}:{sh},format=gray',
                 '-frames:v','1','-f','rawvideo','-pix_fmt','gray','pipe:1'],
                 capture_output=True,timeout=30,check=False)
             if result.returncode or len(result.stdout) != sw*sh:

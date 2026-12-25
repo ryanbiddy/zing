@@ -4,6 +4,7 @@ import subprocess
 from dataclasses import replace
 
 from myzing.composition.framing import CropBounds, CropKeyframe
+from myzing.study.proc import MEDIA_DEMUXERS
 from .types import Box, Keyframe, box_at
 
 
@@ -174,7 +175,7 @@ def analyze_picture(path, ranges, size, *, ffmpeg="ffmpeg"):
             if span < 1:
                 return {"version": 1, "confident": False, "confidence": 0., "reason": "used trim shorter than one second"}
             result = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-ss", str(start), "-t", str(span),
-                "-protocol_whitelist", "file,pipe", "-i", str(path), "-vf",
+                "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-i", str(path), "-vf",
                 f"fps={12/span},scale={width}:{height}:flags=area,format=gray", "-frames:v", "12", "-threads", "1",
                 "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"], capture_output=True, timeout=60, check=False)
             if result.returncode or len(result.stdout) % (width*height):

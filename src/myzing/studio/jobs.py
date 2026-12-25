@@ -84,7 +84,7 @@ def execute(answers, *, progress=None, cancel=None, locked=False):
         pid = value
     with nullcontext() if locked else busy_lock(root):
         try:
-            code = run_owned([sys.executable, "-m", "myzing.studio.worker"],
+            code = run_owned([sys.executable, "-P", "-m", "myzing.studio.worker"],
                          json.dumps({"answers": answers, "result_path": str(result_path)}),
                          progress=progress, cancel=cancel, on_started=started,
                          env={**os.environ, "ZING_HOME": str(storage.resolve_workspace()),

@@ -190,7 +190,7 @@ def test_print_config_both_targets(capsys):
     config = json.loads("\n".join(
         line for line in out[start:end].splitlines() if not line.startswith("#")
     ))
-    assert config["mcpServers"]["zing"]["args"] == ["-m", "myzing.cli", "serve-mcp"]
+    assert config["mcpServers"]["zing"]["args"] == ["-P", "-m", "myzing.cli", "serve-mcp"]
 
 
 def test_print_config_unknown_target(capsys):
