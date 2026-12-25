@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from myzing.study import proc
+from myzing.study.proc import MEDIA_DEMUXERS
 from .models import Probe, Rational
 
 
@@ -22,14 +23,6 @@ STILL_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", 
 
 def skipped_stills_notice(count):
     return f"Skipped {count} still {'image' if count == 1 else 'images'}; Studio cuts video clips."
-
-
-# Exclude reference-following formats (concat, HLS, DASH, SDP, image2, ...),
-# even when a playlist has been renamed to an allowed media extension.
-MEDIA_DEMUXERS = (
-    "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegvideo,mpegts,"
-    "asf,flv,ogg,mxf,mp3,wav,aac,flac,aiff"
-)
 
 
 def unsupported_extension(path: Path) -> str | None:

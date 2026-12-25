@@ -17,6 +17,7 @@ from myzing import uoink_bridge
 from myzing.factory import batch, network, pipeline, visuals
 from myzing.factory.tools import FactoryError, ffprobe
 from myzing.playbook import feeds
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from . import brief, registry
 
@@ -209,7 +210,8 @@ def _media(src: dict, item: dict, root: Path, search, resolve, downloader, stop)
 
 
 def _duration(path: Path) -> float:
-    out = subprocess.run([ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+    out = subprocess.run([ffprobe(), "-v", "error", "-format_whitelist", MEDIA_DEMUXERS,
+                          "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=30).stdout
     seconds = float(out.strip())
     if not math.isfinite(seconds) or seconds <= 0:

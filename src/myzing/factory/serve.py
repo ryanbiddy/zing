@@ -12,6 +12,8 @@ import mimetypes
 import queue
 import re
 import secrets
+import socket
+import sys
 import threading
 import time
 from functools import cache
@@ -243,6 +245,10 @@ class Studio:
 
 
 class ThreadingHTTPServer(_ThreadingHTTPServer):
+    # With address reuse on, Windows lets another program listen on the same port
+    # and receive the page's requests, access token included.
+    allow_reuse_address = sys.platform != "win32"
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._guard = threading.Lock()
@@ -250,6 +256,8 @@ class ThreadingHTTPServer(_ThreadingHTTPServer):
         self.last_request = time.monotonic()
 
     def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         # HTTPServer.server_bind calls socket.getfqdn(), a reverse lookup that can
         # stall for 30 s or more on macOS. A loopback-only server has no use for it.
         socketserver.TCPServer.server_bind(self)

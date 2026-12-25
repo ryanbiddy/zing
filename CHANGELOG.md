@@ -13,12 +13,18 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
-- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
+- Try a font download again when the server has an error or the connection
+  drops. If it still fails, `zing fonts fetch` names the font and the address.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
+- Ignore programs and Python modules that sit in the folder you run Zing from. If your
+  AI app starts Zing with `python -m myzing.cli`, run `zing connect` again and replace the
+  saved entry so it gets the same protection.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
+- On Windows, keep other programs from listening on the factory dashboard's port while it is open.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
   Library of Congress photos with no known restrictions.
 - Let covers and scene images save again after a killed run.
+- Run `--judge claude` in a new empty folder, so settings that came with a project are not loaded.
 - Refuse a lesson build that would overwrite the supplied take.
 - Keep the receipt, error or next question when a lesson or factory job
   finishes during a status check. Factory runs share a project lock across
@@ -29,7 +35,10 @@ These notes cover changes from PRs #401 through #611, newest first.
   Studio explains when an episode can send transcript text to Claude Code
   or search public archives for pictures. Speech setup explains that skipping
   speech also affects later projects.
+- Read every video and song you point Zing at as media only. A playlist file renamed to `.mp4`
+  is refused in study, factory, cover, color, layout, lesson, story and music.
 - Create missing output folders when generating release notes.
+- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).
 
