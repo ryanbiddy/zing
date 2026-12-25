@@ -123,9 +123,9 @@ def study_reference(project: str | Path, *, workspace: Path | None = None) -> di
             note["title"] = resolution.title
         slug = storage.slug_for(str(path))
         with storage.use_workspace(workspace):
-            storage.annotate_study(slug, breakdown, project_reference=note)
+            record_sha = storage.annotate_study(slug, breakdown, project_reference=note)
             breakdown_path = storage.breakdown_dir(slug) / "breakdown.json"
         manifest.reference.study = {"state": "done", "breakdown_path": stored_path(breakdown_path, root),
-                                    "sha256": hash_file(breakdown_path), "reference_sha256": resolution.sha256}
+                                    "sha256": record_sha, "reference_sha256": resolution.sha256}
         _save(root, manifest)
         return manifest.reference.study

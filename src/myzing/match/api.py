@@ -133,7 +133,7 @@ def _study(source, workspace, *, raw=False, fonts=False, max_seconds=None, verif
         raise ValueError("Reference exceeds v0.1's 60-second limit; trim it and use a new project.")
     with storage.use_workspace(workspace):
         slug = reference_slug(str(source), ref_start, ref_end, reference_range)
-        storage.annotate_study(slug, b, source_sha256=before)
+        record_sha = storage.annotate_study(slug, b, source_sha256=before)
         folder = storage.breakdown_dir(slug)
         evidence = storage.study_folder(folder, b)
         media = storage.resolve_relpath(slug, b.meta.media_path)
@@ -143,9 +143,17 @@ def _study(source, workspace, *, raw=False, fonts=False, max_seconds=None, verif
         files.append(geometry)
     # The content hash keys later steps (director, inspection): a restudy that
     # changes evidence, such as a new source map, must not reuse old plans.
-    return {"path": str(folder / "breakdown.json"), "sha256": projects.hash_file(folder / "breakdown.json"),
+    return {"path": str(folder / "breakdown.json"), "sha256": record_sha, "generation": storage.generation_of(b),
             "media": str(media), "slug": slug, "geometry": str(geometry) if geometry.is_file() else None,
             "warnings": b.warnings, "outputs": list(map(str, files))}
+
+
+def _studied(studied) -> Breakdown:
+    """The record a study step returned. Its video, text boxes and audio map belong to that run only."""
+    b = Breakdown.from_dict(read(studied["path"]))
+    if "generation" in studied and storage.generation_of(b) != studied["generation"]:
+        raise ValueError("This video was studied again while the match was running; run the match again with --resume.")
+    return b
 
 
 def _audio(studied, enabled):
@@ -154,7 +162,7 @@ def _audio(studied, enabled):
     from myzing.audio.api import analyze
     from myzing.audio.media import MAX_SECONDS
     from myzing.study.ingest import probe
-    b = Breakdown.from_dict(read(studied["path"]))
+    b = _studied(studied)
     if b.meta.duration > MAX_SECONDS:
         # The optional analyzer cannot cover a long interview. Keep its old
         # partial evidence under an explicit name, never as a complete map.
@@ -194,7 +202,7 @@ def _inspect_impl(video, timeline, studied, workspace, duration):
     from myzing.inspect.timeline import inspect_timeline
     from myzing.inspect.timing import validate_words
 
-    b = Breakdown.from_dict(read(studied["path"]))
+    b = _studied(studied)
     slug, warnings = studied["slug"], []
     try:
         validate_words(b.words, b.meta.duration)
@@ -227,7 +235,7 @@ def _recipe(studied, audio, colors, path, *, color_mode="source"):
     from myzing.color.models import Recipe as ColorRecipe
     from myzing.composition.models import FontAsset
     from myzing.style_recipe import Coverage, FontCandidate, MeasuredFact
-    b = Breakdown.from_dict(read(studied["path"]))
+    b = _studied(studied)
     geometry = read(studied["geometry"]) if studied["geometry"] else {}
     from myzing.study.text_roles import classify_text, caption_geometry
     roles = classify_text(b, geometry)
@@ -491,6 +499,7 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
         from myzing.project.locking import project_lock
         with project_lock(root):
             manifest = projects.load_project(root)
+            _studied(ref_study)
             manifest.reference.study = {"state": "done", "breakdown_path": projects.stored_path(Path(ref_study["path"]), root),
                                         "sha256": projects.hash_file(Path(ref_study["path"])), "reference_sha256": resolved["sha256"]}
             projects._save(root, manifest)

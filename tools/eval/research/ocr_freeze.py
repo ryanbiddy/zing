@@ -27,7 +27,7 @@ from tools.eval.content_policy import text_measurements
 def freeze(workspace: Path, slug: str, out_dir: Path) -> Path:
     with storage.use_workspace(workspace):
         breakdown = storage.load_breakdown(slug)
-        media = storage.find_media(slug)
+        media = storage.study_media(slug, breakdown)
     if media is None:
         raise SystemExit(f"{slug}: no stored media in {workspace}")
     duration = breakdown.meta.duration

@@ -474,15 +474,26 @@ def _run_study(
                 # the invariant.)
                 stop_beating.set()
                 beater.join(timeout=HEARTBEAT_INTERVAL + 5)
+            run = storage.generation_of(breakdown) if breakdown is not None else None
+            if run and not (storage.breakdown_dir(slug) / storage.GENERATIONS / run).is_dir():
+                raise RuntimeError(
+                    "the source changed after this study was queued, so its result was saved as a "
+                    "new study (see list_breakdowns); any earlier study here is unchanged"
+                )
             json_path = storage.breakdown_dir(slug) / "breakdown.json"
             if breakdown is not None and not json_path.is_file():
                 storage.save_breakdown(breakdown, slug=slug)
             if breakdown is None and json_path.is_file():
                 breakdown = storage.load_breakdown(slug)
+            warning = ""
             if breakdown is not None:
-                _record_engagement_if_earned(breakdown, slug)
+                try:
+                    _record_engagement_if_earned(breakdown, slug)
+                except Exception as e:  # noqa: BLE001 - the study itself is saved and current
+                    warning = f"study saved, but its Uoink receipt was not added to it: {e}"
             _write_status(
-                slug, state="done", finished_at=_now(), updated_at=_now(), error=""
+                slug, state="done", finished_at=_now(), updated_at=_now(), error="",
+                warning=warning,
             )
         except Exception as e:  # noqa: BLE001 — boundary: everything becomes honest disk state
             _write_status(
@@ -857,7 +868,8 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
                 "data knowingly."
             ),
         )
-    return _ok(slug=slug, ready=True, state="done", dir=b_dir, breakdown=data)
+    note = {"warning": status["warning"]} if (status or {}).get("warning") else {}
+    return _ok(slug=slug, ready=True, state="done", dir=b_dir, breakdown=data, **note)
 
 
 @_workspace_boundary
@@ -972,9 +984,11 @@ def h_save_judgment(
         from myzing import direction
 
         try:
-            md = direction.render_direction(updated.judgment["direct"], slug)
-            md_path = storage.breakdown_dir(slug) / "direction.md"
-            md_path.write_text(md, encoding="utf-8")
+            # Render what is stored now: another judgment may have landed since.
+            with storage.record_lock(slug) as folder:
+                md = direction.render_direction(storage.load_breakdown(slug).judgment["direct"], slug)
+                md_path = folder / "direction.md"
+                storage._write_atomic(md_path, md)
             receipt["direction_md"] = str(md_path)
         except Exception as e:  # noqa: BLE001 — boundary
             receipt["direction_md_error"] = (

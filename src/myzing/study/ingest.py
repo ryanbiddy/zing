@@ -166,11 +166,14 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
     in_place = not is_url(source) and os.environ.get("ZING_LOCAL_MEDIA_IN_PLACE") == "1"
     media_sha = source_sha = None  # digests of bytes already read back from this run's folder
 
+    measured_from: list[str | None] = []  # digest of the file a trim was cut from
+
     def select(original: Path | str) -> Path:
         selected, selection = ranges.select_local(original, dest, ref_start, ref_end, reference_range,
                                                   analysis_seconds=analysis_seconds, max_side=analysis_max_side)
         if selection:
             provenance["reference_range"] = selection
+            measured_from.append(selection.get("source_sha256"))
             if selection["analysis_limited"]:
                 warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
         return Path(selected)
@@ -217,12 +220,13 @@ def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, proven
                 raise MediaError(f"no such file: {media}")
             provenance["local_media"] = {"mode": "read-only-in-place", "copied": False}
             acquisition = "in_place"
+            media_sha = source_sha = _digest(media)
         else:
             acquisition = "local_copy"
             original = Path(source)
             selected = select(source) if selecting else original
             if selected.parent == dest:
-                media = _claim(selected, dest)
+                media, source_sha = _claim(selected, dest), next(iter(measured_from), None)
             else:
                 media, media_sha = _stage_local(selected, dest, storage.find_media(slug))
                 source_sha = media_sha
@@ -325,7 +329,7 @@ def _acquire_url_media(
                 media.unlink()
             except OSError:
                 pass
-            media = None
+            media = probed = None
     if media is None:
         if kept_media is None:
             media = _fetch(source, slug, dest, warnings)
@@ -435,7 +439,7 @@ def download_category(text: str) -> str | None:
 
 
 def _fetch(url: str, slug: str, dest: Path, warnings: list[str]) -> Path:
-    existing = storage.find_media(slug)
+    existing = storage.find_media(slug, source_url=url)
     if existing is not None:
         warnings.append(f"reusing already-downloaded media: {existing.name}")
         return existing

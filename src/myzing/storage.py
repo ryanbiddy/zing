@@ -356,7 +356,7 @@ def _recorded_file(folder: Path, name: Any, size: Any) -> Path | None:
 def study_media(slug: str, b: Breakdown) -> Path | None:
     """The video ``b`` was measured from, or None if it is gone or changed."""
     if generation_of(b) is None:
-        return _root_media(breakdown_dir(slug))
+        return _root_media(breakdown_dir(slug), b.meta.media_path)
     return _recorded_file(breakdown_dir(slug), b.meta.media_path,
                           b.provenance["study_media"].get("byte_length"))
 
@@ -383,37 +383,51 @@ def served_view(folder: Path, record: dict[str, Any]) -> tuple[Path, dict[str, A
     record["meta"]["media_path"] = record["meta"]["media_path"].removeprefix(prefix)
     for shot in record.get("shots", []):
         shot["keyframe"] = shot["keyframe"].removeprefix(prefix)
+    geometry = record["provenance"].get("caption_geometry")
+    if isinstance(geometry, dict) and isinstance(geometry.get("file"), str):
+        geometry["file"] = geometry["file"].removeprefix(prefix)
     return study_folder(folder, record), record
 
 
-def _root_media(d: Path) -> Path | None:
+def _root_media(d: Path, named: Any = "") -> Path | None:
+    """Media of a study without a run folder: the file its record names, else
+    the first ``media.*`` beside it."""
     if not d.is_dir():
         return None
+    if isinstance(named, str) and named and not Path(named).is_absolute() and (d / named).is_file():
+        return d / named
     for p in sorted(d.iterdir()):
         if p.is_file() and p.stem == "media" and p.suffix.lower() in _MEDIA_EXTS:
             return p
     return None
 
 
-def find_media(slug: str) -> Path | None:
+def find_media(slug: str, source_url: str | None = None) -> Path | None:
     """The current media file for ``slug``, or None if absent.
 
     Callers that already loaded the breakdown use ``study_media`` so both
-    come from the same record.
+    come from the same record. With ``source_url``, refuse a record of another
+    video: the check and the file then come from one read of one record.
     """
     d = breakdown_dir(validate_slug(slug))
     try:
         record = _read_record(d)
+        kept = _read_record(d, SOURCE_RECORD) if record is None else None
+    except ValueError:
+        # Unreadable record: a study with run folders cannot say which is current.
+        return None if (d / GENERATIONS).is_dir() else _root_media(d)
+    if source_url:
+        refuse_other_source(slug, source_url, record or kept or {})
+    try:
         if record is not None and generation_of(record) is not None:
             return _recorded_file(d, record.get("meta", {}).get("media_path"),
                                   record["provenance"]["study_media"].get("byte_length"))
-        if record is None and (kept := _read_record(d, SOURCE_RECORD)) is not None:
-            return _recorded_file(d, kept.get("file"), kept.get("byte_length"))
-    except ValueError:
-        # Unreadable record: a study with run folders cannot say which is current.
-        if (d / GENERATIONS).is_dir():
-            return None
-    return _root_media(d)
+    except ValueError:  # a damaged run marker
+        return None
+    if kept is not None:
+        return _recorded_file(d, kept.get("file"), kept.get("byte_length"))
+    meta = (record or {}).get("meta")
+    return _root_media(d, meta.get("media_path") if isinstance(meta, dict) else "")
 
 
 def resolve_relpath(slug: str, rel: str) -> Path:
@@ -554,7 +568,7 @@ _LOCKS_WORK: set[str] = set()  # workspaces where a second handle was refused
 
 
 @contextmanager
-def _record_lock(slug: str) -> Iterator[Path]:
+def record_lock(slug: str) -> Iterator[Path]:
     """Hold the one writer lock on a study's record, across processes.
 
     The operating system releases it when the holder exits or is killed.
@@ -640,8 +654,9 @@ def refuse_other_source(slug: str, source_url: str, record: dict[str, Any] | Non
 
 
 def publish_source(slug: str, source_url: str, media: Path) -> None:
-    """Make a finished download the one later trims of ``source_url`` reuse."""
-    with _record_lock(slug) as d:
+    """Make a finished download the one later runs of ``source_url`` reuse."""
+    with record_lock(slug) as d:
+        refuse_other_source(slug, source_url)
         record = {"schema": 1, "source_url": source_url, "file": media.relative_to(d).as_posix(),
                   "byte_length": media.stat().st_size}
         _write_atomic(d / SOURCE_RECORD, json.dumps(record, indent=2) + "\n", flush=True)
@@ -672,7 +687,8 @@ def _flush_folder(folder: Path) -> None:
     """Push the run's files to disk before a record names them (best effort)."""
     for path in folder.rglob("*"):
         try:
-            if path.is_file():
+            # A linked video belongs to an earlier run too and is already on disk.
+            if path.is_file() and path.stat().st_nlink == 1:
                 with path.open("rb+") as stream:
                     os.fsync(stream.fileno())
         except OSError:
@@ -687,6 +703,8 @@ def place_in_generation(b: Breakdown, folder: Path) -> None:
     for shot in b.shots:
         if shot.keyframe:
             shot.keyframe = prefix + shot.keyframe
+    if isinstance(geometry := b.provenance.get("caption_geometry"), dict) and geometry.get("file"):
+        geometry["file"] = prefix + geometry["file"]
 
 
 def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
@@ -700,7 +718,7 @@ def commit_study(b: Breakdown, slug: str, markdown: str) -> Path:
     folder = study_folder(breakdown_dir(slug), b)
     (folder / "breakdown.md").write_text(markdown, encoding="utf-8")
     _flush_folder(folder)
-    with _record_lock(slug) as d:
+    with record_lock(slug) as d:
         json_path = d / "breakdown.json"
         try:
             prior = _read_record(d)
@@ -760,12 +778,12 @@ def save_breakdown(
     - ``markdown``, when given, is written as breakdown.md.
     """
     slug = validate_slug(slug) if slug else slug_for(b.meta.source_url)
-    with _record_lock(slug) as d:
+    with record_lock(slug) as d:
         _save_whole(d, b, markdown)
     return d
 
 
-def _save_whole(d: Path, b: Breakdown, markdown: str | None = None) -> None:
+def _save_whole(d: Path, b: Breakdown, markdown: str | None = None) -> str:
     json_path = d / "breakdown.json"
     if json_path.exists():
         if not b.judgment:
@@ -777,14 +795,17 @@ def _save_whole(d: Path, b: Breakdown, markdown: str | None = None) -> None:
                 pass  # corrupt prior file: nothing to preserve
         _copy_backup(json_path, d / "breakdown.json.bak")
 
-    _write_breakdown_json(d, b)
+    written = _write_breakdown_json(d, b)
     if markdown is not None:
         _write_atomic(d / "breakdown.md", markdown)
+    return written
 
 
-def _write_breakdown_json(d: Path, b: Breakdown) -> None:
-    """The one place breakdown.json is serialized — format can't drift."""
-    _write_atomic(d / "breakdown.json", b.to_json(indent=2) + "\n")
+def _write_breakdown_json(d: Path, b: Breakdown) -> str:
+    """Serialize breakdown.json; returns the sha256 of the file it wrote."""
+    payload = (b.to_json(indent=2) + "\n").encode("utf-8")
+    _write_atomic(d / "breakdown.json", payload)
+    return hashlib.sha256(payload).hexdigest()
 
 
 def load_breakdown(slug: str) -> Breakdown:
@@ -800,24 +821,28 @@ def load_breakdown(slug: str) -> Breakdown:
     return Breakdown.from_dict(record)
 
 
-def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> Path:
-    """Add provenance to the stored study that ``b`` came from.
+def annotate_study(slug: str, b: Breakdown, **provenance: Any) -> str:
+    """Add provenance to the stored study that ``b`` came from; returns the
+    sha256 of the breakdown.json it wrote.
 
     Only these fields change, on the record as it is now, so a judgment saved
     meanwhile survives. Raises StudyReplaced if a newer study is current: a
     note about one video never lands on another.
     """
     b.provenance.update(provenance)
-    with _record_lock(slug) as d:
-        if generation_of(b) is None:  # not from the engine: there is no run to match
-            _save_whole(d, b)
-            return d
-        current = load_breakdown(slug)
-        if generation_of(current) != generation_of(b):
+    with record_lock(slug) as d:
+        try:
+            stored = _read_record(d)
+            newest = generation_of(stored) if stored else None
+        except ValueError:
+            stored = newest = None
+        if generation_of(b) is None and newest is None:  # not from the engine: no run to match
+            return _save_whole(d, b)
+        if generation_of(b) != newest:
             raise StudyReplaced(f"'{slug}' was studied again meanwhile; the newer study is unchanged")
+        current = Breakdown.from_dict(stored)
         current.provenance.update(provenance)
-        _write_breakdown_json(d, current)
-    return d
+        return _write_breakdown_json(d, current)
 
 
 def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = None) -> Breakdown:
@@ -835,7 +860,7 @@ def save_judgment(slug: str, judgment: dict[str, Any], generation: str | None = 
         raise TypeError(f"judgment must be a dict of sections, got {type(judgment).__name__}")
     validate_slug(slug)
     load_breakdown(slug)  # an unknown slug must not create a folder
-    with _record_lock(slug) as d:
+    with record_lock(slug) as d:
         b = load_breakdown(slug)
         current = generation_of(b)
         if generation and generation != current:

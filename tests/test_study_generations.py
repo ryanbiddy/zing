@@ -419,7 +419,7 @@ def test_trims_share_one_playable_download(tools, monkeypatch):
 HOLD = """
 import sys, time
 from myzing import storage
-with storage._record_lock(sys.argv[1]):
+with storage.record_lock(sys.argv[1]):
     print("held", flush=True)
     sys.stdin.read()
 """
@@ -480,6 +480,174 @@ def test_writers_at_the_same_time_lose_nothing(tools, source):
     assert not errors
     assert set(stored.judgment) == {f"s{n}" for n in range(8)}
     assert all(stored.provenance[f"note{n}"] == n for n in range(8))
+
+
+# -- found in review --------------------------------------------------------------
+
+def test_a_first_download_of_a_look_alike_id_is_never_reused(tools, monkeypatch):
+    upper, lower = "https://youtu.be/AbCdEfGhIjK", "https://youtu.be/abcdefghijk"
+    slug, real, raced = storage.slug_for(lower), storage.new_generation, []
+
+    def other_video_lands_first(name):
+        if not raced:
+            raced.append(1)
+            folder = real(name)
+            (folder / "media.mp4").write_bytes(b"the other video")
+            storage.publish_source(name, upper, folder / "media.mp4")
+        return real(name)
+
+    monkeypatch.setattr(storage, "new_generation", other_video_lands_first)
+    with pytest.raises(ValueError, match="source_conflict"):
+        api.study(lower)
+    assert storage.find_media(slug).read_bytes() == b"the other video"
+    assert not (storage.breakdown_dir(slug) / "breakdown.json").exists()
+
+
+def test_download_after_an_audio_only_kept_copy_is_probed_itself(tools, tmp_path):
+    from tests.test_study_ingest import probe_json
+    kept = tmp_path / "kept.mp4"
+    kept.write_bytes(b"sound only")
+    audio_only = json.dumps({"streams": [{"codec_type": "audio", "codec_name": "aac"}], "format": {"duration": "5"}})
+    tools.probe_stdouts = [audio_only, probe_json()]
+    b = api.study(URL, kept_media=kept)
+    assert b.provenance["study_media"]["acquisition"] == "download" and b.meta.duration == 42.5
+
+
+def _run_job(slug, source):
+    storage.write_status(slug, state="running")
+    mcp_server._run_study(api.study, source, slug, storage.workspace_root())
+    return storage.read_status(slug)
+
+
+def test_job_whose_source_changed_does_not_publish_an_empty_study(tools, source):
+    queued = storage.slug_for(str(source))
+    source.write_bytes(b"another film altogether")
+    status = _run_job(queued, str(source))
+    assert status["state"] == "failed" and "source changed" in status["error"]
+    assert not (storage.breakdown_dir(queued) / "breakdown.json").exists()
+    assert storage.find_media(storage.slug_for(str(source))).read_bytes() == source.read_bytes()
+
+
+def test_job_is_done_even_when_the_receipt_cannot_be_added(tools, source, monkeypatch):
+    def busy(*args):
+        raise storage.StudyBusy("held elsewhere")
+
+    monkeypatch.setattr(mcp_server, "_record_engagement_if_earned", busy)
+    slug = storage.slug_for(str(source))
+    status = _run_job(slug, str(source))
+    assert status["state"] == "done" and "held elsewhere" in status["warning"]
+    reply = mcp_server.h_get_breakdown(slug)
+    assert reply["state"] == "done" and "held elsewhere" in reply["warning"]
+
+
+def test_match_refuses_a_study_that_was_replaced(tools, source):
+    from myzing.match import api as match
+
+    b = api.study(str(source))
+    slug = storage.slug_for(str(source))
+    record = storage.breakdown_dir(slug) / "breakdown.json"
+    studied = {"path": str(record), "generation": storage.generation_of(b)}
+    assert match._studied(studied).meta.media_path == b.meta.media_path
+    api.study(str(source))
+    current = storage.study_folder(record.parent, storage.load_breakdown(slug))
+    for use_it in (lambda: match._audio({**studied, "media": str(source)}, True),
+                   lambda: match._recipe({**studied, "geometry": None}, {}, {}, record.parent / "recipe.json"),
+                   lambda: match._inspect_impl(None, None, {**studied, "slug": slug}, None, 1)):
+        with pytest.raises(ValueError, match="studied again"):
+            use_it()
+    assert not (current / "audio-map.json").exists()
+
+
+def test_a_shared_video_is_never_opened_for_writing(tools, source, monkeypatch):
+    api.study(str(source))
+    opened, real = [], Path.open
+
+    def watch(self, mode="r", *args, **kwargs):
+        if self.stem == "media" and set(mode) & set("wa+"):
+            opened.append(self)
+        return real(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", watch)
+    api.study(str(source))
+    assert opened == []
+
+
+def test_old_layout_reads_the_file_its_record_names_and_never_comes_back(tools, source):
+    slug = storage.slug_for(str(source))
+    storage.media_target(slug, "mkv").write_bytes(b"stale")
+    named = storage.media_target(slug, "mov")
+    named.write_bytes(b"studied")
+    old = Breakdown.from_dict({"meta": {"source_url": str(source), "platform": "file", "media_path": "media.mov"}})
+    storage.save_breakdown(old, slug=slug)
+    assert storage.find_media(slug) == storage.study_media(slug, old) == named
+    new = storage.generation_of(api.study(str(source)))
+    with pytest.raises(storage.StudyReplaced):
+        storage.annotate_study(slug, old, note=1)
+    assert storage.generation_of(storage.load_breakdown(slug)) == new
+
+
+@pytest.mark.parametrize("how", ["in_place", "trim"])
+def test_original_changing_between_hash_and_read_is_refused(tools, source, monkeypatch, how):
+    from myzing.project import api as projects
+
+    options = {}
+    if how == "in_place":
+        monkeypatch.setenv("ZING_LOCAL_MEDIA_IN_PLACE", "1")
+    else:
+        def select(original, folder, *args, **kwargs):
+            out = Path(folder) / "reference-selection.mp4"
+            out.write_bytes(b"trim")
+            return out, {"start": 0, "end": 5, "analysis_limited": False,
+                         "source_sha256": ingest._digest(Path(original))}
+        monkeypatch.setattr("myzing.reference_range.select_local", select)
+        options = {"ref_start": 0, "ref_end": 5}
+    real = projects.hash_file
+
+    def hash_then_change(path):
+        value = real(path)
+        source.write_bytes(source.read_bytes() + b"more")
+        return value
+
+    monkeypatch.setattr(projects, "hash_file", hash_then_change)
+    with pytest.raises(MediaError, match="changed while"):
+        api.study(str(source), **options)
+
+
+def test_direction_file_always_shows_the_stored_judgment(tools, source, monkeypatch):
+    from myzing import direction
+
+    api.study(str(source))
+    slug = storage.slug_for(str(source))
+    monkeypatch.setattr(mcp_server, "load_prompt", lambda section: None)
+    monkeypatch.setattr(direction, "render_direction", lambda body, name: body["say"])
+    real = storage.save_judgment
+
+    def then_another_lands(*args):
+        saved = real(*args)
+        real(slug, {"direct": {"say": "second"}})
+        return saved
+
+    monkeypatch.setattr(storage, "save_judgment", then_another_lands)
+    reply = mcp_server.h_save_judgment(slug, {"say": "first"}, section="direct")
+    assert Path(reply["direction_md"]).read_text(encoding="utf-8") == "second"
+
+
+def test_text_box_file_is_named_where_it_is(tools, source, monkeypatch):
+    real = api.report.render_markdown
+
+    def with_boxes(b):
+        folder = storage.breakdown_dir(storage.slug_for(str(source)))
+        (storage.study_folder(folder, b) / "caption-geometry.json").write_text("{}", encoding="utf-8")
+        return real(b)
+
+    monkeypatch.setattr(api.report, "render_markdown", with_boxes)
+    monkeypatch.setattr(api.audio_mod, "measure_audio", lambda *a: api.audio_mod.AudioResult(
+        audio=Breakdown.from_dict({"meta": {"source_url": "", "platform": "file"}}).audio,
+        provenance={"caption_geometry": {"file": "caption-geometry.json"}}))
+    b = api.study(str(source))
+    slug = storage.slug_for(str(source))
+    assert (storage.breakdown_dir(slug) / b.provenance["caption_geometry"]["file"]).is_file()
+    assert mcp_server.h_get_breakdown(slug)["breakdown"]["provenance"]["caption_geometry"]["file"] == "caption-geometry.json"
 
 
 # -- doctor and audio maps ---------------------------------------------------------

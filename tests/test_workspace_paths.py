@@ -63,7 +63,9 @@ def test_study_assemble_render_workspace(
     ]) == 0
     edl_path = workspace / "breakdowns" / slug / "draft-edl.json"
     original_edl = edl_path.read_bytes()
-    assert json.loads(original_edl)["clips"][0]["src"] == "media.mp4"
+    record = json.loads((edl_path.parent / "breakdown.json").read_text(encoding="utf-8"))
+    assert record["meta"]["media_path"].startswith("gen/")
+    assert json.loads(original_edl)["clips"][0]["src"] == record["meta"]["media_path"]
     if move_project:
         moved_project = tmp_path / "moved creator's project"
         # Both paths are children of this test's own directory.

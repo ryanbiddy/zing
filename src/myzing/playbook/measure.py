@@ -173,6 +173,7 @@ def measure(root: Path, *, media_dir: Path | None = None, download=False, force=
                     attempted = True
                 b = study_api.study(str(files[0]) if files else entry["url"], workspace=work,
                                     model_workspace=model_workspace, local_models_only=True, caption_geometry=True)
+                sidecar.unlink(missing_ok=True)  # the earlier run's; if we stop here the next run rebuilds it
                 write_json(target, b.to_dict())
                 outcome = "done"
             run = storage.generation_of(b)  # another run's text boxes are not this video's
