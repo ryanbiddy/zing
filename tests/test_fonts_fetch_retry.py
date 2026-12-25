@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
 import socketserver
 import ssl
 import threading
@@ -86,8 +87,10 @@ def server(monkeypatch):
 
 @pytest.fixture
 def waits(monkeypatch):
+    """Record each wait and move a fake clock by it, so no test really waits."""
     seen = []
     monkeypatch.setattr(library, "sleep", seen.append, raising=False)
+    monkeypatch.setattr(library, "monotonic", lambda: sum(seen), raising=False)
     return seen
 
 
@@ -118,8 +121,9 @@ def test_a_failure_that_stays_names_the_font_and_keeps_the_rest(tmp_path, server
     assert fetch(tmp_path) == 1
     message = capsys.readouterr().out
     assert "Family Two font (two)" in message and f"{server.url}/two.ttf" in message
-    assert "after 5 tries" in message and "run the same zing fonts fetch command again" in message
-    assert server.requests.count("/two.ttf") == 5 and waits == [1, 2, 4, 8]
+    assert "after 14 tries" in message and "run the same zing fonts fetch command again" in message
+    assert server.requests.count("/two.ttf") == 14 and waits == [1, 2, 4] + [8] * 10
+    assert sum(waits) <= library.RETRY_SECONDS == 90
     assert saved(tmp_path) == {"one/one.ttf", "one/LICENSE.txt"}  # nothing half-written for "two"
     assert [row["status"] for row in library.inventory(tmp_path)] == ["fetched", "not fetched"]
 
@@ -149,7 +153,7 @@ def test_wrong_bytes_are_refused_without_another_try(tmp_path, server, waits, ca
     assert saved(tmp_path) == set()
 
 
-@pytest.mark.parametrize("status, tries", [(404, 1), (403, 1), (407, 1), (503, 5)])
+@pytest.mark.parametrize("status, tries", [(404, 1), (403, 1), (407, 1), (503, 14)])
 def test_an_https_proxy_refusal_follows_the_same_rule(monkeypatch, waits, status, tries):
     """urllib hides a proxy's answer to CONNECT inside a plain OSError, not an HTTPError."""
     asked = []
@@ -171,14 +175,38 @@ def test_an_https_proxy_refusal_follows_the_same_rule(monkeypatch, waits, status
     assert len(asked) == tries and len(waits) == tries - 1
 
 
-def test_a_bad_certificate_is_not_tried_again(tmp_path, server, waits, monkeypatch):
+def test_a_host_that_refuses_most_requests_still_gets_there(tmp_path, server, waits):
+    """The 2026-12-25 outage: CI saw five refusals in a row for one file."""
+    server.plans = {path: [503] * 9 + ["ok"] for path in BODIES}
+    assert fetch(tmp_path) == 0
+    assert all(row["available"] for row in library.inventory(tmp_path))
+
+
+def test_a_slow_failure_uses_up_the_time_too(tmp_path, server, monkeypatch):
+    clock = [0]
+
+    def hang(url, timeout):
+        clock[0] += timeout
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(library, "urlopen", hang)
+    monkeypatch.setattr(library, "monotonic", lambda: clock[0], raising=False)
+    monkeypatch.setattr(library, "sleep", lambda wait: clock.__setitem__(0, clock[0] + wait), raising=False)
+    with pytest.raises(OSError, match="after 3 tries: timed out"):
+        library.fetch(["one"], tmp_path)
+    assert clock[0] < 120
+
+
+@pytest.mark.parametrize("reason", [ssl.SSLCertVerificationError("certificate verify failed"),
+                                    socket.gaierror(11001, "getaddrinfo failed")])
+def test_a_bad_certificate_or_no_network_is_not_tried_again(tmp_path, server, waits, monkeypatch, reason):
     calls = []
 
     def refuse(url, **kwargs):
         calls.append(url)
-        raise URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+        raise URLError(reason)
 
     monkeypatch.setattr(library, "urlopen", refuse)
-    with pytest.raises(OSError, match="Family One font .*certificate verify failed"):
+    with pytest.raises(OSError, match="Family One font .* after 1 try: .*failed.*run the same"):
         library.fetch(["one"], tmp_path)
     assert len(calls) == 1 and waits == []

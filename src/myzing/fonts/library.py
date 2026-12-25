@@ -6,12 +6,13 @@ import hashlib
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import tempfile
 from http.client import HTTPException
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -23,7 +24,10 @@ MANIFEST = DATA / "library.json"
 INSTALL_HINT = _install_command("myzing[fonts]")
 MAX_BYTES = 16 * 1024 * 1024
 RERUN = "Fonts already saved are kept; run the same zing fonts fetch command again to get the rest"
-RETRY_WAITS = (1, 2, 4, 8)  # seconds before each new try, so at most five tries per file
+# On 2026-12-25 the font host refused about half of all requests for hours, and five
+# tries over 15 seconds were not enough for 22 files in a row.
+RETRY_SECONDS = 90  # no new try for a file starts later than this after its first
+LONGEST_WAIT = 8
 
 
 def sha256(path: Path) -> str:
@@ -84,14 +88,17 @@ def _temporary(error: Exception) -> bool:
     refusal = re.match(r"Tunnel connection failed: (\d+)", str(reason))
     if refusal:
         return int(refusal[1]) >= 500
-    return not isinstance(reason, ssl.SSLCertVerificationError)
+    # A failed name lookup nearly always means this computer is offline, so say so at once.
+    return not isinstance(reason, (ssl.SSLCertVerificationError, socket.gaierror))
 
 
 def _download(url: str, name: str) -> bytes:
     """Read one whole file. The caller still checks its hash before saving it."""
-    for tries, wait in enumerate((*RETRY_WAITS, None), start=1):
+    start, tries, wait = monotonic(), 0, 1
+    while True:
+        tries += 1
         try:
-            with urlopen(url, timeout=60) as response:
+            with urlopen(url, timeout=30) as response:
                 payload = response.read(MAX_BYTES + 1)
                 # A sized read returns short, without an error, when the connection drops.
                 if len(payload) <= MAX_BYTES and getattr(response, "length", None):
@@ -100,11 +107,12 @@ def _download(url: str, name: str) -> bytes:
         except (OSError, HTTPException) as exc:
             if isinstance(exc, HTTPError):
                 exc.close()
-            if wait is None or not _temporary(exc):
+            if not _temporary(exc) or monotonic() - start + wait > RETRY_SECONDS:
                 count = "1 try" if tries == 1 else f"{tries} tries"
                 raise OSError(f"could not download {name} from {url} after {count}: {exc}. {RERUN}") from exc
             print(f"zing fonts: {name}: {exc}; trying again in {wait} s", file=sys.stderr, flush=True)
         sleep(wait)
+        wait = min(wait * 2, LONGEST_WAIT)
 
 
 def fetch(ids: list[str], workspace: Path | None = None) -> list[dict]:
