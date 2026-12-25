@@ -42,23 +42,34 @@ def reads_dash():
     return " dash " in subprocess.run(["ffmpeg", "-v", "error", "-demuxers"], capture_output=True, text=True).stdout
 
 
-def readers():
+def speech(monkeypatch):
+    """The factory's own decode step, with the speech model replaced."""
+    from types import SimpleNamespace
+
+    from myzing.factory import source
+    from myzing.study import transcribe
+    heard = SimpleNamespace(words=[SimpleNamespace(text="hi", start=0.0, end=1.0)], warnings=[], provenance={})
+    monkeypatch.setattr(transcribe, "transcribe", lambda wav, **options: heard)
+    return lambda path: source._speech(path, 0, 1)
+
+
+def readers(monkeypatch):
     from myzing.audio import media as audio
     from myzing.channels import watch
     from myzing.color import media as color
-    from myzing.factory import learn, source
+    from myzing.factory import learn
     from myzing.layout import media as layout
     from myzing.render import framing, pipeline
     from myzing.study import ingest
     return {
         "study": ingest.probe, "layout": layout.probe_duration, "colour": color.probe, "render": pipeline.probe_media,
-        "framing": framing.probe_dimensions, "learn": learn.geometry, "channel": watch._duration,
-        "speech": lambda path: source._speech(path, 0, 1, model="unused"), "music": audio.decode_mono,
+        "framing": framing.probe_dimensions, "learn": learn._duration, "channel": watch._duration,
+        "speech": speech(monkeypatch), "music": audio.decode_mono,
     }
 
 
 @pytest.mark.skipif(not reads_dash(), reason="needs an FFmpeg that reads DASH manifests")
-def test_a_playlist_renamed_to_mp4_is_refused(tmp_path):
+def test_a_playlist_renamed_to_mp4_is_refused(tmp_path, monkeypatch):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=5:duration=2", "-f", "lavfi",
                     "-i", "sine=duration=2", "-pix_fmt", "yuv420p", "-movflags", "+dash", str(tmp_path / "clip.mp4")],
                    check=True)
@@ -66,9 +77,8 @@ def test_a_playlist_renamed_to_mp4_is_refused(tmp_path):
     fake.write_text(MANIFEST, encoding="utf-8")
     opened = subprocess.run(["ffprobe", "-v", "error", str(fake)], capture_output=True)
     assert opened.returncode == 0  # plain FFmpeg follows the manifest to clip.mp4
-    for name, read in readers().items():
-        if name not in ("learn", "speech"):
-            read(tmp_path / "clip.mp4")
+    for name, read in readers(monkeypatch).items():
+        read(tmp_path / "clip.mp4")
         with pytest.raises(Exception) as refused:
             read(fake)
         assert "ImportError" not in refused.typename, name
