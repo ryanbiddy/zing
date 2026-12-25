@@ -9,6 +9,7 @@ import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
 
 import pytest
 
@@ -27,9 +28,9 @@ class FontServer(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self):
+    def __init__(self, handler=None):
         self.plans, self.requests = {}, []
-        super().__init__(("127.0.0.1", 0), Handler)
+        super().__init__(("127.0.0.1", 0), handler or Handler)
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
 
     def server_bind(self):  # skip HTTPServer's reverse name lookup, which stalls on macOS
@@ -143,8 +144,31 @@ def test_wrong_bytes_are_refused_without_another_try(tmp_path, server, waits, ca
     assert fetch(tmp_path) == 1
     message = capsys.readouterr().out
     assert "SHA-256 mismatch: one license" in message and f"{server.url}/one.txt" in message
+    assert "run the same zing fonts fetch command again" in message
     assert server.requests == ["/one.ttf", "/one.txt"] and waits == []
     assert saved(tmp_path) == set()
+
+
+@pytest.mark.parametrize("status, tries", [(404, 1), (403, 1), (407, 1), (503, 5)])
+def test_an_https_proxy_refusal_follows_the_same_rule(monkeypatch, waits, status, tries):
+    """urllib hides a proxy's answer to CONNECT inside a plain OSError, not an HTTPError."""
+    asked = []
+
+    class Proxy(Handler):
+        def do_CONNECT(self):
+            asked.append(self.path)
+            self.close_connection = True
+            self.send_response(status)
+            self.end_headers()
+
+    with FontServer(Proxy) as proxy:
+        threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
+        opener = build_opener(ProxyHandler({"https": proxy.url}))
+        monkeypatch.setattr(library, "urlopen", opener.open)
+        with pytest.raises(OSError, match=f"Family Example font .* after {tries} (try|tries): .*{status}"):
+            library._download("https://fonts.invalid/example.ttf", "Family Example font (example)")
+        proxy.shutdown()
+    assert len(asked) == tries and len(waits) == tries - 1
 
 
 def test_a_bad_certificate_is_not_tried_again(tmp_path, server, waits, monkeypatch):

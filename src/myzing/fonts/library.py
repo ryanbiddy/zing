@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import ssl
 import sys
 import tempfile
@@ -21,6 +22,7 @@ DATA = Path(__file__).resolve().parents[1] / "_data" / "fonts"
 MANIFEST = DATA / "library.json"
 INSTALL_HINT = _install_command("myzing[fonts]")
 MAX_BYTES = 16 * 1024 * 1024
+RERUN = "Fonts already saved are kept; run the same zing fonts fetch command again to get the rest"
 RETRY_WAITS = (1, 2, 4, 8)  # seconds before each new try, so at most five tries per file
 
 
@@ -78,6 +80,10 @@ def _temporary(error: Exception) -> bool:
     if isinstance(error, HTTPError):
         return error.code >= 500
     reason = error.reason if isinstance(error, URLError) else error
+    # urllib reports an HTTPS proxy's refusal as a plain OSError with the status in its text.
+    refusal = re.match(r"Tunnel connection failed: (\d+)", str(reason))
+    if refusal:
+        return int(refusal[1]) >= 500
     return not isinstance(reason, ssl.SSLCertVerificationError)
 
 
@@ -96,9 +102,7 @@ def _download(url: str, name: str) -> bytes:
                 exc.close()
             if wait is None or not _temporary(exc):
                 count = "1 try" if tries == 1 else f"{tries} tries"
-                raise OSError(f"could not download {name} from {url} after {count}: {exc}. Fonts already "
-                              "saved are kept; run the same zing fonts fetch command again to get the rest"
-                              ) from exc
+                raise OSError(f"could not download {name} from {url} after {count}: {exc}. {RERUN}") from exc
             print(f"zing fonts: {name}: {exc}; trying again in {wait} s", file=sys.stderr, flush=True)
         sleep(wait)
 
@@ -125,7 +129,7 @@ def fetch(ids: list[str], workspace: Path | None = None) -> list[dict]:
                 payload = _download(url, f"{row['family']} {'license' if prefix else 'font'} ({row['id']})")
                 if len(payload) > MAX_BYTES or hashlib.sha256(payload).hexdigest() != row[prefix + "sha256"]:
                     raise ValueError(f"font asset SHA-256 mismatch: {row['id']} {'license' if prefix else 'font'} "
-                                     f"from {url}; no unverified asset installed")
+                                     f"from {url}; no unverified asset installed. {RERUN}")
                 with tempfile.NamedTemporaryFile(dir=folder, suffix=".part", delete=False) as stream:
                     staged.append((Path(stream.name), destination))
                     stream.write(payload)
