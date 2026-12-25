@@ -291,9 +291,14 @@ own transcript, because captions are often tidied up.
 
 A project made with an older Zing gets the same check the next time it runs, for
 every clip that is not cut yet. Clips already cut are left as they are. To cut
-one again, trim it.
+one again, trim it. A film from an older Zing is the exception: its original
+pick was not saved, so redo the scout for it.
 
-A whole recorded take plays from start to finish, so it has no edges to check.
+A whole recorded take has no edge check. If the word timing missed its opening
+words, the cut can start late, so listen to the start.
+
+Known problems with clip edges are listed in [verify.md](../verify.md) under
+"Known failing or unverified".
 
 ## Rights and campaign briefs
 

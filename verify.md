@@ -247,6 +247,40 @@ The third column is the model's own no-speech score, so read these lines as
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
 
+### Failing: clip edges, second review
+
+These fail today on the edge code in this tree. Do not merge or release it
+until they pass. The word times are the whole input, so each one can be fed to
+`scout.snap` or saved as a project's `transcript.json` and `words.json`.
+
+1. **A re-run deletes edited work.** Two clips, the first with edited post copy
+   and no `cams.json`. Change the first clip's last word time, then run only
+   clip 2. Clip 1 loses `post.json`, `plan.json`, `plan-raw.json`,
+   `context.json` and its saved answers. Expected: nothing a person edited goes,
+   and a clip that was not asked for is not touched. Main keeps them.
+2. **A film saved by an older Zing stays wrong.** Older versions saved a film's
+   moved edges and not the original pick. Checked again, a film picked on "I
+   really love the spacewalk" still starts on "love the spacewalk", with no
+   message. Expected: the picked words, or a stop.
+3. **Running on to the full stop adds a word.** Transcript `We decided` 0-4,
+   `to wait.` 4.3-6, `Go home.` 6.1-9. Word pass `We` 0-1, `decided` 1-4, `to`
+   4.3-4.8, `wait. Go` 4.8-7, `home.` 7.1-9. A pick of 0-4 plays "We decided to
+   wait. Go". Expected: a stop, or an end on "decided". Main is wrong too.
+4. **A pick by time loses a clause.** `They left.` to 21 s, then `I did not
+   approve this plan today` 21.5-30. A pick made by hand of 0-25 plays only
+   "They left." Expected: "I did not approve" plays, or a stop. Main is wrong
+   too.
+5. **Whole takes.** If the word pass misses the first sentence, the cut starts
+   on the second. Main does too. A whole take trimmed to 1-5 plays 0-7. Main is
+   right there.
+6. **Extra room plays a neighbour.** Transcript `Yeah.` 0-0.8, `We won.` 1-4.
+   Word pass `We` 1-2, `won.` 2-3. A pick of 1-4 made by hand is cut 0.05-3.05,
+   over the "Yeah." Expected: the cut starts after it. Main is right.
+7. **Good word times are thrown away.** Supplied word times with a pause of
+   more than 6 s before the pick start a new transcription, and offline the run
+   stops. Main uses them. Also, one transcript row with `"text": null` stops
+   every clip.
+
 ### Unverified: clip edges by ear
 
 At `a2861a02`, two of the three cuts in "A long source, to the last word"
