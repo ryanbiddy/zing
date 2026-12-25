@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from myzing.study import proc
+from myzing.study.proc import MEDIA_DEMUXERS
 
 from .detector import LayoutError
 from .types import number
@@ -18,6 +19,7 @@ def probe_duration(video: Path) -> float:
     if not video.is_file():
         raise LayoutError(f"Video does not exist: {video}; supply a local video file")
     result = proc.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                       "-format_whitelist", MEDIA_DEMUXERS,
                        "-select_streams", "v:0", "-show_entries",
                        "stream=width,height,duration:format=duration", "-of", "json", str(video)], timeout=30)
     if result.returncode:
@@ -54,7 +56,7 @@ def sample_frames(video: Path, directory: Path, *, duration: float, sample_rate:
     filters = (f"setpts=PTS-STARTPTS,select='isnan(prev_selected_t)+gte(t-prev_selected_t,{1 / sample_rate:.12f})',"
                f"scale=w='max(1,round(iw*sar*{factor}))':h='max(1,round(ih*{factor}))',setsar=1,showinfo")
     command = ["ffmpeg", "-hide_banner", "-loglevel", "info", "-nostdin", "-y",
-               "-protocol_whitelist", "file,pipe", "-i", str(video.resolve()), "-map", "0:v:0", "-vf", filters,
+               "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS, "-i", str(video.resolve()), "-map", "0:v:0", "-vf", filters,
                "-fps_mode", "vfr", "-frames:v", str(max_samples + 1), "-an", "-sn",
                str(directory / "frame-%04d.png")]
     try:

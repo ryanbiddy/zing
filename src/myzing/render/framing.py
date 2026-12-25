@@ -4,6 +4,7 @@ import json
 import subprocess
 from fractions import Fraction
 
+from myzing.study.proc import MEDIA_DEMUXERS
 from .validation import EDLValidationError
 
 
@@ -22,7 +23,7 @@ def display_dimensions(stream):
 
 
 def probe_dimensions(path, ffprobe="ffprobe"):
-    result = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe",
+    result = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA_DEMUXERS,
                              "-select_streams", "v:0", "-show_streams", "-of", "json", str(path)],
                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
     try:

@@ -34,6 +34,7 @@ from typing import Any
 
 from myzing import storage, suite_peer, urls
 from myzing.urls import is_http_url
+from myzing.study.proc import MEDIA_DEMUXERS
 
 UOINK_DEFAULT_URL = suite_peer.UOINK_DEFAULT_URL
 UOINK_URL_ENV = suite_peer.UOINK_URL_ENV
@@ -640,7 +641,8 @@ def _container_title(path) -> str | None:
     if path is None or shutil.which("ffprobe") is None:
         return None
     try:
-        result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=title", "-of", "json",
+        result = subprocess.run(["ffprobe", "-v", "error", "-format_whitelist", MEDIA_DEMUXERS,
+                                 "-show_entries", "format_tags=title", "-of", "json",
                                  str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 timeout=15, check=False)
         title = (json.loads(result.stdout or "{}").get("format", {}).get("tags", {}) or {}).get("title")
