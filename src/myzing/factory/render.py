@@ -378,6 +378,15 @@ def picture_crop(files: list[Path]) -> list[int] | None:
     return [l, t, r-l, b-t] if (l, t, r, b) != (0, 0, w, h) else None
 
 
+def source_label(path: Path) -> dict:
+    """What says on screen where the clip is from: the short tag, or the name the project was given."""
+    source = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    tag, name = str(source.get("tag") or "").strip(), str(source.get("name") or "").strip()
+    if tag or name == PureWindowsPath(str(source.get("media") or "")).stem:   # an unnamed project is called after its file
+        name = ""
+    return {"sourceTag": tag, **({"sourceName": name} if name else {})}
+
+
 def picture_face(path: Path) -> list[float] | None:
     """Locate a still's main face using the existing local CPU detector, when ready."""
     from myzing.layout.detector import LayoutError, YuNetDetector, model_path, verified_model
@@ -537,7 +546,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             **({"scenes": rows, "scenesDir": (d / "scenes").resolve().as_uri(), "sceneTag": cfg.get("scene_tag", True)}
                if story and not speaker_only else {}),
             **({"disclosure": overlay} if overlay else {}),
-            "sourceTag": json.loads(source.read_text(encoding="utf-8")).get("tag", "") if source.is_file() else "",
+            **source_label(source),
             "W": W, "H": H, "aspect": shape, "theme": theme, **assets}
 
 

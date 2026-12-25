@@ -167,6 +167,10 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <img id="logo">
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
+// Without a short tag, the project's own name says where the clip is from: cut to one line beside the picture, whole on the end card.
+const SOURCE_NAME = D.sourceTag ? '' : D.sourceName || '';
+if (SOURCE_NAME) D.sourceTag = SOURCE_NAME.length <= 32 ? SOURCE_NAME
+  : SOURCE_NAME.slice(0, 33).replace(/\s+\S*$/, '').replace(/[\s,;:·|–—-]+$/, '')+'…';
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
@@ -1004,11 +1008,20 @@ function drawTakeaway(g, end=false) {
   const el = $('gfxIn'); el.style.transform = 'none'; el.style.width = SW+'px'; el.style.height = SH9+'px';
   let ink = '', y = wide ? 540*sy : 640*sy, x = desk ? SW/2 : 72*sx;
   if (end) {
-    const show = (D.sourceTag || '').split('·')[0].trim().replace(/\s+podcast$/i,'');
+    const show = SOURCE_NAME ? '' : (D.sourceTag || '').split('·')[0].trim().replace(/\s+podcast$/i,'');
+    // a name can be long: up to three lines, smaller only when a word still does not fit
+    const named = (text, x, y, size, width, color, anchor='start', extra='') => {
+      const face = news ? 'IBM Plex Sans' : 'ZingCaption';
+      let lines = [];
+      for (;size>8 && !lines.length; size*=.94) lines = wrapped(text,size,width,face,700,false,1,3);
+      return lines.map((l,i) => svgText(l,x,y+i*size*1.25,size,face,700,color,anchor,extra)).join('');
+    };
     if (news) {
       ink += `<rect x="${strip.x}" y="${strip.y}" width="${strip.w}" height="${strip.h}" fill="#111111"/>`;
       if (show) ink += svgText('FULL EPISODE',72*sx,strip.y+270*sy,37*s,family,700,'#FFD23F')
         + svgText(`${show} podcast`,72*sx,strip.y+350*sy,80*s,family,700);
+      else if (SOURCE_NAME) ink += svgText('FULL EPISODE',72*sx,strip.y+230*sy,37*s,family,700,'#FFD23F')
+        + named(SOURCE_NAME,72*sx,strip.y+310*sy,72*s,936*sx,'#FFFFFF');
       else { const lay = balanced(headlineText(),80*s,936*sx,family,700);
         ink += lay.lines.map((l,i) => svgText(l,72*sx,strip.y+(270+i*90)*sy,lay.size,family,700)).join(''); }
     } else {
@@ -1019,11 +1032,14 @@ function drawTakeaway(g, end=false) {
         ink += `<rect x="${(SW-width)/2}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+44*s}" fill="${plateFill}"/>`;
         ink += lay.lines.map((l,i) => svgText(l,(SW-width)/2+30*s,top+22*s+lay.size*.728+i*lead,lay.size,family,800,plateInk)).join('');
         if (show) ink += svgText(`Full episode: ${show} podcast`,SW/2,SH9*1060/1920,44*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".75"');
+        if (SOURCE_NAME) ink += named(`Full episode: ${SOURCE_NAME}`,SW/2,Math.max(SH9*1060/1920,top+lay.size*.728+(lay.lines.length-1)*lead+110*s),44*s,820*sx,'#FFFFFF','middle','opacity=".75"');
       } else {
         if (show) ink += svgText(`FULL EPISODE · ${show.toUpperCase()} PODCAST`,96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
+        if (SOURCE_NAME) ink += svgText('FULL EPISODE',96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
         ink += `<rect x="${96*sx}" y="${SH9*740/1920}" width="${6*s}" height="${120*s}" fill="#FFD23F"/>`;
         const lay = balanced(headlineText(),108*s,860*sx,family,400);
         ink += lay.lines.map((l,i) => svgText(l,128*sx,SH9*820/1920+i*lay.size*1.02,lay.size,family,400,'#0B0B0B')).join('');
+        if (SOURCE_NAME) ink += named(SOURCE_NAME,128*sx,SH9*820/1920+(lay.lines.length-1)*lay.size*1.02+100*s,40*s,820*sx,'#0B0B0B','start','opacity=".78"');
       }
     }
   } else if (['list','funnel','title'].includes(g.kind)) {

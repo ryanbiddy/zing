@@ -59,7 +59,7 @@ def _new_settings(new: argparse.ArgumentParser) -> None:
     new.add_argument("--rights", choices=("own", "licensed", "permission", "unknown"), default="unknown",
                      help="label the source rights; this never blocks a clip")
     new.add_argument("--brief", type=Path, metavar="FILE", help="JSON campaign rules to copy into the project")
-    new.add_argument("--tag", default="", help="short on-screen source tag")
+    new.add_argument("--tag", default="", help="short on-screen source tag; without one the --name is shown")
     new.add_argument("--moments", type=int, default=None,
                      help="clips to scout (default 8, or 2 launch films; 0 lets you pick all clips)")
     new.add_argument("--focus", help="what to clip, e.g. 'the pricing argument' or 'funny moments'; the scout favors it")
