@@ -139,7 +139,17 @@ def client(tmp_path):
         c.close()
 
 
+CREATIVE_TOOLS = {
+    "creative_example", "creative_library", "creative_catalog", "creative_study",
+    "creative_status", "creative_sync", "creative_sources", "creative_find",
+    "creative_packet", "creative_review", "creative_suggest", "creative_rescan",
+    "creative_sound", "creative_sounds", "creative_rate", "creative_patterns",
+    "creative_learn", "creative_outcome", "creative_brainstorm", "creative_plan",
+    "creative_prepare", "creative_assemble", "creative_player", "creative_open_moment",
+}
+
 EXPECTED_TOOLS = {
+    *CREATIVE_TOOLS,
     "cover_new",
     "cover_check",
     "cover_render",
@@ -228,7 +238,7 @@ def test_connect_doc_names_every_tool():
     undocumented = {t for t in EXPECTED_TOOLS if f"`{t}`" not in doc}
     assert not undocumented, f"CONNECT.md is missing: {sorted(undocumented)}"
     spelled = {
-        3: "three", 12: "twelve", 17: "seventeen", 18: "eighteen", 33: "thirty-three", 36: "thirty-six", 37: "thirty-seven", 42: "forty-two", 43: "forty-three", 44: "forty-four", 48: "forty-eight", 51: "fifty-one", 55: "fifty-five",
+        3: "three", 12: "twelve", 17: "seventeen", 18: "eighteen", 33: "thirty-three", 36: "thirty-six", 37: "thirty-seven", 42: "forty-two", 43: "forty-three", 44: "forty-four", 48: "forty-eight", 51: "fifty-one", 55: "fifty-five", 79: "seventy-nine",
         19: "nineteen", 20: "twenty", 23: "twenty-three", 24: "twenty-four", 26: "twenty-six", 27: "twenty-seven", 28: "twenty-eight", 30: "thirty", 32: "thirty-two",
     }.get(len(EXPECTED_TOOLS))
     assert spelled and spelled in doc, (
@@ -298,6 +308,45 @@ def test_meme_render_stdio_returns_a_path(client, tmp_path):
     payload = json.loads(result["content"][0]["text"])
     assert payload["ok"] and Path(payload["path"]) == target
     assert target.is_file()
+
+
+def test_creative_wire_from_empty_library_to_rehearsal(client, tmp_path):
+    import time
+    from test_creative_live import save
+
+    def call(tool, **args):
+        reply = client.send("tools/call", {"name": tool, "arguments": args})
+        assert not reply.get("isError"), reply
+        data = json.loads(reply["content"][0]["text"])
+        assert data["ok"], data
+        return data
+
+    assert call("creative_library")["total"] == 0
+    demo = call("creative_example", name="mugs", out=str(tmp_path / "mugs"))
+    assert demo["takes"] == 1 and demo["beats"] == 7 and Path(demo["rehearsal"]).is_file()
+    demo["script"]["shots"][0]["action"] = "Take a sip and look down."
+    plan = call("creative_plan", product="A new shoot", board=demo["script"], out=str(tmp_path / "mine"))
+    prep = call("creative_prepare", plan=plan["plan"], out=str(tmp_path / "read.html"), starts=[0])
+    assert prep["takes"][0]["beats"][0]["action"] == "Take a sip and look down."
+    assert prep["pickups"] == [1] and Path(prep["report"]).is_file()
+    assert call("creative_library")["total"] == 0
+    refused = client.send("tools/call", {"name": "creative_study", "arguments": {
+        "source": "lowkey:demo/one", "allow_download": "false"}})
+    assert refused.get("isError") is True
+    start = call("creative_study", source=str(save(tmp_path / "shelf").parent))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        result = call("creative_status", job=start["job"])
+        if result["state"] == "done":
+            break
+        time.sleep(.01)
+    assert result["state"] == "done"
+    film = result["result"]["id"]
+    assert call("creative_packet", film=film, section="speech")["items"][0]["text"] == "One large mug."
+    found = call("creative_find", query="mug", kind="dialogue")["moments"][0]
+    assert found["film"] == film
+    opened = call("creative_open_moment", film=film, moment=found["id"])
+    assert opened["focus"]["quote"] == "One large mug." and opened["focus"]["start"] == found["start"]
 
 
 def test_tool_error_is_data_not_protocol_error(client):

@@ -13,12 +13,12 @@ import queue
 import re
 import secrets
 import threading
-import time
 from functools import cache
-import socketserver
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from myzing.local_http import ThreadingHTTPServer
 
 from . import edit, jobs, pipeline, plan, render
 from .edit import CLIP, TEXT_FIELDS
@@ -242,41 +242,6 @@ class Studio:
         return target
 
 
-class ThreadingHTTPServer(_ThreadingHTTPServer):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._guard = threading.Lock()
-        self.active = 0
-        self.last_request = time.monotonic()
-
-    def server_bind(self):
-        # HTTPServer.server_bind calls socket.getfqdn(), a reverse lookup that can
-        # stall for 30 s or more on macOS. A loopback-only server has no use for it.
-        socketserver.TCPServer.server_bind(self)
-        self.server_name, self.server_port = self.server_address[:2]
-
-    def process_request(self, request, client_address):
-        with self._guard:
-            self.active += 1
-            self.last_request = time.monotonic()
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._finished()
-            raise
-
-    def _finished(self):
-        with self._guard:
-            self.active -= 1
-            self.last_request = time.monotonic()
-
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._finished()
-
-
 def handler(studio: Studio, port: int, token: str, on_request=None):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     actions = {"/api/run": studio.run, "/api/rate": studio.rate, "/api/visual": studio.visual,
@@ -445,11 +410,10 @@ def serve(project: Path, port: int = 8765, judge: str = "host", say=print, *, re
             server.serve_forever()
         else:
             while True:
-                with server._guard:
-                    remaining = idle_seconds - (time.monotonic() - server.last_request)
-                    if not server.active and remaining <= 0:
-                        break
-                server.timeout = min(0.5, remaining) if remaining > 0 else 0.5
+                remaining = server.idle_remaining(idle_seconds)
+                if remaining <= 0:
+                    break
+                server.timeout = min(0.5, remaining)
                 server.handle_request()
     except KeyboardInterrupt:
         pass

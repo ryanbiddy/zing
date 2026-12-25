@@ -82,9 +82,13 @@ def write_json(path, value):
 
 def save_session(project, session):
     root = Path(project).expanduser().resolve()
+    if session.answers.get("path") == "h":
+        from .creative import check_destination
+        check_destination(session.answers, root)
     root.mkdir(parents=True, exist_ok=True)
     target = root / SESSION_NAME
-    for key in ("source", "reference", "context", "music", "tracks", "episode", "transcript"):
+    for key in ("source", "reference", "context", "music", "tracks", "episode", "transcript",
+                "creative_source", "creative_plan"):
         values = session.answers.get(key, [])
         for value in values if isinstance(values, list) else [values]:
             if isinstance(value, str) and "://" not in value and Path(value).expanduser().resolve() == target:
@@ -118,12 +122,14 @@ def load_session(project):
     data = read_json(root / SESSION_NAME)
     roots = previous_roots(root, session=data)
     fields = {"project", "clips", "photos", "source", "reference", "context", "music", "tracks",
-              "episode", "transcript", "cursor_log"}
+              "episode", "transcript", "cursor_log", "creative_source", "creative_plan"}
     for key in ("answers", "automatic_answers"):
         data[key] = local_paths(data.get(key, {}), root, roots, fields=fields, literals={"none", "auto", "original"})
     from myzing.match.state import PATH_FIELDS
     fields = PATH_FIELDS | {"project", "index_path", "contact_sheet", "prompt_path", "card_json",
                             "card_md", "card_png", "decode", "receipt_path"}
+    if data["answers"].get("path") == "h":
+        fields |= {"page", "storyboard", "board", "takes_folder", "rehearsal", "shot_list"}
     data["result"] = local_paths(data.get("result", {}), root, roots, fields=fields,
-                                 mappings={"output_sha256"}, values={"plans"}, literals=set("abcdefg"))
+                                 mappings={"output_sha256"}, values={"plans"}, literals=set("abcdefgh"))
     return Session.from_dict(data)

@@ -175,7 +175,7 @@ def run(argv):
     parser.add_argument("--answers", metavar="JSON_FILE", help="question IDs and answers; paths resolve from the current directory")
     parser.add_argument("--yes", action="store_true", help="confirm the displayed plan; does not grant download consent")
     parser.add_argument("--json", action="store_true", help="JSON Lines events: question, plan, progress, result")
-    parser.add_argument("--no-open", action="store_true", help="print the episode review URL without opening a browser")
+    parser.add_argument("--no-open", action="store_true", help="print the review page or storyboard without opening a browser")
     args = parser.parse_args(argv)
     session = Session()
     lease = ExitStack()  # the production lock, held from persist('running') to the end
@@ -453,7 +453,8 @@ def run(argv):
         beat = threading.Thread(target=heartbeat, daemon=True)
         beat.start()
         try:
-            if session.answers["path"] in "ag":
+            if session.answers["path"] in "ag" or (session.answers["path"] == "h" and
+                                                   session.answers["creative_start"] not in ("study", "prepare")):
                 from .execute import run_confirmed
                 result = run_confirmed(session.answers, progress=progress, locked=True)
             else:
@@ -492,6 +493,13 @@ def run(argv):
             serve(pathlib.Path(result["project"]), port=0, judge=session.answers["judge"], ready=ready,
                   idle_seconds=3600, say=lambda line: None)
             return 0
+        if (result.get("path") == "h" and result.get("ok") and not session.answers.get("no_open")
+                and not args.json and not args.answers):
+            import webbrowser
+            try:
+                webbrowser.open(pathlib.Path(result["page"]).as_uri())
+            except (OSError, webbrowser.Error):
+                pass  # show_result also prints the path
         emit("result", {**result, "questions_asked": session.questions_asked})
         if not args.json:
             show_result(result, sys.stdout)

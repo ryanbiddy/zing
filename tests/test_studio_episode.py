@@ -62,12 +62,13 @@ def answers_file(inputs, **overrides):
     return file
 
 
-def test_menu_keeps_existing_numbers_and_offers_episode_last(inputs):
+def test_menu_keeps_existing_numbers_and_offers_creative_after_episode(inputs):
     q = flow.next_step()["question"]
-    assert [o["value"] for o in q["options"]] == list("abcdefg")
-    assert q["options"][-1]["label"] == "Turn a long episode into Shorts (podcast, talk or stream)"
+    assert [o["value"] for o in q["options"]] == list("abcdefgh")
+    assert q["options"][6]["label"] == "Turn a long episode into Shorts (podcast, talk or stream)"
+    assert "Zing Creative" in q["options"][7]["label"]
     assert q["recommended"] == "a"
-    assert [flow.normalize("path", str(i)) for i in range(1, 8)] == list("abcdefg")
+    assert [flow.normalize("path", str(i)) for i in range(1, 9)] == list("abcdefgh")
     only = {"episode": str(inputs.media)}
     assert flow.next_step(only)["question"]["recommended"] == "g"
     assert flow.next_step({**only, "reference": str(inputs.media)})["question"]["recommended"] == "a"

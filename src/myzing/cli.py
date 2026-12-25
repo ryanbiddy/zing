@@ -19,6 +19,7 @@ _COMMANDS: dict[str, tuple[str, str]] = {
     "story": ("myzing.story.command", "make narrated paper-cutout stories from a local story.json"),
     "channels": ("myzing.channels.command", "run niche channels: sources, rights, queue and post kits"),
     "playbook": ("myzing.playbook.command", "compare worked and under-performing Shorts; local measurements and blind notes"),
+    "creative": ("myzing.creative.command", "study launch films, find creative choices and plan a new cut"),
     "moments": ("myzing.director.moments", "suggest interview moments from a cached study; no model calls"),
     "record-cursor": ("myzing.screen.recorder", "record local cursor/click and anonymous key-press times for a screen demo"),
     "studio": ("myzing.studio.command", "start here: guided questions, recommendations and creative outputs"),

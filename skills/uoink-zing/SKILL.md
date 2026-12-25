@@ -65,6 +65,21 @@ the returned slug. `study_uoink_item` accepts a canonical `uoink://item/ID`
 reference, but can refetch its source URL when kept media is unusable. Obtain
 download consent before that tool, or use the project route above.
 
+## Turn a save into an original shoot
+
+For a sketch or launch film, call `creative_study` with the selected
+item folder or `uoink:ITEM_ID`, then poll `creative_status`. Use
+`creative_sync` for a chosen local shelf. The first scan skips old items
+by default. A confirmed live `creative_player` can keep checking for new
+saves while open. Confirm public follows and any link mirroring separately.
+Never change the user's Uoink retention settings.
+
+Look for the setup, payoff and sound cue with `creative_find` and
+`creative_packet`. If only text is available, say which details are
+unknown. Check the reading before `creative_review`. Use `creative_brainstorm`
+to propose a new situation, then `creative_plan` and `creative_prepare`
+for the chosen shoot. Bind original recordings with `creative_assemble`.
+
 ## Match, render and inspect
 
 For the complete reference-to-drafts workflow:

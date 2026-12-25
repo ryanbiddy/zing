@@ -2,6 +2,7 @@ include CHANGELOG.md
 include docs/RELEASING.md
 include docs/DIRECTORY-SUBMISSIONS.md
 include docs/CONNECT.md
+include docs/CREATIVE.md
 include server.json
 include uv.lock
 recursive-include packaging *.py *.json

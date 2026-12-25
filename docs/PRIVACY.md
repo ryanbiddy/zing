@@ -76,6 +76,83 @@ The remote service sees an ordinary download request, including your IP address.
 Local source clips are not uploaded to match a reference.
 Factory page captures block known ad and analytics hosts before DNS lookup and omit those requests from the network ledger.
 
+## Creative library
+
+[Creative study](CREATIVE.md) keeps a private library under `ZING_HOME/creative`.
+A video import stores a playable copy, sampled pictures and measurements. The
+offline player embeds screen text, timed speech, source links and notes. Keep
+the whole directory private. A rescan reads local pictures. It can update the
+searchable text without downloading the video. A local Uoink folder import reads that item’s
+sidecar and referenced files. An item ID requests kept media and metadata
+from the configured Uoink peer. A missing movie does not trigger a web fetch.
+
+`zing creative sync` and `zing creative live --shelf PATH` read the item
+folders directly under each selected shelf. Import history under `.inbox`
+records hashed paths, file sizes, modification times and film IDs. Zing
+doesn't edit Uoink files or change its media retention settings.
+
+`live` serves this player on `127.0.0.1`. The launch link opens a private
+session. Keep that link private. The player asks for updates while it is
+open. After requests stop, the server finishes active work and exits after
+an idle period. No scheduled task is installed.
+
+Choosing **Follow new films** stores the public source and a listing history
+in `.inbox`. Zing requests the listing and downloads newly listed videos
+while the live player is open. Social feeds use the public downloader with
+its configuration disabled, without browser cookies. **Also send new social
+links to my Uoink app** sends each accepted public link to the configured
+local helper. Its normal capture settings apply. Leave the box clear for
+Zing alone. Stopping a follow leaves the existing copies and history in
+your workspace. A download already in progress can finish.
+
+`zing creative catalog` requests Lowkey’s public gallery. Studying a `lowkey:`
+reference requests the gallery and selected video. A direct public video URL
+uses the ordinary study downloader. Following an original-source link in the
+player opens that site in your browser.
+
+`suggest` and `brainstorm` run your chosen local model executable in offline
+mode. Inputs can include sampled pictures, transcript fragments, checked
+notes, editing preferences and your brief. Optional sound detection processes audio locally.
+Use executables and models from sources you trust. A director packet contains
+local paths and source evidence. A storyboard or pitch page can embed source
+stills. Sharing these files with another person or a cloud agent shares
+their contents.
+
+**Plan my version** reads the selected item's details from the local Uoink
+helper. Uoink passes the item ID and times to Zing. For a timed line it
+also passes a digest of the words so Zing can reject a changed transcript.
+The words and helper token stay out of the command line. Zing can store
+the item's timed transcript and study a kept video locally. It falls
+back to timed text when a saved movie cannot be read. Opening a moment
+doesn't download the original or start a feed sync.
+
+**Download assistant brief** creates a file on your computer. It can contain
+source IDs, words from the selection and nearby lines, notes, text seen
+on screen, and your directions. If you give it to another assistant, that
+assistant receives those details. **Save shoot** writes the edited cut,
+its source note and offline pages under `ZING_HOME/shoots`. The player
+uses a local record of the last shoot you saved for that moment to offer
+**Continue**. Your numbered recordings stay in the shoot you chose.
+
+The player uses browser storage for drafts and shot selections. The live
+player can save checked notes, choices and results directly to your local
+library. Offline, export the changes and import them from the terminal.
+The index includes recorded results and baselines. A result export includes
+the plan. Zing doesn't fetch audience analytics or publish the edit.
+
+The three bundled examples and their rehearsal pages work offline. The
+rehearsal clock uses no camera or microphone. `creative prepare` reads local
+metadata. Its report includes the script, locations, take filenames and
+technical checks. It doesn't include recordings.
+
+The MCP tools share this workspace. Job status and results stay in
+`creative/.jobs`. A connected agent can receive local paths, transcripts,
+picture descriptions, sound credits, results and directions it requests.
+Check your client's data settings before sharing a private reference.
+The live player requires confirmation over MCP. `creative_sources` can
+check a followed feed once even when the player is closed. That check
+honors the Uoink mirroring choice saved for the feed.
+
 ## Uoink peer
 
 Doctor and suite-aware commands can probe Uoink over loopback HTTP, including

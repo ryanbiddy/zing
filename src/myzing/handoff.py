@@ -12,6 +12,9 @@ from urllib.parse import urlsplit
 CONTRACT = "ryan.suite.handoff"
 ERRORS = {
     "invalid_ref": "Use uoink://item/<id> or uoink:<id> for one saved item.",
+    "invalid_moment": "Choose a time inside this save, with an optional end up to two minutes later.",
+    "stale_moment": "The saved line or its timing changed. Reopen the item and select it again.",
+    "moment_unavailable": "This save needs timed transcript lines or a retained video. Nothing was downloaded.",
     "uoink_unavailable": "Uoink could not resolve the item. Check that it is running and UOINK_TOKEN is set.",
     "media_unavailable": "The item's kept media is unavailable. Keep the video in Uoink and try again.",
     "download_needed": "Uoink did not keep this video. Zing can download it from {host}. Run again with --allow-download.",
@@ -127,6 +130,9 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--probe", action="store_true", help="print the hand-off contract without contacting Uoink")
     parser.add_argument("--json", action="store_true", help="print one JSON line when the dashboard is ready")
     parser.add_argument("--no-open", action="store_true", help="leave the browser closed")
+    parser.add_argument("--at", type=float, help="plan your version in Creative at this exact second")
+    parser.add_argument("--until", type=float, help="exclusive end of the selected line or beat")
+    parser.add_argument("--cue-hash", help=argparse.SUPPRESS)
     parser.add_argument("--project", type=Path, metavar="DIR", help="the factory project folder")
     parser.add_argument("--allow-download", action="store_true", help="download the source video if Uoink did not keep it")
     parser.add_argument("--judge", choices=("host", "claude"), default="host", help="who answers the dashboard's prompts")
@@ -137,10 +143,9 @@ def run(argv: list[str]) -> int:
             from myzing.cli import _version
             print(json.dumps({"ok": True, "contract": CONTRACT, "version": 1, "service": "zing",
                               "service_version": _version(), "accepts": ["uoink.item/1"],
-                              "needs": ["uoink.media.handoff/1"], "features": ["allow_download"]}), flush=True)
+                              "needs": ["uoink.media.handoff/1"], "features": ["allow_download", "plan_moment"]}), flush=True)
             return 0
         from myzing import uoink_bridge
-        from myzing.factory.serve import serve
         from myzing.project.references import item_ref
         if args.idle_minutes < 1:
             raise HandoffError("failed")
@@ -161,9 +166,7 @@ def run(argv: list[str]) -> int:
                     if args.json else f"Downloading {whole}%")
             print(line, file=sys.stderr, flush=True)
 
-        project, reused, downloaded = _project(ref, args.project, allow_download=args.allow_download, progress=progress)
-
-        def ready(page):
+        def ready(page, project, reused, downloaded):
             if args.json:
                 print(json.dumps({"ok": True, "contract": CONTRACT, "version": 1, "project": str(project),
                                   "page": page, "item_ref": ref, "reused": reused, "downloaded": downloaded}), flush=True)
@@ -173,7 +176,16 @@ def run(argv: list[str]) -> int:
                 except (OSError, webbrowser.Error):
                     pass
 
-        serve(project, port=0, judge=args.judge, ready=ready, idle_seconds=args.idle_minutes * 60,
+        if args.at is not None or args.until is not None or args.cue_hash is not None:
+            if args.at is None or args.allow_download or args.project or args.judge != "host":
+                raise HandoffError("invalid_moment")
+            from myzing.creative import handoff
+            handoff.serve(ref, args, ready)
+            return 0
+        from myzing.factory.serve import serve
+        project, reused, downloaded = _project(ref, args.project, allow_download=args.allow_download, progress=progress)
+        serve(project, port=0, judge=args.judge, ready=lambda page: ready(page, project, reused, downloaded),
+              idle_seconds=args.idle_minutes * 60,
               say=lambda line: None if args.json else print(line, flush=True))
         return 0
     except KeyboardInterrupt:
