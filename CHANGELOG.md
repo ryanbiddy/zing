@@ -38,7 +38,7 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Read every video and song you point Zing at as media only. A playlist file renamed to `.mp4`
   is refused in study, factory, cover, color, layout, lesson, story and music.
 - Create missing output folders when generating release notes.
-- Open YouTube sign-in without a pause of up to 30 seconds on some Macs.
+- Open YouTube sign-in without a pause of 30 seconds or more on some Macs.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).
 
