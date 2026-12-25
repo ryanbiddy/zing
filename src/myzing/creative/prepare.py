@@ -26,6 +26,7 @@ def _beats(data):
             camera=stage.get("camera", ""), action=shot["direction"], line=stage.get("line", ""),
             sound=stage.get("sound", ""), cut=stage.get("cut", ""), text=stage.get("text", ""),
             start_frame=shot["start_frame"] - first, end_frame=shot["end_frame"] - first,
+            **({"layout": stage["layout"]} if stage.get("layout") else {}),
         ))
     return groups
 

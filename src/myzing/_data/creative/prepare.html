@@ -133,7 +133,8 @@ function takeCard(t){
  const d=add(a,'details');add(d,'summary',t.beats.length===1?'Shooting directions':t.beats.length+' beats · keep rolling');
  for(const [i,b] of t.beats.entries()){
   const block=add(d,'div','','beat');add(block,'h3',(b.start_frame/report.fps).toFixed(2)+'s · '+b.title);
-  if(b.camera&&b.camera!==t.beats[i-1]?.camera)add(block,'p',b.camera,'meta');
+  const framing=x=>x?.layout||x?.camera;
+  if(framing(b)&&framing(b)!==framing(t.beats[i-1]))add(block,'p',framing(b),'meta');
   add(block,'p',b.action);if(b.line)add(block,'p',b.line,'line');
   for(const [k,v] of [['On screen',b.text],['Sound',b.sound],['Exit',b.cut]])if(v)add(block,'p',k+' · '+v,'meta');
  }

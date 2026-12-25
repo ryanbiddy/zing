@@ -10,7 +10,7 @@ import pytest
 
 from myzing import mcp_server as mcp, uoink_bridge
 from myzing.creative import (brainstorm, director, direction, evidence, examples, focus, frames, handoff, library, live,
-                             plan, shoot, sound, sources, storyboard)
+                             plan, shoot, sound, sources, storyboard, viewer)
 from myzing.schemas import AudioLayout, Breakdown, Shot, VideoMeta
 from myzing.factory import tools
 from test_creative import _answer, indexed  # noqa: F401
@@ -40,7 +40,7 @@ def movie(monkeypatch, tmp_path, *, duration=45, name="kept.mp4"):
 def run_node(script):
     node = shutil.which("node")
     if not node:
-        pytest.skip("node is not installed")
+        pytest.skip("node is needed to run the page's JavaScript")
     done = subprocess.run([node], input=script, text=True, encoding="utf-8", capture_output=True, timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
@@ -123,30 +123,170 @@ const assert=require('node:assert/strict');
     assert run.returncode == 0, run.stderr
 
 
-def test_two_library_windows_combine_votes_notes_and_picks():
-    code = between("library.html", "function readSaved()", "try{adopt(readSaved())}")
-    save = between("library.html", "  let theirs;", " }catch")
-    out = run_node("""
-const vm=require('vm'),store=new Map(),code=%s,save=%s;
-function tab(){
- const films=[{id:'F',reviewVersion:''},{id:'G',reviewVersion:''}];
- const momentById=new Map(['a','b','c'].map(id=>[id,{id}]));
- const ctx=vm.createContext({films,momentById,authored:()=>true,storageKey:'b',reviewKey:'r',voteKey:'v',
-  localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v)},local:true,Map,Set});
- vm.runInContext('let board=[],checked={},pending=new Map();'+code+';adopt(readSaved());function go(){'+save+'}',ctx);
- return code=>vm.runInContext(code,ctx);
-}
-const a=tab(),b=tab();
-a("board=['a','b'];pending.set('a',{id:'a',old:'clear',choice:'keep'});checked.F={notes:'mine',base:''};go()");
-b("board=['c'];pending.set('b',{id:'b',old:'clear',choice:'skip'});checked.G={notes:'other',base:''};go()");
-const both=tab()("JSON.stringify([board,[...pending.keys()].sort(),Object.keys(checked).sort()])");
-a("board=board.filter(x=>x!=='a');pending.delete('a');go()");
-const after=tab()("JSON.stringify([board,[...pending.keys()].sort(),Object.keys(checked).sort()])");
-console.log(JSON.stringify([both,after].map(JSON.parse)));
-""" % (json.dumps(code), json.dumps(save)))
-    both, after = out
-    assert sorted(both[0]) == ["a", "b", "c"] and both[1:] == [["a", "b"], ["F", "G"]]
-    assert sorted(after[0]) == ["b", "c"] and after[1:] == [["b"], ["F", "G"]]
+def run_library(tmp_path, body):
+    """The real library page on a loopback address in a real browser. Storage and locks are the browser's own."""
+    script = tmp_path / "library.cjs"
+    script.write_text(r"""
+const {chromium}=require(require.resolve('playwright-core',{paths:[process.cwd()]}));
+const assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.ZING_BROWSER_PATH});
+ try{
+  const context=await browser.newContext({viewport:{width:390,height:810}}),errors=[];
+  let html=fs.readFileSync(process.argv[2],'utf8'),api=()=>({status:200,json:{}});
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url());
+   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+   if(url.pathname.startsWith('/api/'))return route.fulfill(await api(url.pathname,route.request()));
+   return route.fulfill({status:404,body:''});
+  });
+  const data=JSON.parse(/<script type="application\/json" id="data">(.*?)<\/script>/s.exec(html)[1]);
+  const film=data.films[0],note=film.moments.find(m=>m.status==='note'||m.choice!==undefined&&m.why)||film.moments[0];
+  const open=async(hash='')=>{
+   const p=await context.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>errors.push(String(e)));
+   await p.goto('http://127.0.0.1:9/'+hash);return p;
+  };
+  const key=name=>'zing.'+name+'.v1.'+data.libraryKey;
+  const read=(p,name)=>p.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null'),key(name));
+""" + body + r"""
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});
+""", encoding="utf-8")
+    node, sidecar = tools.node_sidecar()
+    run = tools.run(node, script, library.folder() / "index.html", tmp_path / "shot.png", cwd=sidecar,
+                    env=tools.sidecar_env(tmp_path / "browser"), capture_output=True, text=True, encoding="utf-8", timeout=50, check=False)
+    assert run.returncode == 0, run.stderr
+
+
+@pytest.fixture
+def noted(indexed, browser_tools):
+    director.review(indexed["id"], _answer(indexed))
+    viewer.build()
+    return library.load(indexed["id"])
+
+
+def test_one_window_edits_the_library_and_the_next_one_reads(noted, tmp_path):
+    run_library(tmp_path, r"""
+  const a=await open('#'+note.id);
+  await a.click('text=+ Add to my cut');await a.click('text=Keep idea');
+  const b=await open('#'+note.id);await b.waitForSelector('#windowNote:not([hidden])');
+  assert.match(await b.textContent('#windowNote'),/Another window is editing/);
+  await b.screenshot({path:process.argv[3]});
+  for(const name of ['Keep idea','Skip idea','Correct this note','✓ In my cut'])
+   assert.equal(await b.locator('button:visible',{hasText:name}).count(),0,name);
+  const before=await b.evaluate(()=>JSON.stringify({...localStorage}));
+  await b.click('[data-tab=board]');await b.click('[data-tab=patterns]');
+  assert.equal(await b.evaluate(()=>JSON.stringify({...localStorage})),before);
+  await a.click('text=Skip idea');
+  assert.equal((await read(a,'choices'))[0].choice,'skip');
+  // Reading again does not take over from an open editor.
+  await b.reload();await b.waitForSelector('#windowNote:not([hidden])');
+  await a.close();await b.reload();
+  await b.waitForSelector('body:not(.readonly)');
+  assert.equal(await b.isVisible('#windowNote'),false);
+  await b.click('[data-tab=board]');assert.match(await b.textContent('#counts'),/^1 of 24/);
+  await b.click('.take button:has-text("Remove")');
+  assert.deepEqual([await read(b,'shortlist'),(await read(b,'choices'))[0].choice],[[],'skip']);
+""")
+
+
+def test_a_slow_reload_becomes_editable_in_place(noted, tmp_path):
+    run_library(tmp_path, r"""
+  const a=await open(),b=await open('#'+note.id);
+  await b.waitForSelector('#windowNote:not([hidden])');
+  await a.evaluate(([k,id])=>localStorage.setItem(k,JSON.stringify([id])),[key('shortlist'),note.id]);
+  await a.close();
+  await b.waitForSelector('body:not(.readonly)');
+  assert.equal(await b.isVisible('#windowNote'),false);
+  assert.equal(await b.isVisible('text=✓ In my cut'),true);   // read after the lock, not before
+""")
+
+
+def test_nothing_can_change_while_notes_are_being_applied(noted, tmp_path):
+    run_library(tmp_path, r"""
+  let finish,seen=[];
+  api=async(path,request)=>{
+   if(path!=='/api/learn')return {status:200,json:{}};
+   seen.push(request.postDataJSON());return new Promise(resolve=>finish=resolve);
+  };
+  const p=await open('#'+note.id);
+  await p.click('text=Keep idea');await p.click('[data-tab=patterns]');
+  const save=p.locator('button',{hasText:'Save choices'});
+  await save.click();
+  await p.waitForFunction(()=>document.querySelector('main').inert&&document.querySelector('header').inert);
+  await assert.rejects(p.click('[data-tab=moments]',{timeout:400}));
+  finish({status:400,json:{error:'The library is busy.'}});
+  await p.waitForFunction(()=>!document.querySelector('main').inert);
+  assert.match(await p.textContent('#results'),/The library is busy/);
+  assert.equal((await read(p,'choices')).length,1);
+  await save.click();while(seen.length<2)await p.waitForTimeout(20);
+  const loaded=p.waitForEvent('load');finish({status:200,json:{}});await loaded;
+  await p.waitForSelector('body:not(.readonly)');
+  assert.deepEqual(await read(p,'choices'),[]);
+""")
+
+
+def test_a_page_loaded_before_the_last_apply_reloads_once(noted, tmp_path):
+    run_library(tmp_path, r"""
+  const a=await open();
+  await a.evaluate(k=>localStorage.setItem(k,String(Date.now()+600000)),key('applied'));
+  await a.close();
+  let loads=0;context.on('page',p=>p.on('load',()=>loads++));
+  const b=await open();await b.waitForSelector('body:not(.readonly)');await b.waitForTimeout(300);
+  assert.equal(loads,2);
+""")
+
+
+def test_drafts_for_older_notes_are_set_aside_whole(noted, tmp_path):
+    run_library(tmp_path, r"""
+  const draft={base:'older',notes:{x:{title:'Mine'}},summary:'S',dismiss:['gone-1','gone-2'],edits:{}};
+  let p=await open();
+  await p.evaluate(([review,choices,film,id,draft])=>{
+   localStorage.setItem(review,JSON.stringify({[film]:draft,'missing-film':draft}));
+   localStorage.setItem(choices,JSON.stringify([{id,old:'skip',choice:'keep'}]));
+  },[key('review'),key('choices'),film.id,note.id,draft]);
+  await p.reload();await p.waitForSelector('#setAside:not([hidden])');
+  assert.match(await p.textContent('#setAside'),/set aside 2 drafts/);
+  await p.screenshot({path:process.argv[3]});
+  let kept=await read(p,'recovered');
+  assert.deepEqual(kept.map(r=>r.film).sort(),[film.id,'missing-film'].sort());
+  for(const row of kept)assert.deepEqual(row.draft,draft);
+  assert.deepEqual(await read(p,'review'),{});
+  assert.deepEqual(await read(p,'choices'),[{id:note.id,old:'clear',choice:'keep'}]);   // the vote still stands
+  await p.reload();await p.waitForSelector('#setAside:not([hidden])');
+  assert.equal((await read(p,'recovered')).length,2);
+  p.once('dialog',d=>d.accept());await p.click('text=Delete them');
+  assert.equal(await p.isVisible('#setAside'),false);assert.equal(await read(p,'recovered'),null);
+""")
+
+
+def test_full_storage_leaves_older_drafts_where_they_were(noted, tmp_path):
+    run_library(tmp_path, r"""
+  const draft={base:'older',notes:{x:{title:'Mine'}},summary:'S',dismiss:[],edits:{}};
+  let p=await open();
+  await p.evaluate(([k,film,draft])=>localStorage.setItem(k,JSON.stringify({[film]:draft})),[key('review'),film.id,draft]);
+  await p.close();
+  await context.addInitScript(()=>{Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}});
+  p=await open('#'+note.id);await p.waitForSelector('#setAside:not([hidden])');
+  await p.click('text=Keep idea');
+  assert.match(await p.textContent('#reading'),/Saved for this session/);
+  assert.deepEqual(await read(p,'review'),{[film.id]:draft});
+""")
+
+
+def test_without_browser_locks_edits_are_for_export_only(noted, tmp_path):
+    run_library(tmp_path, r"""
+  await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+  const p=await open('#'+note.id);
+  assert.match(await p.textContent('#windowNote'),/can't protect drafts/);
+  await p.click('text=Keep idea');await p.click('text=+ Add to my cut');
+  assert.match(await p.textContent('#reading'),/Saved for this session/);
+  assert.equal(await read(p,'choices'),null);
+  await p.click('[data-tab=patterns]');await p.click('button:has-text("Save choices")');
+  await p.waitForFunction(()=>/Export your other edits/.test(document.querySelector('#results').textContent));
+  await p.click('[data-tab=board]');assert.match(await p.textContent('#counts'),/^1 of 24/);
+""")
 
 
 def test_a_moment_past_the_measured_movie_publishes_nothing(peer, monkeypatch, tmp_path):
@@ -171,25 +311,144 @@ def test_a_dialogue_link_means_one_line_and_ends_when_that_line_changes(peer, mo
         focus.describe(film, {"moment": found["id"]})
 
 
-@pytest.mark.parametrize("words", [
+ON_CAMERA = [
     "Film the presenter speaking to camera in front of a desk.", "Cut to a talking head.",
     "The founder walks in holding a phone.", "She looks straight into the lens.", "Film someone at a desk.",
     "No voice, presenter speaks to camera.",
-])
-def test_screen_only_refuses_a_person_on_camera(words):
-    idea = dict(treatment="", final_picture="", beats=[dict(action="Zoom in.", layout="", exit=""),
-                                                       dict(action=words, layout="", exit="")])
-    with pytest.raises(ValueError, match="screen only"):
-        direction.check_screen_only(idea)
-
-
-@pytest.mark.parametrize("words", [
+]
+INTERFACE = [
     "No presenter. Fill the frame with the app.", "Never cut to a talking head.", "Open the camera roll.",
     "The cursor points to the camera icon.", "Record the host name field as it fills in.",
     "Turn the camera toggle on in the call window.", "Record the app while the actor list loads.",
-])
+]
+
+
+def screen_board(words, **extra):
+    beat = dict(pick="original", title="Beat", place="Screen edit", pose="screen", camera=storyboard.SCREEN_CAMERA,
+                action="Zoom in.", layout="Fill the frame.", line="", text="", sound="Click", cut="Last key.",
+                frames=60, continuous=False, flip=False)
+    return dict(kind="zing-storyboard", version=1, product="Test", format="launch", aspect="16:9",
+                shots=[beat, dict(beat, action=words)], **extra)
+
+
+@pytest.mark.parametrize("words", ON_CAMERA)
+def test_screen_only_warns_about_a_person_on_camera(words):
+    notes = direction.warnings(screen_board(words))
+    assert notes and all(n.startswith("Beat 2 says") for n in notes)
+    assert direction.warnings(screen_board("Zoom in.", final_picture=words))[0].startswith("The final picture says")
+    # Wording alone never refuses a board. A person decides.
+    assert storyboard.make_plan(screen_board(words))["id"]
+
+
+@pytest.mark.parametrize("words", INTERFACE)
 def test_screen_only_keeps_interface_directions(words):
-    direction.check_screen_only(dict(treatment=words, final_picture=words, beats=[dict(action=words, layout=words, exit=words)]))
+    board = screen_board(words, treatment=words, final_picture=words)
+    board["shots"][1].update(layout=words, cut=words)
+    assert direction.warnings(board) == []
+
+
+def test_a_phrase_list_misses_physical_staging():
+    """The known limit. The docs tell people to read every beat, because this one needs a camera."""
+    assert direction.warnings(screen_board("Put a tripod at eye level. Step into frame.")) == []
+
+
+def test_a_board_with_a_camera_gets_no_screen_notes():
+    board = screen_board(ON_CAMERA[0])
+    for shot in board["shots"]:
+        del shot["layout"]
+    assert direction.warnings(board) == []
+
+
+def test_layout_is_not_a_camera_position_and_needs_a_screen_beat():
+    board = screen_board("Zoom in.")
+    saved = storyboard.validate(board, {"original"})
+    assert saved["shots"][0]["layout"] == "Fill the frame." and saved["shots"][0]["camera"] == storyboard.SCREEN_CAMERA
+    board["shots"][1]["pose"] = "desk"
+    with pytest.raises(ValueError, match="layout"):
+        storyboard.validate(board, {"original"})
+
+
+def test_the_player_gives_the_same_notes_as_the_terminal():
+    boards = [screen_board(words, treatment=words, final_picture="Hold the result.") for words in ON_CAMERA + INTERFACE]
+    code = between("storyboard.html", "function checks(board)", "const button=")
+    found = run_node(f"const onSet={json.dumps(direction.ON_SET)};{code}\n"
+                     f"console.log(JSON.stringify({json.dumps(boards)}.map(checks)))")
+    assert found == [direction.warnings(b) for b in boards] and any(found)
+
+
+def test_player_edits_the_layout_and_updates_its_notes(tmp_path, browser_tools):
+    page = tmp_path / "board.html"
+    board = screen_board("Cut to a talking head.", final_picture="Film someone at a desk.")
+    page.write_text(storyboard.render(storyboard.records([]), initial=board), encoding="utf-8")
+    script = tmp_path / "layout.cjs"
+    script.write_text(r"""
+const {chromium}=require(require.resolve('playwright-core',{paths:[process.cwd()]}));
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.ZING_BROWSER_PATH});
+ try{
+  const context=await browser.newContext({offline:true,acceptDownloads:true,viewport:{width:390,height:810}});
+  const p=await context.newPage();p.setDefaultTimeout(5000);
+  const errors=[];p.on('pageerror',e=>errors.push(String(e)));
+  await p.goto(process.argv[2]);
+  assert.match(await p.textContent('#checks'),/Beat 2 says "talking head"/);
+  assert.match(await p.textContent('#checks'),/final picture says "Film someone"/);
+  assert.match(await p.textContent('#directions'),/LayoutFill the frame\./);
+  assert.doesNotMatch(await p.textContent('#directions'),/Camera/);
+  await p.screenshot({path:process.argv[3]});
+  await p.click('#next');await p.click('#edit');
+  assert.equal(await p.textContent('#framingLabel'),'Layout, crop and type');
+  await p.fill('#editForm [name=action]','Cut to the finished clip.');
+  await p.fill('#editForm [name=camera]','Lower third.');
+  await p.click('#editForm button[type=submit]');
+  assert.doesNotMatch(await p.textContent('#checks'),/Beat 2/);
+  await p.reload();
+  assert.match(await p.textContent('#checks'),/final picture/);
+  await p.click('#project');await p.fill('#setupForm [name=final_picture]','The result fills the frame.');
+  await p.click('#setupForm button[type=submit]');
+  assert.equal(await p.isVisible('#checks'),false);
+  const exported=async()=>{
+   const [file]=await Promise.all([p.waitForEvent('download'),p.click('#download')]);
+   return JSON.parse(require('fs').readFileSync(await file.path(),'utf8'));
+  };
+  let board=await exported();
+  assert.equal(board.shots[1].layout,'Lower third.');assert.match(board.shots[1].camera,/^No camera/);
+  assert.equal(board.final_picture,'The result fills the frame.');
+  await p.click('#edit');await p.selectOption('#editForm [name=pose]','desk');
+  assert.equal(await p.textContent('#framingLabel'),'Camera position and framing');
+  await p.click('#editForm button[type=submit]');
+  board=await exported();
+  const changed=board.shots.find(s=>s.pose==='desk');
+  assert.equal('layout' in changed,false);
+  assert.match(changed.camera,/side angle/);assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});
+""", encoding="utf-8")
+    node, sidecar = tools.node_sidecar()
+    run = tools.run(node, script, page.as_uri(), tmp_path / "layout.png", cwd=sidecar,
+                    env=tools.sidecar_env(tmp_path / "browser"), capture_output=True, text=True, encoding="utf-8", timeout=35)
+    assert run.returncode == 0, run.stderr
+
+
+def test_notes_travel_with_every_export(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ZING_HOME", str(tmp_path / "home"))
+    board = screen_board(ON_CAMERA[1], final_picture=ON_CAMERA[4])
+    file = tmp_path / "board.json"
+    file.write_text(json.dumps(board), encoding="utf-8")
+    from myzing.creative import command
+    assert command.run(["plan", "Test", "--board", str(file), "--out", str(tmp_path / "shoot")]) == 0
+    printed = capsys.readouterr().out
+    assert 'Note: Beat 2 says "talking head"' in printed and "Note: The final picture says" in printed
+    listing = (tmp_path / "shoot" / "shot-list.md").read_text("utf-8")
+    assert "**Layout**  Fill the frame." in listing and storyboard.SCREEN_CAMERA not in listing
+    assert plan.CHECK + 'Beat 2 says "talking head"' in listing
+    data = json.loads((tmp_path / "shoot" / "plan.json").read_text("utf-8"))
+    again = storyboard.from_plan(data, {"original"})
+    assert direction.warnings(again) == plan.notes(data) and len(plan.notes(data)) == 2
+    # Changing only how Zing words its advice must not block saving the same shoot again.
+    monkeypatch.setattr(direction, "warnings", lambda board: ["Reworded."])
+    plan.write(data, tmp_path / "shoot")
+    assert "Reworded." in (tmp_path / "shoot" / "shot-list.md").read_text("utf-8")
 
 
 def screen_pitches():
@@ -200,14 +459,33 @@ def screen_pitches():
     return body
 
 
-def test_agent_pitch_cannot_put_a_presenter_in_a_screen_only_launch(peer, tmp_path):
+def test_agent_hears_about_a_presenter_in_a_screen_only_launch(peer, tmp_path):
     fid = mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"]
     ask = dict(films=[fid], format="launch", resources="screen only, app recordings", topic="A coffee break", at=7.2, until=8.5)
     brief = mcp.h_creative_brainstorm(**ask)
     answer = screen_pitches()
-    answer["observation"]["beats"][0]["action"] = "Film the presenter speaking to camera in front of a desk."
+    clean = mcp.h_creative_brainstorm(**ask, revision=brief["revision"], answer=answer, out=str(tmp_path / "clean"))
+    assert clean["ok"] and "warnings" not in clean
+    answer["reversal"]["beats"][0]["action"] = ON_CAMERA[0]
+    answer["wildcard"]["final_picture"] = "Film someone at a desk."
     out = mcp.h_creative_brainstorm(**ask, revision=brief["revision"], answer=answer, out=str(tmp_path / "pitch"))
-    assert not out["ok"] and "screen only" in json.dumps(out)
+    assert out["ok"] and out["next"].startswith("Revise the ideas named in warnings")
+    assert any(n.startswith("Idea 2. Beat 1 says") for n in out["warnings"])
+    assert any(n.startswith("Idea 3. The final picture says") for n in out["warnings"])
+    saved = json.loads(Path(out["boards"][1]).read_text("utf-8"))
+    shoot = mcp.h_creative_plan(board=saved)
+    assert shoot["ok"] and shoot["warnings"] == direction.warnings(saved)
+    assert mcp.h_creative_plan(resume=shoot["id"])["warnings"] == shoot["warnings"]
+
+
+def test_screen_only_still_refuses_a_missing_layout_or_another_pose(peer, tmp_path):
+    fid = mcp.h_creative_open_moment(uoink=REF, at=7.2, until=8.5)["focus"]["film"]
+    ask = dict(films=[fid], format="launch", resources="screen only, app recordings", topic="A coffee break", at=7.2, until=8.5)
+    brief = mcp.h_creative_brainstorm(**ask)
+    for change in (dict(layout=""), dict(sound=""), dict(exit=""), dict(overlay=None), dict(pose="desk")):
+        answer = screen_pitches()
+        answer["observation"]["beats"][1].update(change)
+        assert not mcp.h_creative_brainstorm(**ask, revision=brief["revision"], answer=answer, out=str(tmp_path / "x"))["ok"]
 
 
 def test_checked_notes_never_become_dialogue_even_without_a_selected_moment(peer, tmp_path):

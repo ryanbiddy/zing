@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import evidence, focus as selections, library, sources
+from . import direction, evidence, focus as selections, library, sources
 
 FPS = 30
 FORMATS = ("launch", "sketch", "presenter", "custom")
@@ -66,6 +66,11 @@ SETUPS = {
 }
 FIELDS = {"title": 150, "place": 120, "camera": 500, "action": 600,
           "line": 400, "sound": 350, "text": 180, "cut": 350}
+# A screen edit has no camera to place. Its layout is a separate, optional field.
+LAYOUT = 500
+SCREEN_CAMERA = "No camera. Build this beat on screen."
+# Board fields beside the beats. Older boards have none of them.
+STORY = ("focus", "treatment", "final_picture")
 TAGS = (
     ("meeting", {"video-call", "screen-share"}),
     ("walk", {"walk", "walk-and-talk", "walk-on", "tracking-shot"}),
@@ -115,6 +120,10 @@ def validate(data, valid):
         row = {k: _text(raw.get(k, ""), k, n, k in ("title", "camera", "action", "place")) for k, n in FIELDS.items()}
         row.update(pick=raw["pick"], pose=raw["pose"], frames=raw["frames"],
                    continuous=raw.get("continuous", False), flip=raw.get("flip", False))
+        if "layout" in raw:
+            if raw["pose"] != "screen":
+                raise ValueError(f"Only a screen beat has a layout. Check beat {i+1}.")
+            row["layout"] = _text(raw["layout"], "screen layout", LAYOUT, True)
         shots.append(row)
     if sum(s["frames"] for s in shots) > 600 * FPS:
         raise ValueError("Keep the shoot under ten minutes or split it into separate boards.")
@@ -125,6 +134,8 @@ def validate(data, valid):
         if not isinstance(card, dict) or not any(s["pick"] == card.get("pick") for s in shots):
             raise ValueError("Keep at least one beat from your selected moment.")
         board.update(focus=card, treatment=_text(data.get("treatment"), "adaptation", 400, True))
+    if "final_picture" in data:
+        board["final_picture"] = _text(data["final_picture"], "final image", 400, True)
     return board
 
 
@@ -197,6 +208,8 @@ def make_plan(board):
                 fps=FPS, duration=frames / FPS, shots=shots)
     if card:
         data.update(focus=card, treatment=board["treatment"])
+    if "final_picture" in board:
+        data["final_picture"] = board["final_picture"]
     return {**data, "id": _identity(data)}
 
 
@@ -215,7 +228,7 @@ def from_plan(plan, refs):
             shots.append(dict(shot, action=s["direction"], frames=s["end_frame"] - s["start_frame"]))
     return validate(dict(kind="zing-storyboard", version=1, product=plan["product"],
                          aspect=plan.get("aspect", "16:9"), format=plan.get("format", "custom"), shots=shots,
-                         **{k: plan[k] for k in ("focus", "treatment") if k in plan}), refs)
+                         **{k: plan[k] for k in STORY if k in plan}), refs)
 
 
 def template(name):
@@ -229,6 +242,7 @@ def template(name):
 def render(refs, *, initial=None, key="library", photos=None, pitches=None, marks=None):
     """The library uses relative frames. Portable boards embed just the selected stills."""
     data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
+                layout=dict(limit=LAYOUT, camera=SCREEN_CAMERA), onSet=direction.ON_SET,
                 pitches=pitches or [], marks=marks or {}, phone=template("phone.html"))
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")

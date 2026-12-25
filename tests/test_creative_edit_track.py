@@ -94,7 +94,7 @@ def test_edit_only_packet_and_shot_fields():
     def board():
         return brainstorm._boards(spec, ["a"], answer, partial=True)[0]
     shot = board()["shots"][0]
-    assert (shot["camera"], shot["text"], shot["frames"]) == ("Lower left third", "Where?", 90)
+    assert (shot["layout"], shot["text"], shot["frames"]) == ("Lower left third", "Where?", 90)
     for key in ("layout", "exit", "sound"):
         beats[0][key] = ""
         with pytest.raises(ValueError):

@@ -89,7 +89,8 @@ def _inspect(data, folder):
         if item.suffix.lower() in storyboard.TAKE_TYPES:
             _local(item)
     report = prepare.inspect(data, takes)
-    return {"id": data["id"], "folder": str(folder), "takes_folder": str(takes),
+    notes = plan.notes(data)
+    return {"id": data["id"], "folder": str(folder), "takes_folder": str(takes), **({"warnings": notes} if notes else {}),
             "ready": report["ready_to_assemble"], "order_advice": report["order_advice"],
             "takes": [{key: row[key] for key in ("take", "file", "state", "required", "action", "warnings")}
                       for row in report["takes"]]}

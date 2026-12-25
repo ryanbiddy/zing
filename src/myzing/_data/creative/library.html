@@ -136,15 +136,19 @@ dialog input,dialog textarea,dialog select{box-sizing:border-box;font:inherit;fo
 .wrap{padding-inline:17px}.byline{margin-top:3px}.take{grid-template-columns:1fr}.take .shot{max-width:260px}
 #counts{font-size:13px}.countline select{font-size:13px}.screen{max-height:68svh}.headrow .meta{font-size:12px}}
 @media(prefers-reduced-motion:no-preference){.play,.tag,.icon,.cta{transition:background-color .13s ease}}
+.readonly .edits{display:none!important}
+.notice{margin-top:18px;padding:12px 14px;border-left:4px solid #953701;background:#fff1dc;color:#13243b;border-radius:6px}.notice p{margin:0 0 8px}
 </style>
 </head>
-<body>
+<body class="readonly">
 <header><div class="wrap">
  <a class="brand" href="#" aria-label="Zing creative library" style="text-decoration:none">ZING<svg viewBox="0 0 18 26" aria-hidden="true"><path d="M8 1H17L11 10H17L3 25L7 14H1Z"/></svg></a>
  <nav aria-label="Library views"><button data-tab="films">Films</button><button data-tab="moments">Moments</button><button data-tab="board">My cut <span id="num"></span></button><button data-tab="patterns">Patterns</button></nav>
  <button class="icon" id="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M12 4V20"/></svg>Add a film</button>
 </div></header>
 <main class="wrap">
+<div id="windowNote" class="notice" role="status" hidden></div>
+<div id="setAside" class="notice" role="status" hidden></div>
 <div id="inbox" class="line" hidden><span class="note" id="syncInfo" role="status"></span>
 <button class="icon" id="fresh" hidden>Show new saves</button>
 <button class="icon" id="manage">Sources</button></div>
@@ -308,58 +312,93 @@ const reviewKey='zing.review.v1.'+libraryKey;
 let checked={};
 let metric=patterns.metric;
 let board=[],tab='films',filter='',selected=null,limit=false,previous=null,local=true;
+// Exactly one window edits a library at a time. It takes the lock before it reads any
+// saved work and keeps it until it closes, so two windows never write over each other.
+const recoveredKey='zing.recovered.v1.'+libraryKey,appliedKey='zing.applied.v1.'+libraryKey;
+let editing=false;
+function claim(waiting){
+ return new Promise(resolve=>{
+  if(!navigator.locks)return resolve('alone');
+  // A reload asks for the lock before the old page lets go, which can take seconds on a busy
+  // computer. Say so early and keep asking for a while. Later than that this page is too old to edit.
+  const wait=new AbortController(),notice=setTimeout(waiting,1500);setTimeout(()=>wait.abort(),10000);
+  navigator.locks.request('zing-library:'+libraryKey,{signal:wait.signal},()=>{
+   clearTimeout(notice);resolve('mine');return new Promise(()=>{});
+  }).catch(e=>{clearTimeout(notice);resolve(e.name==='AbortError'?'busy':'alone')});
+ });
+}
 function readSaved(){
- const out={board:[],votes:{},reviews:{}};
+ const out={board:[],votes:[],reviews:{},stale:[]};
  const saved=JSON.parse(localStorage.getItem(storageKey)||'[]');
  if(Array.isArray(saved))out.board=saved.filter(id=>momentById.has(id)&&authored(momentById.get(id)));
- const stored=JSON.parse(localStorage.getItem(reviewKey)||'{}');
- for(const f of films){
-  const r=stored?.[f.id];
-  if(r?.notes&&(r.base||'')===f.reviewVersion)out.reviews[f.id]=r;
+ const stored=JSON.parse(localStorage.getItem(reviewKey)||'{}'),known=new Map(films.map(f=>[f.id,f]));
+ for(const [id,r] of Object.entries(stored||{})){
+  if(!r?.notes)continue;
+  const f=known.get(id);
+  // Another review landed first. Keep this draft whole and let its writer decide.
+  if(f&&(r.base||'')===f.reviewVersion)out.reviews[id]=r;
+  else out.stale.push({film:id,title:f?.title||'A film no longer in this library',draft:r});
  }
- const queue=JSON.parse(localStorage.getItem(voteKey)||'[]');
- for(const row of queue){
-  const m=momentById.get(row?.id);
-  if(m&&authored(m)&&(m.choice||'clear')===row.old&&['keep','skip','clear'].includes(row.choice))
-   out.votes[m.id]=row;
- }
- return out;
-}
-let synced={board:[],votes:{},reviews:{}};
-function adopt(state){
- board=state.board;checked=state.reviews;
- pending.clear();for(const [id,row] of Object.entries(state.votes))pending.set(id,row);
- synced=JSON.parse(JSON.stringify(state));
-}
-// Another window may have saved since this one last did. Change only what was edited here.
-function combine(mine,theirs,base){
- const out={...theirs};
- for(const id of new Set([...Object.keys(base),...Object.keys(mine)])){
-  if(JSON.stringify(mine[id])===JSON.stringify(base[id]))continue;
-  if(id in mine)out[id]=mine[id];else delete out[id];
+ for(const row of JSON.parse(localStorage.getItem(voteKey)||'[]')){
+  const m=momentById.get(row?.id),old=m?.choice||'clear';
+  if(m&&authored(m)&&row.choice!==old&&['keep','skip','clear'].includes(row.choice))out.votes.push({id:m.id,old,choice:row.choice});
  }
  return out;
 }
-function combineBoard(mine,theirs,base){
- if(JSON.stringify(mine)===JSON.stringify(base))return theirs;
- const added=theirs.filter(id=>!base.includes(id)&&!mine.includes(id));
- return [...mine.filter(id=>theirs.includes(id)||!base.includes(id)),...added].slice(0,24);
-}
-try{adopt(readSaved())}catch{local=false}
+const recovered=()=>{const rows=JSON.parse(localStorage.getItem(recoveredKey)||'[]');return Array.isArray(rows)?rows:[]};
 const preference=m=>pending.get(m.id)?.choice||m.choice||'clear';
 function remember(){
+ $('num').textContent=board.length?'('+board.length+')':'';
+ if(!editing||!local)return;
  try{
-  let theirs;
-  try{theirs=readSaved()}catch{theirs=synced}
-  adopt({board:combineBoard(board,theirs.board,synced.board),
-         votes:combine(Object.fromEntries(pending),theirs.votes,synced.votes),
-         reviews:combine(checked,theirs.reviews,synced.reviews)});
   localStorage.setItem(storageKey,JSON.stringify(board));
   localStorage.setItem(voteKey,JSON.stringify([...pending.values()]));
   localStorage.setItem(reviewKey,JSON.stringify(checked));
  }catch{local=false}
- $('num').textContent=board.length?'('+board.length+')':'';
 }
+function showSetAside(rows){
+ const box=$('setAside');box.hidden=!rows.length;if(!rows.length)return;
+ const names=[...new Set(rows.map(r=>r.title))];
+ box.replaceChildren(el('p','','Zing set aside '+rows.length+(rows.length===1?' draft':' drafts')+' for '+names.slice(0,3).join(', ')+(names.length>3?' and more':'')+
+   '. The saved notes changed after you started, so check whether you still need '+(rows.length===1?'it.':'them.')),
+  button('icon','Export set-aside drafts',()=>exportJson({kind:'zing-set-aside-drafts',version:1,drafts:rows},'zing-set-aside-drafts.json')),
+  button('icon edits','Delete them',()=>{
+   if(!confirm('Delete these drafts from this browser? Export them first to keep a copy.'))return;
+   try{localStorage.removeItem(recoveredKey);showSetAside([])}catch{}
+  }));
+}
+function load(){
+ const saved=readSaved(),old=recovered(),seen=new Set(old.map(r=>JSON.stringify(r)));
+ board=saved.board;checked=saved.reviews;
+ pending.clear();for(const row of saved.votes)pending.set(row.id,row);
+ const found=saved.stale.filter(r=>!seen.has(JSON.stringify(r)));
+ showSetAside([...old,...found]);
+ // If this write fails, remember() leaves the drafts where they were.
+ if(editing&&local&&found.length)localStorage.setItem(recoveredKey,JSON.stringify([...old,...found]));
+}
+async function start(){
+ try{load()}catch{}
+ remember();filters();draw();if(location.hash)openMoment(location.hash.slice(1));
+ const say=(text,...rest)=>{$('windowNote').hidden=false;$('windowNote').replaceChildren(el('p','',text),...rest)};
+ const state=await claim(()=>say('Another window is editing this library, so this one is for reading. To edit here, close the other window and reload.',
+  button('icon','Reload',()=>location.reload())));
+ if(state==='busy')return;
+ $('windowNote').hidden=true;
+ try{
+  const stamp=localStorage.getItem(appliedKey);
+  // This page may have loaded just before the last editor finished applying its notes.
+  if(Number(stamp)>performance.timeOrigin&&sessionStorage.getItem(appliedKey)!==stamp){
+   sessionStorage.setItem(appliedKey,stamp);return location.reload();
+  }
+ }catch{}
+ editing=true;local=state==='mine';
+ if(!local)say("This browser can't protect drafts from a second window. Your edits here last until you close or reload this page. Export them to keep them.");
+ try{load()}catch{local=false}
+ document.body.classList.remove('readonly');
+ remember();draw();if(selected)openMoment(selected.id);
+}
+// A page restored from the back button has lost its lock.
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 function cover(m,film,play=true){
  const box=el('div','shot');
  let idx=m?.frame;
@@ -472,7 +511,7 @@ function renderBoard(){
  const list=$('results');list.className='board';
  const tools=el('div','tools');tools.append(button('cta','Direct my cut',()=>location.href='storyboard.html#picks='+board.join(',')),
   button('icon','Export shot list',download));
- list.append(tools,el('p','note',local?'Open the storyboard to plan camera positions, lines and takes. Your picks stay in this browser.':'These picks last for this session. Export them before closing.'));
+ list.append(tools,el('p','note',local||!editing?'Open the storyboard to plan camera positions, lines and takes. Your picks stay in this browser.':'These picks last for this session. Export them before closing.'));
  board.forEach((id,i)=>{
   const m=momentById.get(id),row=el('article','take'),details=el('div'),actions=el('div','tools');
   const link=button('','',()=>openMoment(id,true));link.append(cover(m,m.film));link.setAttribute('aria-label','Open '+m.title);
@@ -482,7 +521,7 @@ function renderBoard(){
     board.splice(i,1);if(d)board.splice(i+d,0,id);remember();draw();
     const rows=list.querySelectorAll('.take');rows[Math.min(i+d,rows.length-1)]?.querySelector('button')?.focus();
    });a.setAttribute('aria-label',(d<0?'Move up ':d?'Move down ':'Remove ')+m.title);
-   a.disabled=i+d<0||i+d>=board.length;actions.append(a);
+   a.disabled=i+d<0||i+d>=board.length;a.classList.add('edits');actions.append(a);
   }
   row.append(link,details,actions);list.append(row);
  });
@@ -564,7 +603,7 @@ function renderPatterns(){
  controls.append(choose,button('icon','Record a result',recordDialog));root.append(controls);
  if(pending.size){
   const choices={kind:'zing-creative-choices',version:1,changes:[...pending.values()]};
-  const save=button('cta',(live?'Save':'Export')+' choices ('+pending.size+')',()=>live?
+  const save=button('cta edits',(live?'Save':'Export')+' choices ('+pending.size+')',()=>live?
     applyLocal(save,'/api/learn',choices,hint):exportJson(choices,'zing-choices.json'));
   const hint=el('p','note');hint.setAttribute('role','status');
   controls.append(save);
@@ -733,17 +772,17 @@ function openMoment(id,play=false){
  const dismiss=[...new Set([...(review.dismiss||[]),...ids.filter(id=>momentById.get(id)?.status==='candidate')])];
  const exporting=ids.length||dismiss.length;
  const filename=(f.reviewVersion?'zing-changes-':'zing-review-')+f.id+'.json';
- const write=button(authored(m)?'icon':'cta',review.notes[m.id]?'Edit checked note':m.status==='draft'?'Review draft':'Write a note',()=>editNote(m));
+ const write=button((authored(m)?'icon':'cta')+' edits',review.notes[m.id]?'Edit checked note':m.status==='draft'?'Review draft':'Write a note',()=>editNote(m));
  if(!authored(m))actions.append(write);
  if(['candidate','draft'].includes(m.status)&&!review.notes[m.id]){
   const explicit=review.dismiss||[],hidden=explicit.includes(m.id);
-  actions.append(button('icon',hidden?'Undo dismissal':'Dismiss suggestion',()=>{
+  actions.append(button('icon edits',hidden?'Undo dismissal':'Dismiss suggestion',()=>{
    review.dismiss=hidden?explicit.filter(id=>id!==m.id):[...explicit,m.id];
    checked[f.id]=review;finishEdit();
   }));
  }
  if(authored(m)){
-  const save=button('cta','',()=>{
+  const save=button('cta edits','',()=>{
    if(board.includes(m.id))board=board.filter(x=>x!==m.id);
    else if(board.length<24)board.push(m.id);
    remember();sync();
@@ -768,7 +807,7 @@ function openMoment(id,play=false){
   }
   actions.append(button('icon',ids.length?'Export checked notes ('+ids.length+')':'Export dismissals',()=>exportJson(data,filename)));
   if(live){
-   const apply=button('cta','Apply to library',()=>applyLocal(apply,'/api/review',{film:f.id,answer:data},notice));
+   const apply=button('cta edits','Apply to library',()=>applyLocal(apply,'/api/review',{film:f.id,answer:data},notice));
    actions.append(apply);
   }
  }
@@ -783,7 +822,7 @@ function openMoment(id,play=false){
    el('code','','zing creative review '+f.id+' '+filename+(f.reviewVersion?' --append':'')));
  }
  if(authored(m)){
-  const votes=el('div','tools'),hint=el('p','note');
+  const votes=el('div','tools edits'),hint=el('p','note edits');
   hint.setAttribute('role','status');
   function refreshVotes(){
    for(const option of votes.children)option.setAttribute('aria-pressed',String(preference(m)===option.dataset.vote));
@@ -899,13 +938,20 @@ async function post(path,body){
  return data;
 }
 async function applyLocal(control,path,data,notice){
- control.disabled=true;
+ // An edit made while this is in flight would vanish with the reply. Hold the page still.
+ const parts=[...document.body.children].filter(n=>!n.inert);
+ const freeze=on=>{for(const n of parts)n.inert=on;control.disabled=on};
+ freeze(true);
  try{
   await post(path,data);
   if(path==='/api/review')delete checked[data.film];
-  else try{sessionStorage.setItem('zing.patterns.'+libraryKey,metric)}catch{}
-  remember();location.reload();
- }catch(error){notice.textContent=error.message;control.disabled=false}
+  for(const row of data.changes||[]){pending.delete(row.id);momentById.get(row.id).choice=row.choice}
+  try{localStorage.setItem(appliedKey,String(Date.now()))}catch{}
+  if(path!=='/api/review')try{sessionStorage.setItem('zing.patterns.'+libraryKey,metric)}catch{}
+  remember();
+  if(local||!editing||!pending.size&&!board.length&&!Object.keys(checked).length)return location.reload();
+  freeze(false);notice.textContent='Saved to the library. Export your other edits before you reload this page.';
+ }catch(error){freeze(false);notice.textContent=error.message;control.focus()}
 }
 function checkedAt(seconds){
  return new Date(seconds*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -1012,7 +1058,7 @@ if(live){
  }catch{}
  syncLibrary();
 }
-remember();filters();draw();if(location.hash)openMoment(location.hash.slice(1));
+start();
 </script>
 </body>
 </html>

@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 
 from myzing import storage
-from . import catalog, director, evidence, library, plan, storyboard, taste
+from . import catalog, direction, director, evidence, library, plan, storyboard, taste
 
 
 def _document(value, maximum):
@@ -84,6 +84,7 @@ def _empty_pitch_folder(dest):
 def _publish_pitches(dest, boards, html):
     """Stage the whole set under the lease. A failed write leaves a retryable folder."""
     names = [f"idea-{i}.json" for i in range(1, len(boards) + 1)]
+    notes = [f"Idea {i}. {note}" for i, board in enumerate(boards, 1) for note in direction.warnings(board)]
     with plan.claim(dest), tempfile.TemporaryDirectory(dir=dest / plan.EXPORT_LOCK) as temp:
         _empty_pitch_folder(dest)
         stage = Path(temp)
@@ -109,7 +110,9 @@ def _publish_pitches(dest, boards, html):
                     dst.rename(stage / dst.name)
             raise
     return {"ideas": str(dest / "ideas.html"), "boards": [str(dest / name) for name in names],
-            "next": "The idea files hold the original pitches. For edits, choose Export board in ideas.html "
+            **({"warnings": notes} if notes else {}),
+            "next": ("Revise the ideas named in warnings and run this again with a new folder before you "
+                     "present them. " if notes else "") + "The idea files hold the original pitches. For edits, choose Export board in ideas.html "
                     "and pass the downloaded zing-board-export.json to creative plan."}
 
 
@@ -257,7 +260,8 @@ def execute(a):
                 "shots": len(data["shots"]), "takes": len(storyboard.takes(data)),
                 "rehearsal": str(file.with_name("rehearse.html")), "takes_folder": str(file.with_name("Takes")),
                 "shot_list": str(file.with_name("shot-list.md")),
-                "storyboard": str(file.with_name("storyboard.html"))}
+                "storyboard": str(file.with_name("storyboard.html")),
+                **({"warnings": notes} if (notes := plan.notes(data)) else {})}
     if cmd == "assemble":
         saved = evidence.read(a.plan)
         order = getattr(a, "order", None)

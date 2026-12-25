@@ -13,7 +13,7 @@ from myzing.project import probe
 from myzing.project.api import hash_file
 from myzing.schemas import AudioTrack, Clip, EDL
 
-from . import evidence, focus, library, storyboard, taste
+from . import direction, evidence, focus, library, storyboard, taste
 
 FPS = 30
 
@@ -136,7 +136,7 @@ def check_plan(plan, *, require_library=True):
     if any("staging" in s for s in plan["shots"]):
         storyboard.validate(dict(version=1, kind="zing-storyboard", product=plan.get("product"),
                                  format=plan.get("format"), aspect=plan.get("aspect"),
-                                 **{k: plan[k] for k in ("focus", "treatment") if k in plan},
+                                 **{k: plan[k] for k in storyboard.STORY if k in plan},
                                  shots=[s.get("staging") for s in plan["shots"]]),
                             {s["reference"]["moment"] or s["reference"]["film"] for s in plan["shots"]})
         if "focus" in plan:
@@ -159,6 +159,17 @@ def check_plan(plan, *, require_library=True):
 
 
 EXPORT_LOCK = ".zing-shoot"
+CHECK = "> Check before you make this · "
+
+
+def notes(plan):
+    """What to double-check in a screen-only plan. Never part of its identity."""
+    return direction.warnings(dict(plan, shots=[s.get("staging", {}) for s in plan["shots"]]))
+
+
+def _directions(text):
+    """A later Zing can word its notes differently. That must not lock anyone out of a saved shoot."""
+    return [line for line in text.splitlines() if line and not line.startswith(CHECK)]
 
 
 def claim(dest):
@@ -195,6 +206,9 @@ def write_claimed(plan, dest: Path, *, photos=None):
         lines.extend([f"## {card['title']} · {stamp}", "",
                       ("Checked note" if card["checked"] else "Possible reading") + " · " + card["why"], "",
                       "In this version · " + plan["treatment"], ""])
+    if final := plan.get("final_picture"):
+        lines.extend([f"Final picture · {final}", ""])
+    lines.extend(line for note in notes(plan) for line in (CHECK + note, ""))
     take = 0
     for i, s in enumerate(plan["shots"], 1):
         ref = s["reference"]
@@ -204,9 +218,10 @@ def write_claimed(plan, dest: Path, *, photos=None):
                           "", f"Take {take:02} · {stage['place']} · " +
                           ("Keep rolling" if stage["continuous"] else f"Record {take:02}.mp4"), ""])
             labels = ("Camera", "Action", "Say", "On screen", "Sound", "Exit")
+            framing = "layout" if stage.get("layout") else "camera"
             if stage["place"] == "Screen edit" and stage["pose"] == "screen":
                 labels = ("Layout", "Picture", "Voiceover", "Overlay", "Sound", "Cut on")
-            for label, key in zip(labels, ("camera", "action", "line", "text", "sound", "cut")):
+            for label, key in zip(labels, (framing, "action", "line", "text", "sound", "cut")):
                 if stage[key]:
                     lines.extend([f"**{label}**  {stage[key]}", ""])
             if ref["film"] != storyboard.ORIGINAL:
@@ -220,7 +235,7 @@ def write_claimed(plan, dest: Path, *, photos=None):
                       f"· `{ref['moment']}`", ""])
     body = "\n".join(lines)
     md = dest / "shot-list.md"
-    if md.exists() and md.read_text(encoding="utf-8") != body:
+    if md.exists() and _directions(md.read_text(encoding="utf-8")) != _directions(body):
         raise ValueError("A different shot list already exists. Choose a new output folder.")
     page = dest / "storyboard.html"
     if page.exists() and not target.exists():

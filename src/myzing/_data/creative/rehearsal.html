@@ -79,7 +79,7 @@ function stage(sec,idle=false){
  $('words').textContent=b?.line||'';
  $('doing').textContent=b?.action||'Check the ending before moving on.';
  $('sound').textContent=b?.sound?'Sound · '+b.sound:'';
- $('camera').textContent=b?.camera?'Camera · '+b.camera:'';
+ $('camera').textContent=b?.layout?'Layout · '+b.layout:b?.camera?'Camera · '+b.camera:'';
  $('upcoming').textContent=sec<0?'First · '+current.beats[0].title:!b?'':current.beats[i+1]?'Next · '+current.beats[i+1].title:b.cut;
  $('card').scrollTop=0;
 }

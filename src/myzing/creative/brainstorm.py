@@ -314,7 +314,7 @@ def _check_kit(spec, idea):
         raise ValueError("Record a fresh sound with your own equipment. Borrow the timing of the cue only.")
     if direction.screen_only(spec):
         # A laptop pictured in a UI mockup is not a physical prop on set.
-        direction.check_screen_only(idea)
+        # direction.warnings handles wording that sounds like a person on camera.
         return
     # A silent prop may stand in for several voices in the treatment. It's
     # the actual performance and sound cues that would require a second voice.
@@ -763,13 +763,15 @@ def _boards(spec, anchors, result, *, partial=False, card=None):
                 storyboard._text(row.get("sound"), "audio change", 350, True)
                 storyboard._text(row.get("exit"), "cut trigger", 350, True)
             line = storyboard._text(row.get("line"), "line", 400)
+            layout = {}
+            if direction.screen_only(spec):
+                layout, camera = {"layout": camera}, storyboard.SCREEN_CAMERA
             frames = max(row["seconds"] * 30, len(line.split()) * 11 + 10)
             beats.append(dict(pick=anchors[row["source"]-1], pose=pose, title=name, place=place, camera=camera,
                               action=row.get("action"), line=line, sound=row.get("sound"), cut=row.get("exit"),
-                              text=overlay, frames=frames, continuous=fixed and i > 0, flip=False))
+                              text=overlay, frames=frames, continuous=fixed and i > 0, flip=False, **layout))
         focus.check_notes(notes, beats)
         if direction.screen_only(spec):
-            direction.check_screen_only(idea)
             direction.check_search(_search_demo(spec), beats)
         data = dict(kind="zing-storyboard", version=1, product=title, aspect="9:16" if fixed else "16:9",
                     format=spec["format"], shots=beats)
@@ -786,6 +788,8 @@ def _boards(spec, anchors, result, *, partial=False, card=None):
             if any(board["treatment"].casefold() == treatment.casefold() for board in boards):
                 raise ValueError("Give each pitch a different way to use the selected moment.")
             data.update(focus=card, treatment=treatment)
+        if direction.screen_only(spec) and idea.get("final_picture"):
+            data["final_picture"] = idea["final_picture"]
         boards.append(storyboard.validate(data, anchors))
     if _repeated(boards):
         raise ValueError("The model repeated a pitch. Try the brief again.")
@@ -1005,7 +1009,10 @@ def generate(spec, *, model=None, projector=None, llama=None, on_step=None, open
                         ending.append(story["beats"][-1]["action"])
                     avoid.append(ending)
                     candidate = {**body, angle: story}
-                    _boards(spec, anchors, candidate, partial=True, card=card)
+                    drafted = _boards(spec, anchors, candidate, partial=True, card=card)
+                    # The writer gets a chance to fix its wording. The last draft stands with its notes.
+                    if attempt + 1 < attempts and (notes := direction.warnings(drafted[-1])):
+                        raise ValueError(notes[0] + " Use a recording, type or graphics.")
                     body = candidate
                     if card and pending is not None:
                         pending.update(key=key, body=body, avoid=list(avoid))

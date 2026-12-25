@@ -109,6 +109,8 @@ Label invented chat as a mockup. Name the asset, first accent and exact sound ch
     return brief + f"""For each beat use pose screen. In layout place the crop and any type. In action name the real asset,
 its movement and what the viewer sees change. In overlay put exact new copy or an empty string.
 In sound specify the layer entering or leaving, in exit the frame or sound that triggers the cut.
+Never direct a person, camera, tripod or light. Everything must be a recording, type or graphics made on a computer.
+Zing's check only knows common phrases. Revise any beat it warns about before you present the ideas.
 Line is optional voiceover. Never read the instructions aloud. No invented results or borrowed media.
 Use 4 or 5 beats with seconds 1 to 12. Use numeric source 1 for the selected move.
 For a focus include a one-sentence treatment and turn (beat number) adapting that move.
@@ -131,21 +133,37 @@ _ON_SET = re.compile(
     re.I)
 
 
-def check_screen_only(idea):
-    """No camera and no cast. The story can still name a person shown inside the interface."""
-    text = "\n".join(str(v) for v in (idea.get("treatment", ""), idea.get("final_picture", ""),
-                                      *(b.get(k, "") for b in idea["beats"] for k in ("action", "layout", "exit"))))
-    for found in _ON_SET.finditer(text):
-        if not re.search(r"\b(?:no|not|never|without|don['’]t)\b[^.,;:!?\n]{0,30}$", text[:found.start()], re.I):
-            raise ValueError(f"This launch is screen only, but \"{found[0]}\" needs a person on camera. "
-                             "Show it with a recording, type or graphics.")
+_DENIED = r"\b(?:no|not|never|without|don['’]t)\b[^.,;:!?\n]{0,30}$"
+# The player runs these same two patterns, so an edit there updates the notes at once.
+ON_SET = {"person": _ON_SET.pattern, "denied": _DENIED}
+
+
+def warnings(board):
+    """Wording in a screen-only board that reads like filming a person.
+
+    Advice only. A phrase list misses some physical directions ("Put a tripod at eye level")
+    and can flag harmless ones, so it never refuses a board. Work it out from the board
+    each time. A saved, exported or edited copy then always carries the current notes.
+    """
+    shots = board.get("shots", [])
+    if not any(s.get("layout") for s in shots):
+        return []
+    rows = [("The approach", board.get("treatment", "")), ("The final picture", board.get("final_picture", ""))]
+    rows += [(f"Beat {i}", s[k]) for i, s in enumerate(shots, 1) if s.get("layout") for k in ("action", "layout", "cut")]
+    notes = []
+    for where, text in rows:
+        for found in _ON_SET.finditer(text):
+            note = f'{where} says "{found[0]}". That may need a person on camera.'
+            if note not in notes and not re.search(_DENIED, text[:found.start()], re.I):
+                notes.append(note)
+    return notes
 
 
 def check_search(demo, shots):
     if not demo:
         return
     control = "Find a line" if "Uoink" in demo[0] else "Moments"
-    picture = " ".join(s["action"] + " " + s["camera"] for s in shots)
+    picture = " ".join(s["action"] + " " + (s.get("layout") or s["camera"]) for s in shots)
     if control.casefold() not in picture.casefold() or not re.search(
             r"\b(?:times?|timecodes?|time[ -]?stamps?|time[ -]?ranges?)\b", picture, re.I):
         raise ValueError(f"Show the real {control} control and its matching time in the recording.")

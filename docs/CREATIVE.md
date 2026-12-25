@@ -30,6 +30,17 @@ Open the shot list for the crop, picture change, exact overlay, optional
 voiceover, sound and cut cue for each beat. Make those clips in your editor
 and export the numbered takes. Zing uses the finished clips for assembly.
 
+A screen beat has a **Layout** where a filmed beat has a camera position. Zing
+refuses a screen-only answer with a missing layout, sound or cut, or with a
+filmed setup in any beat. It can't judge the wording. If a beat reads like it
+needs a person on camera, the pitch stays and you see a **Check** note in the
+player, the shot list and the terminal. An agent gets the same notes in
+`warnings` and should revise those beats before it shows you the ideas.
+
+The notes come from a list of common phrases. "Cut to a talking head" gets
+one. "Put a tripod at eye level. Step into frame." does not, and you'd still
+have to film it. Read every beat before you start.
+
 ## Get started
 
 Follow [Install](INSTALL.md) for Python, FFmpeg and the checkout. For this flow
@@ -267,6 +278,12 @@ choose **Undo dismissal**. In the live player, choose **Apply to library**
 to save checked notes directly. The offline player exports a file.
 Browser storage is local to that browser and file location. Keep a copy of
 the export.
+
+One window edits a library at a time. If you open it in a second window, that
+one is for reading until you close the first and reload. If an agent changes a
+film's notes while you have a draft for it, Zing sets your draft aside and
+offers it as an export. It never merges or applies it for you. A browser
+without Web Locks can't protect drafts, so export your edits there.
 
 ```sh
 zing creative review FILM_ID zing-review-FILM_ID.json

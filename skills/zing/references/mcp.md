@@ -25,7 +25,7 @@ client's SDK to supply them. There is no HTTP MCP endpoint.
 | `creative_packet`, `creative_review` | Read the overview and individual sections. Include the source hash and review revision with checked notes. Append to preserve earlier work. |
 | `creative_rescan`, `creative_suggest` | Retry local screen OCR or draft interpretations with configured local vision. Inspect evidence before promoting a draft. |
 | `creative_sound`, `creative_sounds` | Save a credit, detect possible cues or compare recent use of an exact sound ID in the local library. |
-| `creative_brainstorm` | Request a brief, then repeat the inputs with the same revision and a schema-matching answer. The optional local model runs as a job. |
+| `creative_brainstorm` | Request a brief, then repeat the inputs with the same revision and a schema-matching answer. For a screen-only launch, revise every idea named in `warnings` before you present it, and read each beat yourself because the check only knows common phrases. The optional local model runs as a job. |
 | `creative_plan`, `creative_prepare` | Create a shoot from a directed board or checked moments. Check take lengths and export shape. Report pickups and crop or audio warnings. |
 | `creative_assemble` | Bind your recordings, one per take. Send the resulting EDL to `render_edl` and poll `get_render`. |
 | `creative_rate`, `creative_learn` | Save an explicit keep or skip, or apply a player export. |

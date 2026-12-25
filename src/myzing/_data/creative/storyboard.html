@@ -100,6 +100,7 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 #board.focused #frame.portrait #super{bottom:7%;left:6%;right:6%}
 #board.focused .switch:has(#sketch[hidden]){display:none}
 #shootState{margin:12px 0 20px;padding:14px 16px;background:var(--soft);border-left:4px solid var(--green);border-radius:6px;overflow-wrap:anywhere}
+#checks{margin:12px 0;padding:10px 14px;background:var(--soft);border-radius:6px;font-size:15px;line-height:1.5}#checks p{margin:3px 0}
 #conflict{margin:12px 0;padding:12px 14px;background:var(--soft);border-left:4px solid #953701;border-radius:6px}
 #shootState p{margin:6px 0}#shootState .path{user-select:all;font:14px/1.5 ui-monospace,monospace}
 #shootState .row{margin-top:12px}#shootState .error{color:#953701}
@@ -150,6 +151,7 @@ __REHEARSAL_STYLE__
 <div class="row" id="shootControls"><button id="project">Edit project</button><button id="order">Shoot by location</button><button id="saveShoot" hidden>Save shoot</button></div></div>
 <p class="meta" id="saveHelp" hidden>Save shoot keeps this version with its recordings. Export board gives your agent the editable script.</p>
 <section id="shootState" role="status" aria-label="Saved shoot" hidden></section>
+<div id="checks" role="note" hidden></div>
 <section id="timeline" aria-label="Edit order">
 <p class="meta" id="railHelp"><span id="railTitle"></span><span id="railHint" hidden> · Swipe or use the arrows</span></p>
 <div id="rail" aria-describedby="railHelp"></div>
@@ -188,7 +190,7 @@ __REHEARSAL_STYLE__
 <div class="fields"><label>Location<input name="place" required></label><label>Seconds<input name="seconds" required type="number" step="any" min="0.1" max="600"></label>
 <label>Blocking<select name="pose"></select></label><label>Reference<select name="pick"></select></label></div>
 <div class="fields"><label><input type="checkbox" name="flip">Mirror the blocking sketch</label><label><input type="checkbox" name="continuous">Keep rolling from the previous beat</label></div>
-<label>Camera position and framing<textarea name="camera" required></textarea></label>
+<label><span id="framingLabel">Camera position and framing</span><textarea name="camera" required></textarea></label>
 <label>What to do<textarea name="action" required></textarea></label>
 <label>Spoken line<textarea name="line"></textarea></label><label>Words on screen<input name="text"></label>
 <label>What we hear<textarea name="sound"></textarea></label><label>How the beat ends<textarea name="cut"></textarea></label>
@@ -199,6 +201,7 @@ __REHEARSAL_STYLE__
 <div class="row spread"><h2 id="setupHeading">Project</h2><button type="button" class="close">Close</button></div>
 <label>Title<input name="product" maxlength="200" required></label>
 <div class="fields"><label>Frame<select name="aspect"><option>16:9</option><option>9:16</option></select></label><label>Format<select name="format"><option value="launch">Launch</option><option value="sketch">Sketch</option><option value="presenter">Presenter</option><option value="custom">Other</option></select></label></div>
+<label id="approachField" hidden>Approach<textarea name="treatment" maxlength="400"></textarea></label><label id="finalField" hidden>Final picture<textarea name="final_picture" maxlength="400"></textarea></label>
 <div class="row btools"><button type="submit" class="main">Save project</button><button type="button" id="load">Open board</button><button type="button" id="resetBoard">Restore original</button></div>
 <p class="hint">Export saves the directions and timings as JSON. Only your own numbered takes go into the edit.</p></form></dialog>
 <dialog id="ideas" aria-labelledby="pitchTitle">
@@ -227,8 +230,19 @@ __REHEARSAL__
 <script type="application/json" id="data">__STORYBOARD_DATA__</script>
 <script>
 'use strict';
-const $=id=>document.getElementById(id), {refs,initial,key,photos,setups,fields,pitches,marks}=JSON.parse($('data').textContent);
+const $=id=>document.getElementById(id), {refs,initial,key,photos,setups,fields,layout,onSet,pitches,marks}=JSON.parse($('data').textContent);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const framing=s=>s.layout?['Layout',s.layout]:['Camera',s.camera];
+// The same advice Zing prints. Run it here so an edited beat gains or loses its note at once.
+function checks(board){
+ if(!board.shots.some(s=>s.layout))return [];
+ const denied=new RegExp(onSet.denied,'i'),notes=new Set();
+ const rows=[['The approach',board.treatment],['The final picture',board.final_picture]];
+ board.shots.forEach((s,i)=>{if(s.layout)for(const text of [s.action,s.layout,s.cut])rows.push(['Beat '+(i+1),text])});
+ for(const [where,text] of rows)for(const found of (text||'').matchAll(new RegExp(onSet.person,'gi')))
+  if(!denied.test(text.slice(0,found.index)))notes.add(where+' says "'+found[0]+'". That may need a person on camera.');
+ return [...notes];
+}
 const button=(name,run)=>{const n=el('button',name);n.type='button';n.onclick=run;return n};
 const option=(s,label,value)=>{const o=el('option',label);o.value=value;s.append(o)};
 const live=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/storyboard.html';
@@ -629,8 +643,10 @@ const check=data=>{
     typeof s.continuous!=='boolean'||typeof s.flip!=='boolean'||(!i&&s.continuous))throw Error('Check the timing and start of beat '+(i+1)+'.');
   for(const [name,n] of Object.entries(fields))if(typeof s[name]!=='string'||s[name].length>n||
    ['title','camera','action','place'].includes(name)&&!s[name].trim())throw Error('Check '+name+' on beat '+(i+1)+'.');
+  if(s.layout!==undefined&&(s.pose!=='screen'||typeof s.layout!=='string'||!s.layout.trim()||s.layout.length>layout.limit))throw Error('Check the layout on beat '+(i+1)+'.');
   frames+=s.frames;
  }
+ if(data.final_picture!==undefined&&(typeof data.final_picture!=='string'||!data.final_picture.trim()||data.final_picture.length>400))throw Error('Check the final picture.');
  if(frames>18000)throw Error('Keep the board to ten minutes or split it in two.');
  if(data.focus&&(!validPick(data.focus.pick)||refs[data.focus.pick].film!==data.focus.film||
    !data.shots.some(s=>s.pick===data.focus.pick)||typeof data.treatment!=='string'||!data.treatment.trim()))
@@ -710,7 +726,7 @@ function frame(s,ref){
  for(const id of ['photo','sketch','original'])$(id).setAttribute('aria-pressed',String(view===id));
  panel.replaceChildren();panel.className=project.aspect==='9:16'?'portrait':'';
  panel.setAttribute('role','img');
- panel.setAttribute('aria-label',s.title+'. '+s.action+' '+s.camera);
+ panel.setAttribute('aria-label',s.title+'. '+s.action+' '+framing(s)[1]);
  if(view==='sketch'){
   panel.innerHTML=sketch(s.pose,project.aspect==='9:16',s.flip,s);
   $('caption').textContent='Blocking · '+s.title+(s.flip?' · mirrored':'');
@@ -770,10 +786,10 @@ function drawScene(rows){
  const directions=$('directions');directions.replaceChildren();
  const notes=$('setNotes');notes.replaceChildren();
  if(project.focus)notes.append(el('p',r.action,'moveCue'));
- for(const [name,value,kind] of [['Say',r.line,'said'],['Camera',r.camera],['On screen',r.text],['Sound',r.sound],
+ for(const [name,value,kind] of [['Say',r.line,'said'],framing(r),['On screen',r.text],['Sound',r.sound],
   [rows[active+1]?.continuous?'Next cue':'Cut',r.cut]]){
   if(!value)continue;const div=el('div');div.append(el('dt',name),el('dd',value,kind));directions.append(div);
-  if(name==='Say'||name==='Sound'||name==='Camera'){
+  if(name==='Say'||name==='Sound'||name==='Camera'||name==='Layout'){
    div.className='inFrame';
    notes.append(el('p',name==='Say'?value:name+' · '+value,name==='Say'?'lineCue':''));
   }
@@ -818,8 +834,8 @@ $('prev').onclick=()=>jump(active-1);$('next').onclick=()=>jump(active+1);
 function rehearsal(rows,take){
  const group=rows.filter(r=>r.take===take);
  // Rehearsal files may travel. Include only performance cues, never the source card or local media.
- const beats=group.map(({i,end,title,line,action,camera,sound,cut,place,text})=>({
-  number:i+1,end_frame:end-group[0].start,title,line,action,camera,sound,cut,place,text
+ const beats=group.map(({i,end,title,line,action,camera,layout,sound,cut,place,text})=>({
+  number:i+1,end_frame:end-group[0].start,title,line,action,camera,...(layout?{layout}:{}),sound,cut,place,text
  }));
  return {take,beats,required:beats.at(-1).end_frame/30};
 }
@@ -834,6 +850,7 @@ $('phone').onclick=()=>{
  const shape=project.aspect==='9:16'?'Vertical':'Horizontal';
  page.getElementById('copy').textContent=shape+' '+project.aspect+' · Offline copy · '+new Date().toLocaleString()+'. Download again after edits.';
  page.getElementById('takes').textContent=JSON.stringify(takes).replace(/</g,'\\u003c');
+ for(const note of checks(project))page.querySelector('main').append(el('p','Check · '+note));
  for(const take of takes){
   const section=el('section'),details=el('details');
   details.open=true;
@@ -842,7 +859,7 @@ $('phone').onclick=()=>{
    details.append(el('h2',pad(beat.number)+' · '+beat.title));
    if(beat.line)details.append(el('p',beat.line,'line'));
    details.append(el('p',beat.action));
-   if(beat.camera)details.append(el('p','Camera · '+beat.camera));
+   if(framing(beat)[1])details.append(el('p',framing(beat).join(' · ')));
    if(beat.sound)details.append(el('p','Sound · '+beat.sound));
    if(beat.text)details.append(el('p','On screen · '+beat.text));
    if(beat.cut)details.append(el('p','Edit · '+beat.cut));
@@ -863,18 +880,19 @@ function calls(rows){
   takes.get(row.take).push(row);
  }
  const root=$('callList');root.replaceChildren(el('h2','Shoot by location'),
-   el('p','Keep the take numbers when filming out of order. Roll a second early and hold a second after the action.','hint'));
+   el('p','Keep the take numbers when filming out of order. Roll a second early and hold a second after the action.','hint'),
+   ...checks(project).map(note=>el('p','Check · '+note,'note')));
  for(const [place,groups] of places){
   const section=el('section',undefined,'location');section.append(el('h3',place));
   for(const beats of groups){
    const r=beats[0],length=beats.at(-1).end-r.start;
    const wrap=el('article',undefined,'call'),pic=el('div',undefined,'pic'),details=el('div');
    pic.innerHTML=sketch(r.pose,project.aspect==='9:16',r.flip,r);
-   details.append(el('strong',pad(r.take)+'.mp4  ·  '+sec(length)+' s in the cut  ·  '+(beats.length>1?'One continuous take':r.title)),el('p',r.camera));
+   details.append(el('strong',pad(r.take)+'.mp4  ·  '+sec(length)+' s in the cut  ·  '+(beats.length>1?'One continuous take':r.title)),el('p',framing(r)[1]));
    for(const b of beats){
     let text='+'+sec(b.start-r.start)+'s  '+b.action;
     if(b.line)text+='  “'+b.line+'”';
-    details.append(el('p',text));if(b.camera!==r.camera)details.append(el('p',b.camera,'note'));
+    details.append(el('p',text));if(framing(b)[1]!==framing(r)[1])details.append(el('p',framing(b)[1],'note'));
     const cues=[b.text?'Show “'+b.text+'”':'',b.sound,b.cut].filter(Boolean);if(cues.length)details.append(el('p',cues.join(' · '),'note'));
    }
    const ops=el('div',undefined,'row'),label=el('label'),input=el('input');input.type='checkbox';input.checked=filmed.has(r.take);
@@ -898,6 +916,7 @@ function draw(){
  if(!project){$('print').disabled=$('download').disabled=true;return}
  const rows=timeline();active=Math.max(0,Math.min(active,rows.length-1));position=rows[active].start;
  $('phoneHelp').hidden=true;
+ const found=checks(project);$('checks').hidden=!found.length;$('checks').replaceChildren(...found.map(note=>el('p','Check · '+note)));
  drawHeader(rows);drawRail(rows);drawScene(rows);progress(rows);calls(rows);persist();
 }
 function restore(state){
@@ -960,11 +979,15 @@ const edit=$('editForm').elements,settings=$('setupForm').elements,pitch=$('idea
 for(const [id,meta] of Object.entries(setups))option(edit.pose,meta[0],id);
 for(const [id,r] of Object.entries(refs))option(edit.pick,(r.author||r.name)+' · '+r.title,id);
 for(const [field,size] of Object.entries(fields))edit[field].maxLength=size;
-let adding=false;
+let adding=false,screenEdit=false;
+const isLayout=()=>screenEdit&&edit.pose.value==='screen';
+const nameFraming=()=>{$('framingLabel').textContent=isLayout()?'Layout, crop and type':'Camera position and framing'};
 function openEdit(isNew){
  stop();adding=isNew;const s=project.shots[active];
  $('editHeading').textContent=adding?'Add the next beat':'Direct beat '+pad(active+1);
  for(const field of [...Object.keys(fields),'pose','pick'])edit[field].value=s[field];
+ // A new beat beside a screen edit starts as one too.
+ screenEdit=s.layout!==undefined;if(screenEdit)edit.camera.value=s.layout;nameFraming();
  if(adding){edit.title.value='';edit.action.value='';edit.line.value=edit.text.value=edit.sound.value=''}
  edit.seconds.value=adding?3:sec(s.frames);edit.flip.checked=s.flip;
  edit.continuous.disabled=!adding&&!active;edit.continuous.checked=adding?false:s.continuous;
@@ -976,7 +999,8 @@ function openEdit(isNew){
 $('edit').onclick=()=>openEdit(false);$('addBeat').onclick=()=>openEdit(true);
 edit.pose.onchange=()=>{
  const [,place,camera,action,cut]=setups[edit.pose.value];
- if(adding||edit.camera.value===project.shots[active].camera){edit.place.value=place;edit.camera.value=camera}
+ nameFraming();
+ if(adding||edit.camera.value===framing(project.shots[active])[1]){edit.place.value=place;edit.camera.value=camera}
  if(!edit.action.value)edit.action.value=action;
  if(adding)edit.cut.value=cut;
 };
@@ -984,6 +1008,7 @@ function saveEdit(delta=0){
  const copy=clone(project),s={pose:edit.pose.value,pick:edit.pick.value,frames:Math.round(+edit.seconds.value*30),
    continuous:edit.continuous.checked,flip:edit.flip.checked};
  for(const field of Object.keys(fields))s[field]=edit[field].value.trim();
+ if(isLayout()){s.layout=s.camera;s.camera=layout.camera}
  const index=active+(adding?1:delta);
  if(!adding)copy.shots.splice(active,1);copy.shots.splice(index,0,s);copy.shots[0].continuous=false;
  try{check(copy)}catch(e){$('editError').textContent=e.message;return}
@@ -1007,12 +1032,17 @@ $('remove').onclick=()=>{
 };
 $('project').onclick=()=>{
  stop();for(const k of ['product','format','aspect'])settings[k].value=project[k];
+ for(const [k,id] of [['treatment','approachField'],['final_picture','finalField']]){
+  const has=project[k]!==undefined;$(id).hidden=!has;settings[k].required=has;settings[k].value=project[k]||'';
+ }
  $('resetBoard').hidden=!baseline();$('setup').showModal();
 };
 $('setupForm').onsubmit=e=>{
  e.preventDefault();const title=settings.product.value.trim();if(!title)return;
  if(project.aspect!==settings.aspect.value)filmed.clear();
- Object.assign(project,{product:title,format:settings.format.value,aspect:settings.aspect.value});$('setup').close();draw();
+ Object.assign(project,{product:title,format:settings.format.value,aspect:settings.aspect.value});
+ for(const k of ['treatment','final_picture'])if(project[k]!==undefined&&settings[k].value.trim())project[k]=settings[k].value.trim();
+ $('setup').close();draw();
 };
 $('resetBoard').onclick=()=>{if(baseline()&&confirm('Restore this board and clear its local changes?')){$('setup').close();use(baseline(),picked)}};
 $('openBoard').onclick=$('load').onclick=()=>$('file').click();
@@ -1216,6 +1246,7 @@ function showIdeas(){
   check(b);
   const row=el('article');row.append(el('div','Idea '+(i+1)+' · '+b.shots.length+' beats'+(b.focus?' · '+stamp(b.focus):''),'eyebrow'),el('h3',b.product));
   if(b.treatment)row.append(el('p',b.treatment,'approach'));
+  for(const note of checks(b))row.append(el('p','Check · '+note,'note'));
   row.append(el('p',b.shots[0].action+(b.shots[0].line?' “'+b.shots[0].line+'”':''),'note'));
   const details=el('details');details.append(el('summary','Read all beats'));
   for(const beat of b.shots)details.append(el('p',beat.action+(beat.line?' “'+beat.line+'”':''),'note'));
