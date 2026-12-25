@@ -31,7 +31,9 @@ def draw(img, box, shirt, lips):
 @pytest.fixture
 def cams(tmp_path, monkeypatch):
     def detect(img):
-        boxes = [CLOSE] if img[2, 2, 0] > 128 else [LEFT] if img[2, 60, 0] > 128 else [LEFT, RIGHT]
+        boxes = [CLOSE] if img[2, 2, 0] > 128 else [] if img[2, 60, 0] > 128 else [RIGHT]
+        if img[2, 2, 0] <= 128:                          # faces are where the frame's own marks say
+            boxes = [(int(img[4, 200, 0]), *LEFT[1:])] * bool(img[4, 200, 0] > 8) + boxes
         if img[2, 120, 0] > 128:
             boxes = [*boxes, HAND]
         return None, np.array([face_row(*b) for b in boxes], dtype=np.float32)
@@ -44,7 +46,7 @@ def cams(tmp_path, monkeypatch):
     monkeypatch.setattr(cut, "burned_caption_top", lambda d: None)
     (tmp_path / "frames").mkdir()
 
-    def make(left_shirt, right_shirt, turned=(), hand=()):
+    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None):
         """Two seconds close on someone in red, then seven of a wide shot: the left face smiles, the right one talks."""
         for i in range(270):
             img, beat = np.full((180, 320, 3), 90, dtype=np.uint8), i//2 % 2
@@ -52,8 +54,13 @@ def cams(tmp_path, monkeypatch):
                 img[:10, :10] = 255
                 draw(img, CLOSE, RED, 80)
             else:
-                draw(img, LEFT, left_shirt, 80 + 40*beat)
-                draw(img, RIGHT, right_shirt, 80 + 56*beat)
+                place = left if walk is None else (walk(i), *LEFT[1:])
+                if place:
+                    draw(img, place, left_shirt, 80 + 40*beat)
+                    img[:10, 190:210] = place[0]
+                else:
+                    img[:10, 190:210] = 0
+                draw(img, RIGHT, right_shirt, 80 + 56*beat*(walk is None))
                 if hand:                                 # it moves all the time, and passes for a face only now and then
                     draw(img, HAND, (90, 90, 90), 60 + 150*beat)
                 if i in hand:
@@ -81,3 +88,18 @@ def test_the_camera_does_not_slide_to_the_next_person_when_a_face_is_lost(cams):
 
 def test_a_hand_that_looks_like_a_face_for_a_moment_is_not_a_speaker(cams):
     assert {c["cx"] for c in cams(GREEN, BLUE, hand=range(155, 175))} == {(RIGHT[0] + RIGHT[2]/2)/320}
+
+
+def test_a_person_sitting_close_does_not_take_the_camera(cams):
+    beside = (RIGHT[0] - 44, 40, 32, 32)
+    assert {c["cx"] for c in cams(GREEN, BLUE, left=beside, turned=range(190, 215))} == {(RIGHT[0] + RIGHT[2]/2)/320}
+
+
+def test_one_person_and_a_passing_hand_is_still_one_person(cams):
+    assert {c["cx"] for c in cams(GREEN, BLUE, left=None, hand=range(155, 175))} == {(RIGHT[0] + RIGHT[2]/2)/320}
+
+
+def test_a_speaker_who_walks_is_followed_from_where_they_start(cams):
+    got = cams(RED, BLUE, walk=lambda i: 20 + (i-60)*130//210)
+    assert got[0]["cx"] == pytest.approx((20 + 16)/320, abs=.03)
+    assert got[-1]["cx"] >= .3 and [c["cx"] for c in got] == sorted(c["cx"] for c in got)
