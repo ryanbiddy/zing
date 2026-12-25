@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -677,6 +678,68 @@ def test_a_late_retry_never_brings_back_a_cut_older_than_the_shown_history(peer)
 
 def test_board_links_open_only_web_pages():
     code = between("storyboard.html", "const web=", "function image(")
-    urls = ["https://x.com/a", "HTTP://x.com", "javascript:alert(1)", " javascript:alert(1)", "data:text/html,x", "", None]
+    urls = ["https://x.com/a", "HTTP://x.com", "javascript:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)",
+            "data:text/html,x", "https://", "x.com/a", "", None]
     out = run_node(f"{code};console.log(JSON.stringify({json.dumps(urls)}.map(web)))")
-    assert out == ["https://x.com/a", "HTTP://x.com"] + ["about:blank"] * 5
+    assert out == ["https://x.com/a", "http://x.com/"] + ["about:blank"] * 8
+    out = run_node(f"{code};console.log(JSON.stringify(['0123456789ab','a b\"><img src=x>'].map(moment)))")
+    assert out == ["index.html#0123456789ab", "index.html#a%20b%22%3E%3Cimg%20src%3Dx%3E"]
+
+
+def test_board_pictures_come_only_from_the_library_or_the_page():
+    code = between("storyboard.html", "const picture=", "function frame(")
+    kept = ["films/0123456789abcdef/frames/3.jpg", "data:image/jpeg;base64,AA==", "data:image/webp;base64,AA=="]
+    refused = ["https://elsewhere.test/a.jpg", "//elsewhere.test/a.jpg", "javascript:alert(1)", "data:text/html,x",
+               "data:image/svg+xml;base64,AA==", "films/../../a.jpg", "", None]
+    out = run_node(f"const el=()=>({{}});{code};"
+                   f"console.log(JSON.stringify({json.dumps(kept + refused)}.map(s=>image(s,'x').src??null)))")
+    assert out == kept + [None] * len(refused)
+
+
+def test_no_creative_page_turns_text_into_html():
+    """Text goes in as text. The drawings are the only markup a page writes, and they hold no user words."""
+    for path in PAGES.glob("*.html"):
+        page = path.read_text("utf-8")
+        assert not re.search(r"DOMParser|insertAdjacentHTML|document\.write|createContextualFragment|outerHTML *=", page)
+        writes = re.findall(r"innerHTML *\+?=(?!=)(.{0,12})", page)
+        assert all(w.startswith(("sketch(", "'<svg ")) for w in writes), (path.name, writes)
+
+
+def test_phone_page_shows_cue_text_as_text(browser_tools, tmp_path):
+    examples.write("mugs", tmp_path / "shoot")
+    script = tmp_path / "phone.cjs"
+    script.write_text(r"""
+const {chromium}=require(require.resolve('playwright-core',{paths:[process.cwd()]}));
+const assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.ZING_BROWSER_PATH,args:['--disable-gpu']});
+ try{
+  const line='</script><script>window.hit=1</script><img src=x onerror="window.hit=1"> & "tea"';
+  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(process.argv[2]);
+  await page.click('#edit');await page.fill('#editForm [name=line]',line);await page.click('#editForm button[type=submit]');
+  const [saved]=await Promise.all([page.waitForEvent('download'),page.click('#phone')]);
+  const copy=fs.readFileSync(await saved.path(),'utf8');
+  for(const js of [true,false]){
+   const phone=await browser.newPage({javaScriptEnabled:js});phone.on('pageerror',e=>errors.push(e.message));
+   await phone.setContent(copy);
+   assert.equal(await phone.locator('main .line').first().textContent(),line);
+   assert.equal(await phone.locator('main noscript p').count(),js?0:1);
+   assert.equal(await phone.locator('main img').count(),0);
+   if(!js)continue;
+   assert.equal(await phone.evaluate(()=>window.hit),undefined);
+   assert.deepEqual(await phone.evaluate(()=>[document.compatMode,document.documentElement.lang,document.title,
+    [...document.head.children].map(n=>n.tagName).join(' '),[...document.body.children].map(n=>n.tagName).join(' ')]),
+    ['CSS1Compat','en','Zing · Phone rehearsal','META META META TITLE STYLE STYLE',
+     'MAIN DIALOG SCRIPT SCRIPT SCRIPT']);
+   await phone.locator('main button').first().click();
+   assert.equal(await phone.textContent('#cue-words'),line);
+  }
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});
+""", encoding="utf-8")
+    node, sidecar = tools.node_sidecar()
+    run = tools.run(node, script, (tmp_path / "shoot" / "storyboard.html").as_uri(), cwd=sidecar,
+                    env=tools.sidecar_env(tmp_path / "browser"), capture_output=True, text=True, encoding="utf-8", timeout=45)
+    assert run.returncode == 0, run.stderr

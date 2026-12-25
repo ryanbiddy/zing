@@ -227,6 +227,7 @@ __REHEARSAL_STYLE__
 <div id="ideaList"></div>
 </dialog>
 __REHEARSAL__
+<template id="phonePage">__PHONE_PAGE__</template>
 <script type="application/json" id="data">__STORYBOARD_DATA__</script>
 <script>
 'use strict';
@@ -714,9 +715,20 @@ function shotPhoto(s){
  return i<0?null:photos[i]||null;
 }
 // The library already drops other schemes. A link never runs code even if a saved page was edited.
-const web=url=>/^https?:\/\//i.test(url||'')?url:'about:blank';
+const web=url=>{
+ try{
+  const {href}=new URL(url);
+  if(href.startsWith('https://')||href.startsWith('http://'))return href;
+ }catch{}
+ return 'about:blank';
+};
+const moment=id=>'index.html#'+encodeURIComponent(id);
+// Zing writes two kinds of picture: a still in the library folder, or one embedded in the page.
+const picture=/^(?:films\/[0-9a-f]{16}\/frames\/\d+\.jpg|data:image\/(?:jpeg|webp);base64,[A-Za-z0-9+\/]+=*)$/;
 function image(src,alt){
- const img=el('img');img.alt=alt;img.src=src;return img;
+ const img=el('img');img.alt=alt;
+ if(picture.test(src))img.src=src;
+ return img;
 }
 function frame(s,ref){
  const panel=$('frame'),target=shotPhoto(s);
@@ -762,10 +774,10 @@ function source(ref,pick){
   el('p',credit(ref)+' · '+(ref.focus?stamp(ref.focus):time(ref.start)+'–'+time(ref.end)),'meta'),el('p',ref.what,'note'));
  if(ref.focus?.quote)copy.append(el('p','“'+ref.focus.quote+'”','note'));
  if(ref.why)copy.append(el('p',ref.why,'note'));
- const moment=ref.focus?ref.focus.selection.moment:ref.shot&&pick;
- if(!initial&&moment||ref.url){
-  const link=el('a',!initial&&moment?'Open this moment ↗':'Original post ↗');
-  link.href=!initial&&moment?'index.html#'+moment:web(ref.url);link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
+ const id=ref.focus?ref.focus.selection.moment:ref.shot&&pick;
+ if(!initial&&id||ref.url){
+  const link=el('a',!initial&&id?'Open this moment ↗':'Original post ↗');
+  link.href=!initial&&id?moment(id):web(ref.url);link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
  }
  box.append(copy);
 }
@@ -845,11 +857,12 @@ $('rehearse').onclick=()=>{
 $('phone').onclick=()=>{
  stop();
  const rows=timeline(),takes=Array.from(new Set(rows.map(r=>r.take)),n=>rehearsal(rows,n));
- const page=new DOMParser().parseFromString(JSON.parse($('data').textContent).phone,'text/html');
- page.getElementById('title').textContent=project.product;
+ // A copy of Zing's own page, with this board's words added as text.
+ const page=el('div');page.append($('phonePage').content.cloneNode(true));
+ page.querySelector('#title').textContent=project.product;
  const shape=project.aspect==='9:16'?'Vertical':'Horizontal';
- page.getElementById('copy').textContent=shape+' '+project.aspect+' · Offline copy · '+new Date().toLocaleString()+'. Download again after edits.';
- page.getElementById('takes').textContent=JSON.stringify(takes).replace(/</g,'\\u003c');
+ page.querySelector('#copy').textContent=shape+' '+project.aspect+' · Offline copy · '+new Date().toLocaleString()+'. Download again after edits.';
+ page.querySelector('#takes').textContent=JSON.stringify(takes).replace(/</g,'\\u003c');
  for(const note of checks(project))page.querySelector('main').append(el('p','Check · '+note));
  for(const take of takes){
   const section=el('section'),details=el('details');
@@ -866,7 +879,7 @@ $('phone').onclick=()=>{
   }
   section.append(details);page.querySelector('main').append(section);
  }
- download('<!doctype html>\n'+page.documentElement.outerHTML,'zing-rehearsal.html','text/html;charset=utf-8');
+ download('<!doctype html>\n<html lang="en">\n'+page.innerHTML.trim()+'\n</html>\n','zing-rehearsal.html','text/html;charset=utf-8');
  $('phoneHelp').hidden=false;
  $('phoneHelp').textContent='Send zing-rehearsal.html to your phone and open it in a browser. It includes every take. Download again after edits.';
 };
@@ -1133,7 +1146,7 @@ function describeMoment(c){
  const id=c.selection.moment;
  if(!initial&&id||ref.url){
   const link=el('a',!initial&&id?'Open library moment ↗':'Open original post ↗');
-  link.href=!initial&&id?'index.html#'+id:web(ref.url);link.target='_blank';link.rel='noopener noreferrer';context.append(el('p'));context.append(link);
+  link.href=!initial&&id?moment(id):web(ref.url);link.target='_blank';link.rel='noopener noreferrer';context.append(el('p'));context.append(link);
  }
  box.append(context);
 }

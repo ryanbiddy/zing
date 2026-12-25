@@ -122,6 +122,8 @@ def detect(movie, duration, model):
     import numpy as np
     import onnxruntime as ort
 
+    from myzing.project.probe import MEDIA_DEMUXERS
+
     model = Path(model)
     if (not model.is_file() or model.stat().st_size != 16093355
             or hashlib.sha256(model.read_bytes()).hexdigest() != MODEL_SHA):
@@ -132,7 +134,8 @@ def detect(movie, duration, model):
     detector = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
     with tempfile.TemporaryDirectory(prefix=".listen-", dir=movie.parent) as tmp:
         raw = Path(tmp) / "mono.f32"
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(movie),
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+               "-format_whitelist", MEDIA_DEMUXERS, "-enable_drefs", "0", "-use_absolute_path", "0", "-i", str(movie),
                "-t", str(duration), "-map", "0:a:0", "-vn", "-ar", "16000", "-ac", "1", "-f", "f32le", str(raw)]
         if proc.run(cmd, timeout=300).returncode or not raw.stat().st_size:
             raise ValueError("Could not read the saved audio track.")

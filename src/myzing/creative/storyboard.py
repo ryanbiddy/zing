@@ -243,10 +243,12 @@ def render(refs, *, initial=None, key="library", photos=None, pitches=None, mark
     """The library uses relative frames. Portable boards embed just the selected stills."""
     data = dict(refs=refs, initial=initial, key=key, photos=photos or {}, setups=SETUPS, fields=FIELDS,
                 layout=dict(limit=LAYOUT, camera=SCREEN_CAMERA), onSet=direction.ON_SET,
-                pitches=pitches or [], marks=marks or {}, phone=template("phone.html"))
+                pitches=pitches or [], marks=marks or {})
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     text = raw.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
-    return template("storyboard.html").replace("__STORYBOARD_DATA__", text)
+    # The data goes in last, so nothing a person typed can match a marker.
+    return (template("storyboard.html").replace("__PHONE_PAGE__", template("phone.html"))
+            .replace("__STORYBOARD_DATA__", text))
 
 
 def portable(plan, photos=None):

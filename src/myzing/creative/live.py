@@ -350,15 +350,20 @@ def handler(session, port, token):
                         remaining -= len(chunk)
 
         def do_POST(self):
+            # Read before answering. Windows resets a socket closed with unread data, and the reason is lost.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if 1 <= length <= 2_000_000 else b""
+            except (ValueError, OSError):
+                raw = b""
             if not self._allowed() or self.headers.get("Origin") != "http://" + host:
                 return self._json(403, {"error": "Local player only."})
             if self.headers.get_content_type() != "application/json":
                 return self._json(415, {"error": "Send JSON."})
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 1 <= length <= 2_000_000:
+                if not raw:
                     return self._json(413, {"error": "Invalid request size."})
-                body = json.loads(self.rfile.read(length))
+                body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise ValueError("Supply an object.")
                 with storage.use_workspace(session.root):

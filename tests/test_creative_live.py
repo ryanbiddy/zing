@@ -471,6 +471,9 @@ def test_live_server_origin_token_media_ranges_and_writes(indexed, monkeypatch):
             local = cookie | {"Origin": "http://" + base.netloc}
             assert call("/api/review", cookie, body, "POST")[0] == 403
             assert call("/api/review", local, body, "POST")[0] == 415
+            # A refusal must arrive even when the request was still being sent.
+            large = dict(body, padding="x" * 1_500_000)
+            assert [call("/api/review", cookie, large, "POST")[0] for _ in range(5)] == [403] * 5
             headers = local | {"Content-Type": "application/json"}
             assert call("/api/review", headers | {"Origin": "https://outside.invalid"}, body, "POST")[0] == 403
             assert call("/api/review", headers, body, "POST")[0] == 200
