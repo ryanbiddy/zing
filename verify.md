@@ -200,6 +200,30 @@ half is unverified, see below.
 Checked at `a2861a02` on 2026-12-24. Do not hide these, and do not count them
 as passes. Remove an entry only when the step above passes.
 
+### Failing: a second study can still end up mixed with the first
+
+Not from the steps above. A reviewer reproduced each at `e901a2a1` by letting a
+second study finish at one exact moment, or by reusing older files. The author
+reran them with the same result.
+
+- `zing match --resume` on a job started by a Zing from before run folders can
+  report new shots with the earlier text boxes.
+- `zing inspect timeline` can draw the new transcript over the earlier video, and a
+  playbook measured twice at once keeps one study's record with the other's
+  text boxes.
+- An explain card, a Uoink note or a project recommendation can point at the
+  newer study for one part and the earlier one for another.
+- A study that was given up on in one MCP server and restarted in another can
+  finish late and replace the newer one.
+- A judgment is carried to a changed video, and profiles use it as if it were
+  about that video.
+
+### Failing: a video cut short can pass when it is re-encoded
+
+Also from review. The play check runs on the re-encoded copy, which ends
+cleanly where the damage began. A four-second MPEG-4 clip cut to half its bytes
+is accepted as a 1.5-second video.
+
 ### Failing: a line spoken over the outro music is not in the transcript
 
 From "A long source, to the last word". Zing's transcript of the last 156

@@ -23,13 +23,15 @@ These notes cover changes from PRs #401 through #611, newest first.
   study is kept as history.
 - Refuse a second YouTube video whose id differs from a studied one only by
   letter case, instead of overwriting the first study.
-- Plan drafts, moments, playbooks and reports from one study from start to
-  finish, even when the same video is studied again meanwhile. A `zing match`
+- Keep plan drafts, moments and match reports on the study they started with
+  when the same video is studied again meanwhile. `verify.md` lists the cases
+  that still mix two studies. A `zing match`
   job whose study was replaced says so and studies again instead of failing.
 - Keep audio maps, font matches and thumbnails measured after a study in
   `derived/<id>/`, so a finished study is never changed.
 - Refuse a video with no length, no picture size, or no picture at its start or
-  near its end. A saved copy that does not play is downloaded again. A disk
+  near its end. A cut-short video that Zing has to re-encode can still pass
+  (see `verify.md`). A saved copy that does not play is downloaded again. A disk
   error while saving stops the study and keeps the earlier one.
 - Tell a connected AI which study it is looking at. `get_breakdown` returns
   `generation`, `frames_dir` and `hook_frames` besides `dir`, and `get_frames`
