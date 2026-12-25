@@ -42,8 +42,9 @@ def test_kept_media_replaces_same_size_content(tmp_path, monkeypatch, handoff):
 
     result = ingest.ingest(url, kept_media=kept, handoff=contract if handoff else None)
 
-    assert result.media_path == target
+    assert result.media_path.parent == result.breakdown_dir
     assert result.media_path.read_bytes() == kept.read_bytes()
+    assert target.read_bytes() == b"old-bytes"  # the earlier video is not this run's to replace
     assert fake.commands("yt-dlp") == []
     recorded = result.provenance["source_handoff"]["sha256"] if handoff else result.provenance["kept_media_sha256"]
     assert recorded == hashlib.sha256(result.media_path.read_bytes()).hexdigest()
@@ -53,13 +54,16 @@ def test_kept_media_replaces_same_size_content(tmp_path, monkeypatch, handoff):
 def test_staging_reuses_identical_content(tmp_path, monkeypatch, kept):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"same-bytes")
-    target = storage.media_target("reference", ".mp4")
-    target.write_bytes(source.read_bytes())
+    current = storage.media_target("reference", ".mp4")
+    current.write_bytes(source.read_bytes())
+    dest = storage.new_generation("reference")
     monkeypatch.setattr(ingest.shutil, "copy2", lambda *args: pytest.fail("identical media was copied"))
 
-    result = ingest._stage_kept(source, "reference", [], {})[0] if kept else ingest._stage_local(str(source), "reference")
+    result = (ingest._stage_kept(source, dest, [], {}, None, current)[0] if kept
+              else ingest._stage_local(str(source), dest, current)[0])
 
-    assert result == target and target.read_bytes() == source.read_bytes()
+    assert result == dest / "media.mp4" and result.samefile(current)
+    assert result.read_bytes() == source.read_bytes()
 
 
 @pytest.mark.parametrize("kept", [False, True])
@@ -68,9 +72,11 @@ def test_staging_reuses_identical_content(tmp_path, monkeypatch, kept):
 def test_staging_failure_never_publishes_partial_media(tmp_path, monkeypatch, kept, previous, failure):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"new-bytes")
-    target = storage.media_target("reference", ".mp4")
+    current = storage.media_target("reference", ".mp4")
     if previous is not None:
-        target.write_bytes(previous)
+        current.write_bytes(previous)
+    dest = storage.new_generation("reference")
+    target = dest / "media.mp4"
     copied = []
 
     def copy(src, dest):
@@ -87,16 +93,16 @@ def test_staging_failure_never_publishes_partial_media(tmp_path, monkeypatch, ke
         monkeypatch.setattr(os, "replace", replace)
     if kept:
         warnings, provenance = [], {}
-        assert ingest._stage_kept(source, "reference", warnings, provenance) == (None, "missing")
+        assert ingest._stage_kept(source, dest, warnings, provenance) == (None, "missing")
         assert warnings and not provenance
     else:
         with pytest.raises(OSError, match="interrupted"):
-            ingest._stage_local(str(source), "reference")
+            ingest._stage_local(str(source), dest)
 
     assert len(copied) == 1 and copied[0] != target and copied[0].parent == target.parent
-    assert (target.read_bytes() if target.exists() else None) == previous
-    assert list(target.parent.iterdir()) == ([target] if previous is not None else [])
-    assert storage.find_media("reference") == (target if previous is not None else None)
+    assert list(dest.iterdir()) == []
+    assert (current.read_bytes() if current.exists() else None) == previous
+    assert storage.find_media("reference") == (current if previous is not None else None)
 
 
 @pytest.mark.parametrize("platform", ["nt", "posix"])

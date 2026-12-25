@@ -201,6 +201,10 @@ def test_json_replacement_retries_with_old_file_intact(zing_workspace, monkeypat
     geometry.write(folder)
     (folder / "media.mp4").write_bytes(b"media")
     monkeypatch.setattr(font_match, "match_geometry", lambda *args: font_match.FontCandidates())
+    if writer == "fonts":  # written beside the study's other later measurements
+        folder, _ = font_match.match_study("clip", zing_workspace)
+        folder = folder.parent
+        monkeypatch.setattr(font_match, "match_geometry", lambda *args: font_match.FontCandidates(warnings=["again"]))
     path = folder / ("breakdown.json" if writer in ("breakdown", "judgment") else caption_geometry.FILENAME)
     before = path.read_bytes()
     replace = storage.os.replace

@@ -107,7 +107,8 @@ def test_match_study_only_replaces_section_and_uses_workspace(zing_workspace, mo
     raw["future_measurement"] = {"keep": [1, 2, 3]}
     sidecar = folder / cg.FILENAME
     sidecar.write_text(json.dumps(raw), encoding="utf-8")
-    (folder / "breakdown.json").write_text('{"judgment":"keep"}', encoding="utf-8")
+    record = '{"meta": {"source_url": "a.mp4", "platform": "file"}, "judgment": {"study": "keep"}}'
+    (folder / "breakdown.json").write_text(record, encoding="utf-8")
     section = fm.FontCandidates(provenance={"network_used": False})
     def match(path, geometry):
         assert path == media and geometry.provenance == {"keep": "me"}
@@ -115,9 +116,10 @@ def test_match_study_only_replaces_section_and_uses_workspace(zing_workspace, mo
         return section
     monkeypatch.setattr(fm, "match_geometry", match)
     path, result = fm.match_study("example", zing_workspace)
-    assert path == sidecar and result == section
-    assert json.loads(sidecar.read_text(encoding="utf-8")) == dict(raw, font_candidates=section.to_dict())
-    assert (folder / "breakdown.json").read_text(encoding="utf-8") == '{"judgment":"keep"}'
+    assert path == folder / "derived/legacy" / cg.FILENAME and result == section
+    assert json.loads(path.read_text(encoding="utf-8")) == dict(raw, font_candidates=section.to_dict())
+    assert json.loads(sidecar.read_text(encoding="utf-8")) == raw  # the finished study is not edited
+    assert (folder / "breakdown.json").read_text(encoding="utf-8") == record
     assert command.run(["match", "example", "--workspace", str(zing_workspace), "--json"]) == 0
     with pytest.raises(ValueError):
         fm.match_study("../escape", zing_workspace)
@@ -127,6 +129,7 @@ def test_failed_match_does_not_replace_existing_sidecar(zing_workspace, monkeypa
     from myzing import storage
     folder = storage.breakdown_dir("example")
     folder.mkdir(parents=True)
+    (folder / "breakdown.json").write_text('{"meta": {"source_url": "a.mp4", "platform": "file"}}', encoding="utf-8")
     sidecar = cg.CaptionGeometry(1).write(folder)
     before = sidecar.read_bytes()
     with pytest.raises(ValueError, match="media missing"):
@@ -140,7 +143,7 @@ def test_failed_match_does_not_replace_existing_sidecar(zing_workspace, monkeypa
     monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(OSError, match="disk full"):
         fm.match_study("example", zing_workspace)
-    assert sidecar.read_bytes() == before and not list(folder.glob("*.part"))
+    assert sidecar.read_bytes() == before and not list(folder.rglob("*.part"))
 
 
 def test_study_opt_in_and_failure_are_explicit(zing_workspace, monkeypatch):

@@ -650,7 +650,7 @@ def _container_title(path) -> str | None:
     return title or None
 
 
-def note_title(slug: str) -> tuple[str, str]:
+def note_title(slug: str, opened: storage.StudySnapshot | None = None) -> tuple[str, str]:
     """(best real title, its source) for a pushed breakdown note.
 
     Order: the Uoink corpus item's title (recorded when the project resolved
@@ -658,10 +658,10 @@ def note_title(slug: str) -> tuple[str, str]:
     container's title tag; the project name; the file name; the slug.
     """
     try:
-        breakdown = storage.load_breakdown(slug)
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        opened = opened or storage.open_study(slug)
+    except (OSError, ValueError, KeyError, TypeError):
         return slug, "slug"
-    meta, provenance = breakdown.meta, breakdown.provenance or {}
+    meta, provenance = opened.breakdown.meta, opened.breakdown.provenance or {}
     reference = provenance.get("project_reference") if isinstance(provenance.get("project_reference"), dict) else {}
     if reference.get("title"):
         return str(reference["title"]), "uoink_item"
@@ -674,7 +674,7 @@ def note_title(slug: str) -> tuple[str, str]:
     if meta.title and is_http_url(meta.source_url or ""):
         return meta.title, "platform"
     try:
-        media = storage.resolve_relpath(slug, meta.media_path) if meta.media_path else None
+        media = opened.source_video
     except (ValueError, OSError):
         media = None
     tag = _container_title(media)
@@ -697,7 +697,13 @@ def push_breakdown(slug: str) -> dict[str, Any]:
         storage.validate_slug(slug)  # F-02: slugs are caller input, never paths
     except storage.SlugError as e:
         return _err(f"invalid slug: {e} - use a slug from list_breakdowns()")
-    md_path = storage.breakdown_dir(slug) / "breakdown.md"
+    md_path, opened = storage.breakdown_dir(slug) / "breakdown.md", None
+    try:
+        # The text and the title below come from one record.
+        opened = storage.open_study(slug)
+        md_path = opened.run_folder / "breakdown.md"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no usable record: the note falls back to the slug as its title
     if not md_path.is_file():
         return _err(
             f"no breakdown.md for slug '{slug}' - study the video first "
@@ -706,7 +712,7 @@ def push_breakdown(slug: str) -> dict[str, Any]:
     text = md_path.read_text(encoding="utf-8")
 
     # A Uoink-kept file is named media.mp4, so its stem is not a title.
-    best, title_source = note_title(slug)
+    best, title_source = note_title(slug, opened)
     title = f"Zing breakdown: {redact(best)[:200]}"
 
     try:

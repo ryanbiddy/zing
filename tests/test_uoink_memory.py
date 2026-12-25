@@ -163,14 +163,17 @@ def test_real_ingest_replaces_same_length_stale_cache_without_fetch(project, han
                      "avg_frame_rate": "30/1", "pix_fmt": "yuv420p"}], "format": {"duration": "12"}})
     monkeypatch.setattr(ingest, "_needs_normalize", lambda v: (False, ""))
     monkeypatch.setattr(ingest, "_check_frame_timing", lambda *a: (False, ""))
+    monkeypatch.setattr(ingest, "_shows_picture", lambda *a: True)
     with storage.use_workspace(zing_workspace):
         slug = storage.slug_for(resolved.path)
         storage.breakdown_dir(slug).mkdir(parents=True)
         cached = storage.media_target(slug, ".mp4")
     cached.write_bytes(b"x" * resolved.byte_length)
     attachment = study_reference(project)
-    assert api.hash_file(cached) == resolved.sha256
     data = json.loads(Path(attachment["breakdown_path"]).read_text())
+    studied = Path(attachment["breakdown_path"]).parent / data["meta"]["media_path"]
+    assert api.hash_file(studied) == resolved.sha256
+    assert cached.read_bytes() == b"x" * resolved.byte_length  # stale, unused and left alone
     assert data["meta"]["duration"] == 12
     assert data["provenance"]["project_reference"]["refetch"] is False
 

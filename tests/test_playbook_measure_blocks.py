@@ -329,3 +329,31 @@ def test_age_check_is_unavailable_not_a_bot_check():
     from myzing.study.ingest import download_category
     assert download_category("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate") == "download_unavailable"
     assert download_category("ERROR: [youtube] x: Sign in to confirm you're not a bot.") == "download_bot_check"
+
+
+def test_an_interrupted_remeasure_never_keeps_the_old_text_boxes(tmp_path, monkeypatch):
+    """The saved measurement and its text and face boxes always come from one study run."""
+    url, = library(tmp_path, "clip")
+    target = tmp_path / "measured/clip.json"
+    sidecar = target.with_suffix(".caption-geometry.json")
+    write_json(target, breakdown().to_dict())
+    write_json(sidecar, {"frames": [], "from": "old run"})
+    new = breakdown()
+    new.provenance["study_media"] = {"generation": "0a1b2c3d"}
+    study_folder = tmp_path / "working/clip/breakdowns/clip/gen"
+    write_json(study_folder / "0a1b2c3d/caption-geometry.json", {"frames": [], "from": "new run"})
+    monkeypatch.setattr(measure.study_api, "study", lambda *a, **k: new)
+    local(tmp_path / "media", "clip")
+
+    def stop_after_the_record(path, value):
+        write_json(path, value)
+        if path == target:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(measure, "write_json", stop_after_the_record)
+        with pytest.raises(KeyboardInterrupt):
+            measure.measure(tmp_path, force=True)
+    write_json(study_folder / "ffffffff/caption-geometry.json", {"frames": [], "from": "a later run that failed"})
+    measure.measure(tmp_path)
+    assert read_json(sidecar)["from"] == "new run"

@@ -786,6 +786,30 @@ def check_pillow() -> Check:
     )
 
 
+_SYNCED = ("onedrive", "dropbox", "google drive", "googledrive", "my drive", "icloud", "mobile documents", "cloudstorage")
+
+
+def check_study_files() -> Check:
+    """What earlier and failed study runs still hold on disk, and whether the
+    workspace sits where a sync program could swap files under Zing."""
+    from myzing import storage
+
+    try:
+        root = storage.workspace_root()
+        runs, size = storage.retained_runs()
+    except OSError as exc:
+        return Check("study-files", OPTIONAL, True, f"study folders could not be read: {exc}",
+                     fix="check permissions on the Zing workspace", mark="warning")
+    detail = (f"{runs} earlier or unfinished study run(s) keep {size / 1e9:.2f} GB; Zing does not delete them"
+              if runs else "no earlier or unfinished study runs are kept")
+    synced = any(word in part.lower() for part in root.parts for word in _SYNCED)
+    if synced:
+        detail += ". The workspace looks like a synced folder, where studies saved on two computers can overwrite each other"
+    return Check("study-files", OPTIONAL, True, detail,
+                 fix="set ZING_HOME to a folder on a local disk that is not synced" if synced else "",
+                 mark="warning" if synced else "", data={"retained_runs": runs, "retained_bytes": size})
+
+
 def check_heic() -> Check:
     """HEIC/HEIF photos decode through FFmpeg; probe its HEIF demuxer offline."""
     from myzing.memes.photo import heif_support
@@ -967,6 +991,7 @@ def run_checks(today: date | None = None) -> list[Check]:
         check_fonts(),
         check_tts(),
         check_pillow(),
+        check_study_files(),
         check_heic(),
         check_layout(),
         check_screen(),

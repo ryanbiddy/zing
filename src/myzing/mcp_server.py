@@ -25,6 +25,7 @@ the SDK; the SDK is only required to actually serve.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.metadata
 import inspect
@@ -87,14 +88,7 @@ def _job_cleanup(registry: dict[str, threading.Thread], key: str) -> None:
 HEARTBEAT_INTERVAL = 10.0
 HEARTBEAT_STALE_AFTER = 120.0
 
-# storage.write_status is read-merge-write: concurrent phase/heartbeat/final
-# writes from different threads would silently drop each other's fields.
-_STATUS_LOCK = threading.Lock()
-
-
-def _write_status(slug: str, **fields: Any) -> None:
-    with _STATUS_LOCK:
-        storage.write_status(slug, **fields)
+_PRIVATE_STATUS = ("pid", "job_id")  # who runs the job; no use to a client
 
 
 def _ok(**fields: Any) -> dict[str, Any]:
@@ -286,36 +280,52 @@ def _reconcile_running(slug: str, status: dict[str, Any]) -> dict[str, Any]:
     # between has already written its own ending, so read again: overwriting
     # it would replace the real error with "worker is gone".
     fresh = storage.read_status(slug)
-    if isinstance(fresh, dict) and fresh.get("state") != "running":
-        return fresh
-    pid = status.get("pid")
-    if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
-        reason = (
-            "it carries no runner pid - the study was started by a server "
-            "that crashed or an older Zing"
-        )
-    elif pid == os.getpid():
-        reason = f"its worker thread in this server (pid {pid}) is gone"
-    elif not _pid_alive(pid):
-        reason = f"its runner process (pid {pid}) is dead"
-    else:
-        beat = _parse_ts(status.get("heartbeat_at"))
-        if beat is not None:
-            age = (datetime.now(timezone.utc) - beat).total_seconds()
-            if age <= HEARTBEAT_STALE_AFTER:
-                return status  # live foreign runner, fresh heartbeat
-            reason = (
-                f"its last heartbeat was {int(age)}s ago "
-                f"(stale after {int(HEARTBEAT_STALE_AFTER)}s)"
-            )
-        else:
-            reason = f"process {pid} is alive but has never heartbeat"
+    if isinstance(fresh, dict):
+        if fresh.get("state") != "running" or fresh.get("job_id") != status.get("job_id"):
+            return fresh
+        status = fresh
+    reason = _why_dead(status)
+    if reason is None:
+        return status  # live foreign runner, fresh heartbeat
     error = (
         f"study interrupted - status said 'running' but {reason}; "
         "call study_video again to restart it"
     )
-    _write_status(slug, state="failed", error=error, updated_at=_now())
-    return {**status, "state": "failed", "error": error}
+    return {**status, **_give_up_on(storage.breakdown_dir(slug), status, error)}
+
+
+def _give_up_on(directory: Path, judged: dict[str, Any], error: str) -> dict[str, Any]:
+    """Record a dead job as failed, unless its status moved on since it was
+    judged: it beat again, finished, or a new job took over. Returns the
+    status as it now stands."""
+    seen = ("job_id", "state", "pid", "heartbeat_at")
+    return storage.change_status_at(directory, lambda current: (
+        None if current and any(current.get(k) != judged.get(k) for k in seen)
+        else {"state": "failed", "error": error, "updated_at": _now()}))
+
+
+def _why_dead(status: dict[str, Any]) -> str | None:
+    """Why no other process can be running this job, or None when one is."""
+    pid = status.get("pid")
+    if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
+        return (
+            "it carries no runner pid - the study was started by a server "
+            "that crashed or an older Zing"
+        )
+    if pid == os.getpid():
+        return f"its worker thread in this server (pid {pid}) is gone"
+    if not _pid_alive(pid):
+        return f"its runner process (pid {pid}) is dead"
+    beat = _parse_ts(status.get("heartbeat_at"))
+    if beat is None:
+        return f"process {pid} is alive but has never heartbeat"
+    age = (datetime.now(timezone.utc) - beat).total_seconds()
+    if age <= HEARTBEAT_STALE_AFTER:
+        return None
+    return (
+        f"its last heartbeat was {int(age)}s ago "
+        f"(stale after {int(HEARTBEAT_STALE_AFTER)}s)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -397,8 +407,10 @@ def _record_engagement_if_earned(breakdown: Any, slug: str) -> None:
     receipt = engagement.record_opened(
         source_handoff["source_ref"], source_handoff["sha256"]
     )
-    breakdown.provenance["engagement"] = receipt
-    storage.save_breakdown(breakdown, slug=slug)
+    try:
+        storage.annotate_study(slug, breakdown, engagement=receipt)
+    except storage.StudyReplaced:
+        pass  # the receipt is in the engagement spool; a newer study is not ours to edit
 
 
 ENGINE_MISSING = (
@@ -423,6 +435,7 @@ def _run_study(
     kept_media: str | None = None,
     handoff: dict[str, Any] | None = None,
     trim: dict | None = None,
+    job_id: str | None = None,
 ) -> None:
     """Worker-thread body: run the engine, persist, record honest state.
 
@@ -436,11 +449,16 @@ def _run_study(
     While the engine runs, a side thread refreshes ``heartbeat_at`` every
     ``HEARTBEAT_INTERVAL`` seconds (F-03): a ``running`` status is only
     credible while its runner demonstrably breathes.
+
+    ``job_id`` is this run's claim on the status. After another process took
+    the study over, nothing this one writes there counts.
     """
+    def report(**fields: Any) -> None:
+        storage.write_status_at(storage.breakdown_dir(slug), job_id, **fields)
+
     def set_phase(phase: str) -> None:
-        _write_status(
-            slug, phase=str(phase), heartbeat_at=_now(), updated_at=_now()
-        )
+        with contextlib.suppress(OSError):  # a missed progress line must not fail the study
+            report(phase=str(phase), heartbeat_at=_now(), updated_at=_now())
 
     kwargs = {**_study_kwargs(study_fn, kept_media, handoff, set_phase), **(trim or {})}
 
@@ -449,7 +467,8 @@ def _run_study(
     def _beat() -> None:
         with storage.use_workspace(root):
             while not stop_beating.wait(HEARTBEAT_INTERVAL):
-                _write_status(slug, heartbeat_at=_now())
+                with contextlib.suppress(OSError):  # try again next beat
+                    report(heartbeat_at=_now())
 
     beater = threading.Thread(
         target=_beat, name=f"zing-heartbeat-{slug}", daemon=True
@@ -472,19 +491,29 @@ def _run_study(
                 # the invariant.)
                 stop_beating.set()
                 beater.join(timeout=HEARTBEAT_INTERVAL + 5)
+            run = storage.generation_of(breakdown) if breakdown is not None else None
+            if run and not (storage.breakdown_dir(slug) / storage.GENERATIONS / run).is_dir():
+                raise RuntimeError(
+                    "the source changed after this study was queued, so its result was saved as a "
+                    "new study (see list_breakdowns); any earlier study here is unchanged"
+                )
             json_path = storage.breakdown_dir(slug) / "breakdown.json"
             if breakdown is not None and not json_path.is_file():
                 storage.save_breakdown(breakdown, slug=slug)
             if breakdown is None and json_path.is_file():
                 breakdown = storage.load_breakdown(slug)
+            warning = ""
             if breakdown is not None:
-                _record_engagement_if_earned(breakdown, slug)
-            _write_status(
-                slug, state="done", finished_at=_now(), updated_at=_now(), error=""
+                try:
+                    _record_engagement_if_earned(breakdown, slug)
+                except Exception as e:  # noqa: BLE001 - the study itself is saved and current
+                    warning = f"study saved, but its Uoink receipt was not added to it: {e}"
+            report(
+                state="done", finished_at=_now(), updated_at=_now(), error="",
+                warning=warning,
             )
         except Exception as e:  # noqa: BLE001 — boundary: everything becomes honest disk state
-            _write_status(
-                slug,
+            report(
                 state="failed",
                 error=f"{type(e).__name__}: {e}",
                 finished_at=_now(),
@@ -593,16 +622,12 @@ def _dispatch_study(
     # worker thread must not re-resolve env that may change under it.
     root = storage.workspace_root()
     with _JOBS_LOCK:
-        status = storage.read_status(slug)
-        if _job_is_live(_JOBS, slug, status):
-            return _ok(
-                slug=slug,
-                status="already_studying",
-                phase=(status or {}).get("phase", ""),
-                hint="poll zing_status() or get_breakdown(slug)",
-            )
-        _write_status(
-            slug,
+        # Checked and claimed in one step: another Zing server may be
+        # studying the same video, or about to.
+        job_id, status = storage.start_status_at(
+            storage.breakdown_dir(slug),
+            unless=lambda current: _job_is_live(_JOBS, slug, current)
+            or (current.get("state") == "running" and _why_dead(current) is None),
             state="running",
             phase=STUDY_PHASES[0],
             source=source,
@@ -613,9 +638,17 @@ def _dispatch_study(
             updated_at=_now(),
             error="",
         )
+        if job_id is None:
+            return _ok(
+                slug=slug,
+                status="already_studying",
+                phase=status.get("phase", ""),
+                hint="poll zing_status() or get_breakdown(slug)",
+            )
         thread = threading.Thread(
             target=_run_study,
             args=(api.study, source, slug, root, kept, handoff, *([trim] if trim else [])),
+            kwargs={"job_id": job_id},
             daemon=True,
         )
         _JOBS[slug] = thread
@@ -814,7 +847,11 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
             hint=hint,
         )
     try:
-        b = storage.load_breakdown(slug)
+        # The base folder and the paths come from one record, so a study that
+        # lands while we answer cannot pair these shots with another's frames.
+        base, data = storage.served_view(
+            storage.breakdown_dir(slug), storage.load_breakdown(slug).to_dict()
+        )
     except FileNotFoundError:
         if state == "failed":
             return {
@@ -827,14 +864,19 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
         return {**_missing_slug_err(slug), "state": "absent"}
     except (OSError, ValueError) as e:
         return {**_err(f"could not read breakdown '{slug}': {e}"), "state": "failed"}
-    data = b.to_dict()
     if detail == "summary":
         data = _summarize_breakdown(data)
-    # Paths inside a Breakdown (meta.media_path, shots[].keyframe) are
-    # relative to the breakdown's own directory (portable on disk) — but an
-    # MCP client only sees this JSON, so serve the base dir alongside or
-    # those paths are dead ends for filesystem-capable clients.
-    b_dir = str(storage.breakdown_dir(slug))
+    # An MCP client only sees this JSON, so serve the folder its relative
+    # paths (meta.media_path, shots[].keyframe) start from alongside.
+    # ``dir`` + frames/ is what the prompts describe; the explicit fields say
+    # the same without the caller having to know the layout.
+    frames = base / "frames"
+    where = {
+        "dir": str(base),
+        "frames_dir": str(frames) if frames.is_dir() else None,
+        "hook_frames": sorted(p.name for p in frames.glob("hook_*.jpg")),
+        "generation": storage.generation_of(data),
+    }
     if state == "failed":
         # The most recent (re-)study failed but an earlier study succeeded:
         # serve that last-good measurement, explicitly marked, so the
@@ -845,7 +887,7 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
             ready=True,
             state="failed",
             restudy_error=status.get("error", "unknown"),
-            dir=b_dir,
+            **where,
             breakdown=data,
             hint=(
                 "the most recent re-study FAILED - this breakdown is the "
@@ -854,7 +896,8 @@ def h_get_breakdown(slug: str, detail: str = "full") -> dict[str, Any]:
                 "data knowingly."
             ),
         )
-    return _ok(slug=slug, ready=True, state="done", dir=b_dir, breakdown=data)
+    note = {"warning": status["warning"]} if (status or {}).get("warning") else {}
+    return _ok(slug=slug, ready=True, state="done", **where, breakdown=data, **note)
 
 
 @_workspace_boundary
@@ -901,7 +944,11 @@ def h_save_judgment(
     judgment: dict[str, Any],
     section: str = "study",
     model: str = "",
+    generation: str = "",
 ) -> dict[str, Any]:
+    # ``generation`` (optional): provenance.study_media.generation from the
+    # breakdown that was judged. A judgment of a study that has since been
+    # replaced is then kept as history instead of describing the new video.
     bad = _check_slug(slug)
     if bad:
         return bad
@@ -937,10 +984,30 @@ def h_save_judgment(
     body = dict(judgment)
     body["_meta"] = stamp
 
+    rendered: dict[str, Any] = {}
+
+    def render_direction(folder: Path, saved: Any) -> None:
+        # S3: a direction judgment renders to the file a creator reads.
+        # The judgment is already saved — a render failure must not
+        # pretend otherwise, so it degrades to an honest note.
+        if section != "direct" or saved.judgment.get("direct") != body:
+            return  # another section, or kept as history of a replaced study
+        from myzing import direction
+
+        try:
+            md_path = folder / "direction.md"
+            storage._write_atomic(md_path, direction.render_direction(body, slug))
+            rendered["direction_md"] = str(md_path)
+        except Exception as e:  # noqa: BLE001 — boundary
+            rendered["direction_md_error"] = f"judgment saved, but direction.md failed to render: {e}"
+
     try:
-        updated = storage.save_judgment(slug, {section: body})
+        updated = storage.save_judgment(slug, {section: body}, generation or None, then=render_direction)
+        superseded = bool(generation) and storage.generation_of(updated) != generation
     except FileNotFoundError as e:
         return _err(f"{e} - study the video first (study_video)")
+    except (OSError, ValueError) as e:
+        return _err(f"judgment not saved: {e}")
     receipt: dict[str, Any] = {
         "slug": slug,
         "section_written": section,
@@ -948,22 +1015,14 @@ def h_save_judgment(
         "prompt_version": prompt_version,
         "path": str(storage.breakdown_dir(slug) / "breakdown.json"),
     }
-    if section == "direct":
-        # S3: a direction judgment renders to the file a creator reads.
-        # The judgment is already saved — a render failure must not
-        # pretend otherwise, so it degrades to an honest note.
-        from myzing import direction
-
-        try:
-            md = direction.render_direction(updated.judgment["direct"], slug)
-            md_path = storage.breakdown_dir(slug) / "direction.md"
-            md_path.write_text(md, encoding="utf-8")
-            receipt["direction_md"] = str(md_path)
-        except Exception as e:  # noqa: BLE001 — boundary
-            receipt["direction_md_error"] = (
-                f"judgment saved, but direction.md failed to render: {e}"
-            )
-    return _ok(**receipt)
+    if superseded:
+        receipt["superseded"] = True
+        receipt["hint"] = (
+            "this video was studied again after the breakdown you judged; your "
+            "judgment is kept in provenance.judgment_history and the current "
+            "study is unchanged - read get_breakdown again to judge it"
+        )
+    return _ok(**receipt, **rendered)
 
 
 @_workspace_boundary
@@ -1214,17 +1273,17 @@ _MATCH_JOBS: dict[str, threading.Thread] = {}
 _MATCH_CANCEL: dict[str, threading.Event] = {}
 
 
-def _run_match(options, root, workspace, stop, lease):
+def _run_match(options, root, workspace, stop, lease, job_id=None):
     from myzing.match.jobs import execute
 
     directory = root / "match-job"
     heartbeat_stop = threading.Event()
     def stamp(**fields):
-        with _STATUS_LOCK:
-            storage.write_status_at(directory, updated_at=_now(), **fields)
+        storage.write_status_at(directory, job_id, updated_at=_now(), **fields)
     def heartbeat():
         while not heartbeat_stop.wait(HEARTBEAT_INTERVAL):
-            stamp(heartbeat_at=_now())
+            with contextlib.suppress(OSError):  # try again next beat
+                stamp(heartbeat_at=_now())
     beat = threading.Thread(target=heartbeat, daemon=True)
     beat.start()
     try:
@@ -1280,11 +1339,11 @@ def h_match_start(reference: str, clips: str, out: str, brief: str | None = None
             lease = run_lock(root)
             lease.__enter__()
             try:
-                storage.write_status_at(directory, state="running", pid=os.getpid(), started_at=_now(),
-                                        updated_at=_now(), heartbeat_at=_now(), result=None, error="")
+                job_id, _ = storage.start_status_at(directory, state="running", pid=os.getpid(), started_at=_now(),
+                                                    updated_at=_now(), heartbeat_at=_now(), result=None, error="")
                 stop = threading.Event()
                 thread = threading.Thread(target=_run_match,
-                    args=(options, root, storage.workspace_root(), stop, lease), daemon=True)
+                    args=(options, root, storage.workspace_root(), stop, lease, job_id), daemon=True)
                 _MATCH_JOBS[str(root)] = thread
                 _MATCH_CANCEL[str(root)] = stop
                 thread.start()
@@ -1320,9 +1379,8 @@ def h_match_status(project: str, cancel: bool = False) -> dict[str, Any]:
                 if isinstance(current, dict) and current.get("state") != "running":
                     status = current
                 else:
-                    storage.write_status_at(directory, state="failed", error="Match worker is gone or stale; rerun match_start with resume=true.", updated_at=_now())
-                    status = storage.read_status_at(directory)
-        result = _ok(project=str(root), **{k: v for k, v in status.items() if k != "pid"})
+                    status = _give_up_on(directory, status, "Match worker is gone or stale; rerun match_start with resume=true.")
+        result = _ok(project=str(root), **{k: v for k, v in status.items() if k not in _PRIVATE_STATUS})
         if cancel:
             result["cancellation_requested"] = live
         return result
@@ -1365,7 +1423,7 @@ def _render_id_for(edl_path: str) -> str:
 
 def _run_render(
     edl, base_dir: Path, out_path: Path, render_id: str, root: Path,
-    resolved_assets: dict[str, Path], aspects=None, inputs=(),
+    resolved_assets: dict[str, Path], aspects=None, inputs=(), job_id=None,
 ) -> None:
     from myzing.render import pipeline
 
@@ -1376,7 +1434,7 @@ def _run_render(
                 from myzing.render.deliveries import render_deliveries
                 delivered = render_deliveries(edl, out_path, aspects=aspects, base_dir=base_dir,
                                              work_dir=d / "delivery-work", inputs=inputs)
-                storage.write_status_at(d, state="done", outputs=[v["video"] for v in delivered["deliveries"].values()],
+                storage.write_status_at(d, job_id, state="done", outputs=[v["video"] for v in delivered["deliveries"].values()],
                                         deliveries=delivered["deliveries"], report=delivered["report"],
                                         finished_at=_now(), updated_at=_now(), error="")
                 return
@@ -1390,6 +1448,7 @@ def _run_render(
                 )
             storage.write_status_at(
                 d,
+                job_id,
                 state="done",
                 output=str(result.output_path if hasattr(result, "output_path") else out_path),
                 finished_at=_now(),
@@ -1400,6 +1459,7 @@ def _run_render(
         except Exception as e:  # noqa: BLE001 — boundary: honest disk state
             storage.write_status_at(
                 d,
+                job_id,
                 state="failed",
                 error=f"{type(e).__name__}: {e}",
                 finished_at=_now(),
@@ -1455,7 +1515,7 @@ def h_render_edl(edl_path: str, output_path: str = "") -> dict[str, Any]:
                 status="already_rendering",
                 hint="poll get_render(render_id)",
             )
-        storage.write_status_at(
+        job_id, _ = storage.start_status_at(
             d,
             state="running",
             edl=str(Path(edl_path).expanduser().resolve()),
@@ -1469,8 +1529,8 @@ def h_render_edl(edl_path: str, output_path: str = "") -> dict[str, Any]:
             target=_run_render,
             args=(edl, base_dir, out, render_id, root, resolved_assets),
             # The source plan is an input too: no delivery may overwrite it.
-            kwargs={"aspects": selected_aspects, "inputs": (Path(edl_path).expanduser().resolve(),)}
-            if selected_aspects else {},
+            kwargs={"job_id": job_id, **({"aspects": selected_aspects, "inputs": (Path(edl_path).expanduser().resolve(),)}
+                                         if selected_aspects else {})},
             daemon=True,
         )
         _RENDER_JOBS[render_id] = thread
@@ -1506,19 +1566,18 @@ def h_get_render(render_id: str) -> dict[str, Any]:
             ):
                 fresh = storage.read_status_at(d)
                 if isinstance(fresh, dict) and fresh.get("state") != "running":
-                    return _ok(render_id=render_id, **{k: v for k, v in fresh.items() if k != "pid"})
+                    return _ok(render_id=render_id, **{k: v for k, v in fresh.items() if k not in _PRIVATE_STATUS})
                 # crash honesty, same rule as studies: a running state
                 # without its worker is rewritten, not believed
                 error = (
                     "render interrupted - status said 'running' but its "
                     "worker is gone; call render_edl again"
                 )
-                storage.write_status_at(
-                    d, state="failed", error=error, updated_at=_now()
-                )
-                return _ok(render_id=render_id, state="failed", error=error)
+                status = _give_up_on(d, status, error)
+                if status.get("error") == error:
+                    return _ok(render_id=render_id, state="failed", error=error)
     return _ok(render_id=render_id, **{
-        k: v for k, v in status.items() if k != "pid"
+        k: v for k, v in status.items() if k not in _PRIVATE_STATUS
     })
 
 
@@ -1589,8 +1648,12 @@ def _extract_frame_jpeg(media: Path, t: float) -> bytes:
 
 
 @_workspace_boundary
-def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
+def h_get_frames(slug: str, timestamps: list[float], generation: str = "") -> dict[str, Any]:
     """SDK-free core: returns {ok, frames: [{label, jpeg|None, error}]}.
+
+    ``generation`` (optional) is the one get_breakdown returned. When that
+    study was replaced, its shot times do not fit the video stored now, so the
+    answer is ``study_replaced`` and no pictures.
 
     The MCP wrapper turns this into interleaved text + image content.
     Per-frame failures (past-the-end timestamps, decode errors) become
@@ -1630,19 +1693,29 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
     if bad:
         return bad
     try:
-        b = storage.load_breakdown(slug)
+        opened = storage.open_study(slug)
+        if generation and generation != opened.generation:
+            return {
+                **_err(
+                    f"'{slug}' was studied again after the breakdown you are using "
+                    f"(generation {generation}), so these timestamps may not fit the video "
+                    "stored now - call get_breakdown again and use its shots and generation"
+                ),
+                "study_replaced": True,
+                "generation": opened.generation,
+            }
+        media = opened.source_video
     except FileNotFoundError:
         return _missing_slug_err(slug)
-    except ValueError as e:  # corrupt breakdown.json stays errors-as-data
+    except (OSError, ValueError) as e:  # corrupt breakdown.json stays errors-as-data
         return _err(str(e))
-    media = storage.find_media(slug)
     if media is None:
         return _err(
             f"breakdown '{slug}' exists but its media file is gone "
             "(media.* not in the workspace) - re-run study_video to refetch "
             "before requesting frames"
         )
-    duration = b.meta.duration
+    duration = opened.breakdown.meta.duration
 
     frames: list[dict[str, Any]] = []
     for i, t in enumerate(times, start=1):
@@ -1667,7 +1740,7 @@ def h_get_frames(slug: str, timestamps: list[float]) -> dict[str, Any]:
                 "jpeg": None,
                 "error": f"frame extraction failed: {e}",
             })
-    return _ok(slug=slug, frames=frames)
+    return _ok(slug=slug, generation=opened.generation, frames=frames)
 
 
 @_workspace_boundary
@@ -1694,6 +1767,11 @@ def h_plan_drafts(project: str, recipe: str, out: str, seed: int = 0) -> dict[st
 
 # POLISH1 added the optional protect argument to these two tools. The SDK 1
 # wire capture predates it; test_mcp_wire strips exactly these additions.
+# The same goes for the optional generation argument.
+GENERATION_DESCRIPTIONS = {
+    "get_frames": " Pass generation from get_breakdown to be told, instead of shown another video, when the study was replaced.",
+    "save_judgment": " Pass generation from get_breakdown so a judgment of a replaced study is kept as history.",
+}
 PROTECT_DESCRIPTIONS = {
     "still_concepts": ' Optional protect is a list of normalized [x,y,width,height] boxes text must avoid, besides faces and a model-free subject estimate.',
     "meme_render": ' Optional protect is a list of normalized [x,y,width,height] source boxes text must avoid; faces and a confident model-free subject estimate are also protected (protection reports the estimate and its uncalibrated confidence).',
@@ -2592,7 +2670,7 @@ def build_server():
             "structure beats, caption style, why it works - the shape is "
             "defined by get_prompt('study')). Each top-level section is "
             "replaced wholesale; pass model=<your model name> for "
-            "provenance."
+            "provenance." + GENERATION_DESCRIPTIONS["save_judgment"]
         ),
     )(h_save_judgment)
     tool(
@@ -2684,8 +2762,8 @@ def build_server():
 
     from mcp.server.mcpserver.utilities.types import Image
 
-    def get_frames(slug: str, timestamps: list[float]) -> list:
-        result = h_get_frames(slug, timestamps)
+    def get_frames(slug: str, timestamps: list[float], generation: str = "") -> list:
+        result = h_get_frames(slug, timestamps, generation)
         if not result.get("ok"):
             return [json.dumps(result)]
         content: list = []
@@ -2713,7 +2791,7 @@ def build_server():
             "hook window 0-3s first, and judge frames together with the "
             "transcript - frames alone under-perform. Frames are "
             f"{FRAME_MAX_EDGE}px longest-edge JPEGs extracted on demand; "
-            "nothing is cached."
+            "nothing is cached." + GENERATION_DESCRIPTIONS["get_frames"]
         ),
     )(get_frames)
     tool(

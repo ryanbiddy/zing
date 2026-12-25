@@ -102,6 +102,6 @@ def run(argv: list[str]) -> int:
     print(f"  -> {folder / 'breakdown.md'}")
     print(f"  -> {folder / 'breakdown.json'}")
     if "caption_geometry" in breakdown.provenance:
-        print(f"  -> {folder / 'caption-geometry.json'}")
+        print(f"  -> {storage.study_folder(folder, breakdown) / 'caption-geometry.json'}")
     return 0
 

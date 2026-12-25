@@ -114,18 +114,20 @@ def study_reference(project: str | Path, *, workspace: Path | None = None) -> di
             options["brief"] = load_brief(root / "brief.json")
         breakdown = study(str(path), workspace=workspace, local_models_only=True, **options)
         verify()
-        breakdown.provenance["project_reference"] = {
+        note = {
             "version": 1, "reference": manifest.reference.value,
             "sha256": resolution.sha256, "provenance": resolution.provenance,
             "refetch": False, "project_name": root.name,
         }
         if resolution.title:
-            breakdown.provenance["project_reference"]["title"] = resolution.title
+            note["title"] = resolution.title
         slug = storage.slug_for(str(path))
         with storage.use_workspace(workspace):
-            storage.save_breakdown(breakdown, slug=slug)
+            record_sha = storage.annotate_study(slug, breakdown, project_reference=note)
             breakdown_path = storage.breakdown_dir(slug) / "breakdown.json"
+        run = storage.generation_of(breakdown)
         manifest.reference.study = {"state": "done", "breakdown_path": stored_path(breakdown_path, root),
-                                    "sha256": hash_file(breakdown_path), "reference_sha256": resolution.sha256}
+                                    **({"generation": run} if run else {}),
+                                    "sha256": record_sha, "reference_sha256": resolution.sha256}
         _save(root, manifest)
         return manifest.reference.study

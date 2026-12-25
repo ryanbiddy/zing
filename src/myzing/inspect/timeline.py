@@ -102,14 +102,15 @@ def _transcript(edl, spans, breakdown, video, duration):
     origin = "none"
     if breakdown:
         try:
-            b = storage.load_breakdown(breakdown)
+            opened = breakdown if isinstance(breakdown, storage.StudySnapshot) else storage.open_study(breakdown)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise InspectionError(f"Invalid breakdown: {exc}") from exc
+        breakdown, b = opened.slug, opened.breakdown
         validate_words(b.words, finite(b.meta.duration, "breakdown duration"))
         candidates = set()
         media = None
         if b.meta.media_path:
-            media = storage.resolve_relpath(breakdown, b.meta.media_path).resolve()
+            media = (opened.folder / b.meta.media_path).resolve()
             candidates.add(media)
         if b.meta.platform == "file" and b.meta.source_url and "://" not in b.meta.source_url:
             candidates.add(Path(b.meta.source_url).expanduser().resolve())
@@ -314,7 +315,7 @@ def _publish(canvas, out: Path, overwrite: bool) -> None:
 
 def inspect_timeline(video: str | Path, out: str | Path, *, start: float | None = None,
                      end: float | None = None, around: float | None = None,
-                     edl: str | Path | None = None, breakdown: str | None = None,
+                     edl: str | Path | None = None, breakdown: str | storage.StudySnapshot | None = None,
                      frames: int = 5, width: int = 1600, radius: float = 1.0,
                      overwrite: bool = False) -> InspectionResult:
     """Inspect video in its output coordinates; never render an EDL or run ASR."""
@@ -330,7 +331,9 @@ def inspect_timeline(video: str | Path, out: str | Path, *, start: float | None 
     spans = build_time_map(plan, edl_path.parent) if plan else []
     protected = {video, edl_path} | {Path(s.source) for s in spans}
     if breakdown:
-        protected.add(storage.breakdown_dir(breakdown).resolve() / "breakdown.json")
+        folder = (breakdown.folder if isinstance(breakdown, storage.StudySnapshot)
+                  else storage.breakdown_dir(breakdown))
+        protected.add(folder.resolve() / "breakdown.json")
     if out in protected:
         raise InspectionError("Output must not replace an input video, EDL, source asset or breakdown.")
     if out.exists() and not overwrite:

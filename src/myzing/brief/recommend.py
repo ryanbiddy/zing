@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 from statistics import mean, median
 
+from myzing import storage
 from myzing.project.api import load_project, project_status, resolve_path
 from .models import Brief
 
@@ -31,7 +32,9 @@ def _reference(study, root: Path, basis: list, missing: list):
         if study.get("state", "done") != "done":
             raise ValueError("reference study is not done")
         if "breakdown_path" in study:
-            data = json.loads(resolve_path(study["breakdown_path"], root).read_text(encoding="utf-8-sig"))
+            path = resolve_path(study["breakdown_path"], root)
+            data = (storage.open_record(path, study["generation"]).record if study.get("generation")
+                    else json.loads(path.read_text(encoding="utf-8-sig")))
         else:
             data = study.get("breakdown", study)
         if not isinstance(data, dict) or "meta" not in data or data.get("schema_version", 1) != 1:

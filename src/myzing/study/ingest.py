@@ -1,9 +1,10 @@
-"""Media ingest: URL or local file -> media staged in the breakdown folder
+"""Media ingest: URL or local file -> media staged in this run's own folder
 plus an honest `VideoMeta`.
 
 Storage (paths, slugs, layout) belongs to `myzing.storage` — this module
-never invents paths. The one canonical media file per breakdown is
-``media.<ext>`` (storage's `find_media` contract).
+never invents paths. Every run gets a new ``gen/<id>/`` folder with one
+``media.<ext>``; nothing here opens an earlier run's files for writing, so a
+failed run cannot cost the user the video an earlier study kept.
 
 Measurement-critical policy (critique A#5, binding): every downstream
 timestamp assumes a constant frame rate, so sources that are VFR (common on
@@ -79,9 +80,11 @@ class IngestResult:
     slug: str
     meta: VideoMeta
     media_path: Path              # absolute path to the file measurements run on
-    breakdown_dir: Path
+    breakdown_dir: Path           # this run's own folder
     warnings: list[str] = field(default_factory=list)
     provenance: dict[str, Any] = field(default_factory=dict)
+    study_media: dict[str, Any] = field(default_factory=dict)  # recorded as provenance.study_media
+    source_sha256: str | None = None  # a staged local source, as it was copied
 
 
 def is_url(source: str) -> bool:
@@ -137,21 +140,72 @@ def ingest(
     from myzing import reference_range as ranges
     slug = ranges.slug(source, ref_start, ref_end, reference_range,
                        analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side)
-    dest = storage.breakdown_dir(slug)
-    dest.mkdir(parents=True, exist_ok=True)
-    selecting = any(v is not None for v in (ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side))
+    range_options = (ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side)
+    if is_url(source):
+        storage.refuse_other_source(slug, source)
+    dest = storage.new_generation(slug)
+    try:
+        return _ingest_into(dest, source, slug, kept_media, handoff, warnings, provenance, range_options)
+    except BaseException:
+        _drop_if_empty(dest)
+        raise
+
+
+def _drop_if_empty(folder: Path) -> None:
+    """Remove a run folder this process made and put nothing in."""
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # it holds something: failed runs are kept, never cleaned up here
+
+
+def _ingest_into(dest: Path, source, slug, kept_media, handoff, warnings, provenance, range_options) -> IngestResult:
+    from myzing import reference_range as ranges
+    ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side = range_options
+    selecting = any(v is not None for v in range_options)
     in_place = not is_url(source) and os.environ.get("ZING_LOCAL_MEDIA_IN_PLACE") == "1"
+    media_sha = source_sha = None  # digests of bytes already read back from this run's folder
+
+    measured_from: list[str | None] = []  # digest of the file a trim was cut from
+
+    def select(original: Path | str) -> Path:
+        selected, selection = ranges.select_local(original, dest, ref_start, ref_end, reference_range,
+                                                  analysis_seconds=analysis_seconds, max_side=analysis_max_side)
+        if selection:
+            provenance["reference_range"] = selection
+            measured_from.append(selection.get("source_sha256"))
+            if selection["analysis_limited"]:
+                warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
+        return Path(selected)
 
     if is_url(source):
         # Keep the original download separate from the canonical studied media.
         # Otherwise a repeat trim would select from the already-trimmed cache.
         acquired_slug = slug + "-reference-source" if selecting else slug
-        acquired_dir = storage.breakdown_dir(acquired_slug)
-        acquired_dir.mkdir(parents=True, exist_ok=True)
-        media, info, probed = _acquire_url_media(
-            source, acquired_slug, acquired_dir, kept_media, handoff, warnings, provenance
-        )
+        if selecting:
+            storage.refuse_other_source(acquired_slug, source)
+        acquired_dir = storage.new_generation(acquired_slug) if selecting else dest
+        try:
+            media, info, probed = _acquire_url_media(
+                source, acquired_slug, acquired_dir, kept_media, handoff, warnings, provenance
+            )
+        finally:
+            if selecting:
+                _drop_if_empty(acquired_dir)
+        if provenance.get("media_source") == "kept-media" or (
+                provenance.get("source_handoff", {}).get("acquisition") == "kept_media"):
+            acquisition = "kept_media"
+        else:
+            acquisition = "download" if media.parent == acquired_dir else "cache_reuse"
+        if selecting:
+            if media.parent == acquired_dir:
+                if _why_unplayable(media, probed) is None:  # only a playable file is worth keeping
+                    storage.publish_source(acquired_slug, source, media)
+            media, probed = _claim(select(media), dest), None
+        else:
+            media = _claim(media, dest)
     else:
+        info, probed = {}, None
         if kept_media is not None:
             warnings.append(
                 "kept_media ignored: source is already a local file"
@@ -165,27 +219,18 @@ def ingest(
             if not media.is_file():
                 raise MediaError(f"no such file: {media}")
             provenance["local_media"] = {"mode": "read-only-in-place", "copied": False}
-        elif selecting:
-            selected, selection = ranges.select_local(source, dest, ref_start, ref_end, reference_range,
-                                                      analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-            media = _stage_local(str(selected), slug)
-            if selection:
-                provenance["reference_range"] = selection
-                if selection["analysis_limited"]:
-                    warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
+            acquisition = "in_place"
+            media_sha = source_sha = _digest(media)
         else:
-            media = _stage_local(source, slug)
-        info = {}
-        probed = None
+            acquisition = "local_copy"
+            original = Path(source)
+            selected = select(source) if selecting else original
+            if selected.parent == dest:
+                media, source_sha = _claim(selected, dest), next(iter(measured_from), None)
+            else:
+                media, media_sha = _stage_local(selected, dest, storage.find_media(slug))
+                source_sha = media_sha
 
-    if is_url(source) and selecting:
-        selected, selection = ranges.select_local(media, dest, ref_start, ref_end, reference_range,
-                                                  analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-        media, probed = _stage_local(str(selected), slug), None
-        if selection:
-            provenance["reference_range"] = selection
-            if selection["analysis_limited"]:
-                warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
     if probed is None:
         probed = probe(media)
     vstream = _video_stream(probed, media)
@@ -201,7 +246,7 @@ def ingest(
                              "Use a separately authorized normalized source or disable in-place mode for media you may copy.")
         warnings.append(why)
         target_fps = _fps(vstream.get("avg_frame_rate", "0/0")) or 30.0
-        media = _normalize(media, target_fps)
+        media, media_sha = _normalize(media, target_fps), None
         probed = probe(media)
         vstream = _video_stream(probed, media)
 
@@ -220,13 +265,29 @@ def ingest(
         width=int(vstream.get("width", 0) or 0),
         height=int(vstream.get("height", 0) or 0),
         fps=round(_fps(vstream.get("avg_frame_rate", "0/0")), 3),
-        # Relative to the breakdown folder (contract rule): the folder
-        # survives being moved; storage resolves to absolute at load.
+        # Relative to this run's folder; storage.place_in_generation makes it
+        # relative to the breakdown folder, which survives being moved.
         media_path=str(media) if in_place else media.name,
     )
+    study_media = {
+        "layout": 2, "generation": dest.name, "file": media.name, "acquisition": acquisition,
+        "byte_length": media.stat().st_size, "mtime_ns": media.stat().st_mtime_ns,
+        "sha256": media_sha or _digest(media),
+    }
+    # Last, on the exact file every measurement reads: refuse one that does not
+    # play or did not reach the disk before anything can name or reuse it.
+    _check_plays(media, duration, vstream)
+    if in_place:
+        study_media["external"] = True
+    elif is_url(source) and not (storage.breakdown_dir(slug) / "breakdown.json").exists():
+        # First study of this URL: if a later stage fails, the next try finds this download.
+        storage.publish_source(slug, source, media)
+    else:
+        storage.flush_media(media)
     return IngestResult(
         slug=slug, meta=meta, media_path=media, breakdown_dir=dest,
         warnings=warnings, provenance=provenance,
+        study_media=study_media, source_sha256=source_sha,
     )
 
 
@@ -251,7 +312,7 @@ def _acquire_url_media(
     fallback_reason: str | None = None
     if kept_media is not None:
         media, fallback_reason = _stage_kept(
-            kept_media, slug, warnings, provenance, handoff
+            kept_media, dest, warnings, provenance, handoff, storage.find_media(slug)
         )
     elif handoff is not None and handoff.get("state") in (
         "not_kept", "missing"
@@ -260,22 +321,34 @@ def _acquire_url_media(
     if media is not None:
         try:
             probed = probe(media)
+            vstream = _video_stream(probed, media)
+            _check_plays(media, _duration(probed, vstream), vstream)
         except MediaError as exc:
             warnings.append(
                 f"kept media failed probe ({exc}) - falling back to fetch"
             )
             provenance.clear()
             fallback_reason = "integrity_mismatch"
-            # The staged copy is the same bad bytes — remove it so the
-            # fetch fallback cannot "reuse" it as existing media.
+            # Our own copy of the bad bytes, in this run's folder: take it out
+            # of the way of the download.
             try:
                 media.unlink()
             except OSError:
                 pass
-            media = None
+            media = probed = None
     if media is None:
-        media = _fetch(source, slug, dest, warnings)
-        info = _read_info_json(dest)
+        if kept_media is None:
+            media = _fetch(source, slug, dest, warnings)
+        else:
+            # The caller named a file to study and it was unusable. Fetch the
+            # real source; answering from an older cached video would be a guess.
+            unusable = warnings[-1].removesuffix(" - falling back to fetch")
+            try:
+                media = download(source, dest)
+            except MediaError as exc:
+                raise MediaError(f"{exc}\nThe kept copy was not usable either: {unusable}. "
+                                 "Any earlier study of this video is unchanged.") from exc
+        info = _read_info_json(media.parent)
         if handoff is not None and fallback_reason is not None:
             provenance["source_handoff"] = {
                 "contract": "uoink.media.handoff",
@@ -292,10 +365,11 @@ def _acquire_url_media(
 
 def _stage_kept(
     kept: str | Path,
-    slug: str,
+    dest: Path,
     warnings: list[str],
     provenance: dict[str, Any],
     handoff: dict[str, Any] | None = None,
+    current: Path | None = None,
 ) -> tuple[Path | None, str | None]:
     """A-S6: stage an already-kept media file instead of refetching.
 
@@ -335,9 +409,7 @@ def _stage_kept(
                 f"sha/size differ from handoff) - falling back to fetch"
             )
             return None, "integrity_mismatch"
-        target = storage.media_target(slug, src.suffix or ".mp4")
-        if not (target.exists() and target.stat().st_size == size and _digest(target) == sha):
-            _copy(src, target)
+        target = _stage(src, sha, dest, current)
     except OSError as exc:
         warnings.append(
             f"kept media unreadable ({exc}) - falling back to fetch"
@@ -373,10 +445,13 @@ def download_category(text: str) -> str | None:
 
 
 def _fetch(url: str, slug: str, dest: Path, warnings: list[str]) -> Path:
-    existing = storage.find_media(slug)
+    existing = storage.find_media(slug, source_url=url)
     if existing is not None:
-        warnings.append(f"reusing already-downloaded media: {existing.name}")
-        return existing
+        problem = _why_unplayable(existing)
+        if problem is None:
+            warnings.append(f"reusing already-downloaded media: {existing.name}")
+            return existing
+        warnings.append(f"the saved copy does not play ({problem}); downloaded it again")
     return download(url, dest)
 
 
@@ -463,15 +538,50 @@ def _download_progress(cmd: list[str], timeout: float, progress) -> subprocess.C
             timer.cancel()
 
 
-def _stage_local(path_str: str, slug: str) -> Path:
-    src = Path(path_str)
+def _stage_local(source: str | Path, dest: Path, current: Path | None = None) -> tuple[Path, str]:
+    src = Path(source)
     if not src.is_file():
         raise MediaError(f"no such file: {src}")
-    target = storage.media_target(slug, src.suffix)
-    if not (target.exists() and target.stat().st_size == src.stat().st_size
-            and _digest(target) == _digest(src)):
+    sha = _digest(src)
+    return _stage(src, sha, dest, current), sha
+
+
+def _stage(src: Path, sha: str, dest: Path, current: Path | None) -> Path:
+    """Put ``src`` (whose digest is ``sha``) in this run's folder as media.<ext>.
+
+    When the current study already holds the same bytes they are linked, so
+    studying a video again costs no disk. ``current`` is only ever read."""
+    target = dest / f"media.{src.suffix.lstrip('.').lower() or 'mp4'}"
+    if current is not None and current.stat().st_size == src.stat().st_size and _digest(current) == sha:
+        _link(current, target)
+    else:
         _copy(src, target)
+    if _digest(target) != sha:
+        target.unlink()
+        raise OSError(f"{src.name} changed while it was being copied; wait for writes to finish and try again")
     return target
+
+
+def _claim(media: Path, dest: Path) -> Path:
+    """Make a file this run may measure its own ``media.<ext>``: rename what is
+    already in the run's folder, link what an earlier run downloaded."""
+    target = dest / f"media{media.suffix.lower()}"
+    if media.parent == dest:
+        if media != target:
+            storage._replace(media, target)
+        return target
+    _link(media, target)
+    info = media.with_name("media.info.json")
+    if info.is_file():
+        shutil.copyfile(info, dest / info.name)
+    return target
+
+
+def _link(existing: Path, target: Path) -> None:
+    try:
+        os.link(existing, target)
+    except OSError:  # another drive, or a filesystem without hard links
+        _copy(existing, target)
 
 
 def _digest(path: Path) -> str:
@@ -529,6 +639,68 @@ def probe(path: Path) -> dict:
         return json.loads(res.stdout)
     except json.JSONDecodeError as e:
         raise MediaError(f"ffprobe produced unparseable output for {path.name}") from e
+
+
+def _why_unplayable(media: Path, probed: dict | None = None) -> str | None:
+    """The reason ``media`` cannot be studied, or None when it plays."""
+    try:
+        probed = probed or probe(media)
+        vstream = _video_stream(probed, media)
+        _check_plays(media, _duration(probed, vstream), vstream)
+    except (proc.ToolMissing, proc.Timeout):
+        raise  # says nothing about the file
+    except MediaError as exc:
+        return str(exc)
+    return None
+
+
+def _check_plays(media: Path, duration: float, vstream: dict) -> None:
+    """Raise MediaError unless the video has a length, a size, and a picture
+    that decodes at its start and near its end. Decodes two frames, not the file."""
+    name = media.name
+    if not (math.isfinite(duration) and duration > 0):
+        raise MediaError(f"{name} has no measurable duration")
+    if not (int(vstream.get("width", 0) or 0) > 0 and int(vstream.get("height", 0) or 0) > 0):
+        raise MediaError(f"{name} has no picture size")
+    if not _shows_picture(media, 0.0):
+        raise MediaError(f"{name} does not play: no picture can be decoded at its start")
+    late = duration - 1.0
+    if late <= 0 or _shows_picture(media, late):
+        return
+    # No frame in the last second is also normal for a very low frame rate or
+    # sound that outlasts the picture. Then the file still has data up to its
+    # end, and its last frame decodes.
+    last_frame, end = _packet_extent(media)
+    # A little early, because containers disagree on where time zero is.
+    if last_frame is None or end < late or not _shows_picture(media, max(0.0, last_frame - 0.1)):
+        raise MediaError(f"{name} does not play to its end: no picture can be decoded near {late:.1f}s "
+                         f"of {duration:.1f}s. The file may be cut short; get a complete copy")
+
+
+def _shows_picture(media: Path, at: float) -> bool:
+    res = proc.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{at:.3f}", "-i", str(media), "-map", "0:v:0",
+                    "-an", "-sn", "-dn", "-frames:v", "1", "-f", "framemd5", "-"], timeout=120)
+    return any(line.strip() and not line.startswith("#") for line in res.stdout.splitlines())
+
+
+def _packet_extent(media: Path) -> tuple[float | None, float]:
+    """(start of the last video frame, end of the last packet of any stream),
+    in seconds from the first packet."""
+    res = proc.run(["ffprobe", "-v", "error", "-show_entries", "packet=codec_type,pts_time,duration_time",
+                    "-of", "csv=p=0", str(media)], timeout=300)
+    first, last_frame, end = None, None, 0.0
+    for line in res.stdout.splitlines():
+        kind, _, times = line.strip().partition(",")
+        try:
+            start, length = ([float(t) for t in times.split(",") if t not in ("", "N/A")] + [0.0])[:2]
+        except ValueError:
+            continue  # a packet without a time
+        first = start if first is None else min(first, start)
+        end = max(end, start + length)
+        if kind == "video":
+            last_frame = start if last_frame is None else max(last_frame, start)
+    first = first or 0.0
+    return (None if last_frame is None else last_frame - first), end - first
 
 
 def _first_stream(probed: dict, kind: str) -> dict | None:
@@ -644,8 +816,8 @@ def _pts_delta_stats(pts: list[float]) -> tuple[float, float]:
 
 
 def _normalize(media: Path, fps: float) -> Path:
-    """Re-encode to CFR H.264 and replace the staged media in place, so
-    ``media.mp4`` stays the single canonical file storage knows about.
+    """Re-encode to CFR H.264 and replace this run's own staged media, so
+    its folder holds one ``media.mp4``.
     The original is refetchable (URL) or still at the user's source path
     (local copy), so nothing irreplaceable is discarded."""
     tmp = media.with_name("media_normalizing.mp4")

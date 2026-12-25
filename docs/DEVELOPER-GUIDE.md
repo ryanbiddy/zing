@@ -114,10 +114,51 @@ inside it. For example, assembly writes this layout:
 
 ```text
 project/workspace/breakdowns/<slug>/
-  breakdown.json
-  media.mp4
-  draft-edl.json       # clips[].src is "media.mp4"
+  breakdown.json       # names the current run's files, e.g. "gen/1a2b3c4d/media.mp4"
+  breakdown.md
+  gen/1a2b3c4d/        # one folder per study run
+    media.mp4
+    frames/
+    caption-geometry.json
+    breakdown.md
+  derived/1a2b3c4d/    # measured from that run later: audio map, fonts, thumbnails
+  draft-edl.json       # clips[].src is "gen/1a2b3c4d/media.mp4"
 ```
+
+Every study writes into a new `gen/<id>/` folder and becomes current only
+when `breakdown.json` is replaced, as the last step. A study that fails, is
+killed or runs out of disk leaves the earlier study and its video alone.
+Zing does not delete old or failed run folders; `zing doctor` reports what
+they hold under `study-files`. Studying the same bytes again links the video
+instead of copying it. Studies made before this layout keep `media.mp4` and
+`frames/` beside `breakdown.json` and still work.
+
+In code, open a study once with `storage.open_study(slug)` and take the
+record and every file from the snapshot it returns: `breakdown`, `media`,
+`source_video`, `geometry`, `run_folder`. Do not read `breakdown.json` a
+second time for the same answer. Work with several steps, such as `zing
+match`, saves the snapshot's `generation` and calls `open_study(slug,
+generation)` later. That opens the same run even after the video was studied
+again, because a replaced record is kept in its own `gen/<id>/` folder. A run
+that cannot be opened raises `storage.StudyReplaced`. Never write into
+`gen/<id>/` after the study finished; a file measured from it later belongs in
+the snapshot's `derived` folder. To add to a
+stored study use `storage.annotate_study()` or `storage.save_judgment()`.
+Both change the record under a lock shared by every Zing process.
+
+Judgments, project references and Uoink receipts are carried into the next
+study with the run they came from (`judgment_origin`, `note_origin`). Notes
+about a video whose bytes changed go to `note_history` instead.
+
+Change `status.json` through `storage.start_status_at()`, which gives a job its
+id, and `storage.write_status_at(folder, job_id, ...)`, which does nothing once
+another job took over. Any other read, check and write goes through
+`storage.change_status_at()`.
+
+Known limits: the locks do not cover a Zing older than this layout running
+at the same time, or another program editing files in the workspace. Keep the
+workspace on a local disk, not a network or synced folder. Study refuses to
+save where file locks do not work.
 
 After moving `project`, render the EDL from its new location:
 
@@ -205,5 +246,7 @@ The optional audio-ml doctor check verifies the CED asset hashes and sherpa-onnx
 For lessons, `lesson beat sync` checks for librosa. The `lesson Qwen voice` check looks for a local model and interpreter. Run `zing lesson voice` to test synthesis.
 
 AUD1 real-model replay: set ZING_AUD1_REAL=1, ZING_AUD1_MEDIA to hash-verified acceptance copies, and ZING_AUD1_WHISPER to a complete local tiny model directory; run pytest -q tests/test_audio_tagging_real.py. See [Audio](AUDIO.md). Tests never download these assets.
+
+Study storage: `study-files` reports what earlier and failed study runs keep on disk, and warns when the workspace looks like a synced folder. It never deletes anything.
 
 Screen demos: `screen-cursor` checks the local recorder (Windows stdlib; macOS optional `myzing[screen]` / PyObjC, MIT). Linux capture is unsupported; planning from UI activity works on all FFmpeg platforms. See [Screen demos](SCREEN-DEMO.md).

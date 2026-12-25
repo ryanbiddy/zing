@@ -781,16 +781,12 @@ def generate_thumbnails(
             f"ffmpeg executable not found: {ffmpeg} - run 'zing doctor'"
         )
     try:
-        breakdown = storage.load_breakdown(slug)
+        opened = storage.open_study(slug)
     except FileNotFoundError as exc:
         raise ThumbnailError(
             f"no studied video named '{slug}' - run 'zing study <video>' first"
         ) from exc
-    media_path = storage.find_media(slug)
-    if media_path is None and breakdown.meta.media_path:
-        candidate = storage.resolve_relpath(slug, breakdown.meta.media_path)
-        if candidate.is_file():
-            media_path = candidate
+    breakdown, media_path = opened.breakdown, opened.source_video
     if media_path is None:
         raise ThumbnailError(
             f"stored media is missing for '{slug}' - re-run 'zing study <video>'"
@@ -801,7 +797,7 @@ def generate_thumbnails(
         breakdown,
         lambda timestamp: _frame_metrics(media_path, timestamp, ffmpeg),
     )
-    output_dir = storage.breakdown_dir(slug) / THUMBNAILS_DIR
+    output_dir = opened.derived / THUMBNAILS_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / "thumbs.json"
 
@@ -809,7 +805,7 @@ def generate_thumbnails(
         safe_selector = candidate["selector"].replace("_", "-")
         filename = f"candidate-{index:02d}-{safe_selector}.jpg"
         target = output_dir / filename
-        candidate["frame"] = f"{THUMBNAILS_DIR}/{filename}"
+        candidate["frame"] = target.relative_to(opened.folder).as_posix()
         candidate["frame_path"] = str(target.resolve())
         candidate["perceptual_hash"] = (
             f"{candidate['perceptual_hash']:016x}"
@@ -846,7 +842,7 @@ def generate_thumbnails(
     ]
     try:
         media_reference = str(
-            media_path.relative_to(storage.breakdown_dir(slug))
+            media_path.relative_to(opened.folder)
         )
     except ValueError:
         media_reference = str(media_path)
@@ -876,14 +872,14 @@ def generate_thumbnails(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        for candidate in candidates:
-            target = Path(candidate["frame_path"])
-            storage._replace(staged / target.name, target)
-        storage._replace(staged / "thumbs.json", manifest_path)
-    current = {Path(candidate["frame_path"]).name for candidate in candidates}
-    for stale in output_dir.glob("candidate-*.jpg"):
-        if stale.name not in current:
-            stale.unlink()
+        current = {Path(candidate["frame_path"]).name for candidate in candidates}
+        with storage.record_lock(slug):  # two requests publish one after the other
+            for name in sorted(current):
+                storage._replace(staged / name, output_dir / name)
+            storage._replace(staged / "thumbs.json", manifest_path)
+            for stale in output_dir.glob("candidate-*.jpg"):
+                if stale.name not in current:
+                    stale.unlink()
     return {
         **manifest,
         "candidates": candidates,

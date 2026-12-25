@@ -13,6 +13,37 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Keep the saved video when a second study of it fails. Each study now writes
+  into its own `gen/<id>/` folder inside the breakdown and becomes current
+  only when it finishes. Older studies keep working where they are.
+- When a kept copy cannot be used, download the video or stop with both
+  reasons. Zing no longer quietly studies an older cached copy instead.
+- Keep a judgment that arrives while the same video is being studied again.
+  `save_judgment` takes an optional `generation`; a judgment of a replaced
+  study is kept as history.
+- Refuse a second YouTube video whose id differs from a studied one only by
+  letter case, instead of overwriting the first study.
+- Keep plan drafts, moments and match reports on the study they started with
+  when the same video is studied again meanwhile. `verify.md` lists the cases
+  that still mix two studies. A `zing match`
+  job whose study was replaced says so and studies again instead of failing.
+- Keep audio maps, font matches and thumbnails measured after a study in
+  `derived/<id>/`, so a finished study is never changed.
+- Refuse a video with no length, no picture size, or no picture at its start or
+  near its end. A cut-short video that Zing has to re-encode can still pass
+  (see `verify.md`). A saved copy that does not play is downloaded again. A disk
+  error while saving stops the study and keeps the earlier one.
+- Tell a connected AI which study it is looking at. `get_breakdown` returns
+  `generation`, `frames_dir` and `hook_frames` besides `dir`, and `get_frames`
+  takes an optional `generation` and says so when that study was replaced.
+- Keep a study's project reference and Uoink receipt when the same video is
+  studied again. If the video changed, they are kept as history.
+- Keep job status and Uoink receipts right when two Zing servers share a
+  workspace. A study, match or render that was given up on and restarted can no
+  longer report over the new one, a study already running in another server is
+  not started twice, and Uoink receipts from both are kept.
+- `zing doctor` lists disk space held by earlier and failed studies as
+  `study-files`. Nothing is deleted.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
 - Show a stopped factory run as interrupted in `zing factory status` and the dashboard.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep

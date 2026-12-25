@@ -5,8 +5,9 @@ saying "done". You start with a branch. You finish with output you can paste
 into the pull request. Reviewers hold you to [REVIEW.md](REVIEW.md).
 
 The steps in sections 1 and 2 were run on Windows 11 at commit `a2861a02` on
-2026-12-24, and the results quoted are from that run. Section 3 lists what
-failed and what was not run. If a step stops working, fix this file in the
+2026-12-24, and the results quoted are from that run. "Cached video survives a
+re-study" was rerun later that day with the per-run folders it now describes,
+and passes. Section 3 lists what failed and what was not run. If a step stops working, fix this file in the
 same pull request.
 
 ## Ground rules
@@ -70,33 +71,36 @@ T=$(mktemp -d)
 
 ### Cached video survives a re-study
 
-By default Zing keeps a copy of each studied video at
-`<workspace>/breakdowns/<slug>/media.*`. A second study of the same source,
-passing or failing, must leave a playable copy there.
+By default Zing keeps a copy of each studied video in the study's own run
+folder, `<workspace>/breakdowns/<slug>/gen/<id>/media.*`. `breakdown.json`
+names the current one. A second study of the same source, passing or failing,
+must leave a playable copy there.
 
 ```bash
+video() {   # path of the video the current study names
+  uv run --frozen python -c "import json,pathlib,sys; r=next(pathlib.Path(sys.argv[1]).glob('breakdowns/*/breakdown.json')); print((r.parent/json.loads(r.read_text(encoding='utf-8'))['meta']['media_path']).as_posix())" "$1" | tr -d '\r'
+}
+check() { sha256sum "$(video "$1")"; ffprobe -v error -show_entries format=duration -of csv=p=0 "$(video "$1")"; }
+
 ffmpeg -v error -f lavfi -i "testsrc2=size=540x960:rate=30:duration=12" \
   -f lavfi -i "sine=frequency=440:duration=12" \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$T/talk.mp4"
 
 uv run --frozen zing study "$T/talk.mp4" --workspace "$T/ws" --local-models-only
-sha256sum "$T"/ws/breakdowns/*/media.mp4        # note the hash
+check "$T/ws"        # note the hash
 
 uv run --frozen zing study "$T/talk.mp4" --workspace "$T/ws" --local-models-only
-sha256sum "$T"/ws/breakdowns/*/media.mp4        # pass: same hash
-ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws/breakdowns/*/media.mp4   # pass: 12.000000
+check "$T/ws"        # pass: same hash and 12.000000, in a new gen/<id>
 ```
 
 Then two re-studies that must fail. Each has to exit 1 and still leave the
-same hash and the same `12.000000`. **Both lose the video today**, see
-"Known failing".
+same path, the same hash and the same `12.000000`.
 
 ```bash
 # a) the source goes bad but keeps its name, size and first megabyte
 uv run --frozen python -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[1<<20:]=bytes(len(b)-(1<<20)); open(p,'wb').write(b)" "$T/talk.mp4"
 uv run --frozen zing study "$T/talk.mp4" --workspace "$T/ws" --local-models-only; echo "exit $?"
-sha256sum "$T"/ws/breakdowns/*/media.mp4
-ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws/breakdowns/*/media.mp4
+check "$T/ws"
 
 # b) a link studied from a kept copy, then the kept copy is emptied
 ffmpeg -v error -f lavfi -i "testsrc2=size=540x960:rate=30:duration=12" \
@@ -104,12 +108,14 @@ ffmpeg -v error -f lavfi -i "testsrc2=size=540x960:rate=30:duration=12" \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$T/kept.mp4"
 U=https://video.example.invalid/watch/cache-check     # never resolves, so nothing is fetched
 uv run --frozen zing study "$U" --kept-media "$T/kept.mp4" --workspace "$T/ws2" --local-models-only
-sha256sum "$T"/ws2/breakdowns/*/media.mp4
+check "$T/ws2"
 : > "$T/kept.mp4"
 uv run --frozen zing study "$U" --kept-media "$T/kept.mp4" --workspace "$T/ws2" --local-models-only; echo "exit $?"
-sha256sum "$T"/ws2/breakdowns/*/media.mp4
-ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws2/breakdowns/*/media.mp4
+check "$T/ws2"
 ```
+
+The error in b) gives both reasons: the download failed, and the kept copy
+could not be used.
 
 ### A long source, to the last word
 
@@ -194,34 +200,29 @@ half is unverified, see below.
 Checked at `a2861a02` on 2026-12-24. Do not hide these, and do not count them
 as passes. Remove an entry only when the step above passes.
 
-### Failing: a failed re-study loses the cached video
+### Failing: a second study can still end up mixed with the first
 
-Both sub-cases of "Cached video survives a re-study", on the plain CLI with no
-network. The first study and the unchanged re-study both gave hash
-`c5330831...` and `12.000000`.
+Not from the steps above. A reviewer reproduced each at `e901a2a1` by letting a
+second study finish at one exact moment, or by reusing older files. The author
+reran them with the same result.
 
-a) Source corrupted after its first megabyte. The cached copy is overwritten
-with the bad bytes (hash becomes `61b9c133...`):
+- `zing match --resume` on a job started by a Zing from before run folders can
+  report new shots with the earlier text boxes.
+- `zing inspect timeline` can draw the new transcript over the earlier video, and a
+  playbook measured twice at once keeps one study's record with the other's
+  text boxes.
+- An explain card, a Uoink note or a project recommendation can point at the
+  newer study for one part and the earlier one for another.
+- A study that was given up on in one MCP server and restarted in another can
+  finish late and replace the newer one.
+- A judgment is carried to a changed video, and profiles use it as if it were
+  about that video.
 
-```text
-zing study: ffprobe failed on media.mp4:
-[mov,mp4,m4a,3gp,3g2,mj2 @ ...] moov atom not found
-<T>\ws\breakdowns\talk-ca1aa41d\media.mp4: Invalid data found when processing input
-exit 1
-```
+### Failing: a video cut short can pass when it is re-encoded
 
-b) Kept copy emptied. The cached copy is deleted. The folder holds only
-`breakdown.json`, `breakdown.md` and `frames`:
-
-```text
-zing study: could not resolve host video.example.invalid
-exit 1
-sha256sum: '<T>/ws2/breakdowns/*/media.mp4': No such file or directory
-```
-
-In both, the earlier `breakdown.json` is still there, so the study looks
-intact until something asks for the video. A second model reran these steps
-and saw the same hashes and exit codes.
+Also from review. The play check runs on the re-encoded copy, which ends
+cleanly where the damage began. A four-second MPEG-4 clip cut to half its bytes
+is accepted as a 1.5-second video.
 
 ### Failing: a line spoken over the outro music is not in the transcript
 

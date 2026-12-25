@@ -560,7 +560,7 @@ def test_push_title_fallback_when_breakdown_unloadable(studied, monkeypatch):
     def broken_load(slug):
         raise ValueError("corrupt json")
 
-    monkeypatch.setattr(uoink_bridge.storage, "load_breakdown", broken_load)
+    monkeypatch.setattr(uoink_bridge.storage, "open_study", broken_load)
     captured = {}
 
     def fake_urlopen(request, timeout=0):

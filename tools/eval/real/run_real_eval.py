@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 if __package__ in {None, ""}:
     sys.path.insert(0, str(REPO))
 
+from myzing import storage
 from tools.eval.fonts import drawtext_fontfile
 
 
@@ -229,8 +230,9 @@ def evaluate(manifest, root, runner, home, labels):
             if len(candidates) == 1:
                 folder = candidates[0].parent
                 item["folder"] = str(folder)
-                if (folder / "caption-geometry.json").exists():
-                    item["geometry"] = read_json(folder / "caption-geometry.json")
+                geometry = storage.study_folder(folder, breakdown) / "caption-geometry.json"
+                if geometry.exists():
+                    item["geometry"] = read_json(geometry)
             else:
                 item["lookup_error"] = (
                     f"Expected one saved breakdown, got {len(candidates)}"

@@ -140,7 +140,7 @@ def _measure(source, out, *, transitions, allow_download=False, **trim):
         normalized = storage.resolve_relpath(slug, b.meta.media_path)
     display["source_duration"] = display["duration"]
     display["duration"] = b.meta.duration
-    geometry_path = folder / "caption-geometry.json"
+    geometry_path = storage.study_folder(folder, b) / "caption-geometry.json"
     geometry = json.loads(geometry_path.read_text(encoding="utf-8")) if geometry_path.exists() else {}
     warnings = list(b.warnings)
     if len(warnings) > 100:  # e.g. one font warning per OCR track on long sources

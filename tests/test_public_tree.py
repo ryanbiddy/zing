@@ -86,7 +86,7 @@ def test_ocr_freezer_emits_hashes_without_original_text(tmp_path, monkeypatch):
     monkeypatch.setattr(module.storage, "load_breakdown", lambda _: Breakdown(
         meta=VideoMeta(source_url="synthetic.mp4", platform="file", duration=1.0)
     ))
-    monkeypatch.setattr(module.storage, "find_media", lambda _: tmp_path / "synthetic.mp4")
+    monkeypatch.setattr(module.storage, "study_media", lambda *_: tmp_path / "synthetic.mp4")
     monkeypatch.setattr(module.captions, "_engine", lambda: (object(), "test"))
     class Frame:
         def tobytes(self):

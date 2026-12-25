@@ -218,8 +218,9 @@ def test_study_public_hosts_still_reach_ytdlp(monkeypatch, fetch, ip):
     assert len(calls) == 1 and calls[0][-1] == url
 
 
-def test_study_cached_media_needs_no_dns(fetch):
+def test_study_cached_media_needs_no_dns(fetch, monkeypatch):
     dest, calls = fetch
+    monkeypatch.setattr(ingest, "_why_unplayable", lambda media: None)
     media = dest / "media.mp4"
     media.write_bytes(b"cached")
     assert ingest._fetch("http://127.0.0.1/video", "review", dest, []) == media

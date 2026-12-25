@@ -45,12 +45,14 @@ def _study_files(project: Path):
     return sorted({**cached, **local}.values(), key=str)
 
 
-def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[ClipStudy], list[str]]:
+def inventory(project: str | Path, *, repair_asr: bool = True,
+              study_runs: dict[str, str] | None = None) -> tuple[list[ClipStudy], list[str]]:
     """No model, decoder, or network. Studies may live in the project or ZING_HOME.
 
     Path matches use the study's original source URL/path, or its resolved media
     path. A recorded source_sha256 can also match renamed footage. Staged media
     checksums are not confused with original-source checksums after normalization.
+    ``study_runs`` pins studies in the project's own library to one run each.
     """
     root = Path(project).expanduser().resolve()
     roots = previous_roots(root)
@@ -59,19 +61,21 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
     studies, notes = [], []
     for path in _study_files(root):
         try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            pinned = (study_runs or {}).get(path.parent.name) if path.is_relative_to(root) else None
+            opened = storage.open_record(path, pinned)
             # Malformed word times belong to the derived repair boundary;
             # all other study fields remain strict JSON values.
-            json_value({**data, "words": []})
-            b = Breakdown.from_dict(data)
+            json_value({**opened.record, "words": []})
+            b = opened.breakdown
             if type(b.schema_version) is not int or b.schema_version != 1:
                 raise ValueError("study schema_version must be 1")
             if not isinstance(b.meta.source_url, str) or not isinstance(b.meta.media_path, str):
                 raise ValueError("study source and media path must be strings")
             if not isinstance(b.provenance, dict):
                 raise ValueError("study provenance must be an object")
-            status = storage.read_status_at(path.parent)
-            studies.append((path, b, status))
+            # A pinned run is finished whatever a later study of the video does.
+            status = None if pinned else storage.read_status_at(path.parent)
+            studies.append((path, opened, status))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             notes.append(f"Unreadable study {path}: {exc}; run zing study again.")
     result = []
@@ -96,22 +100,24 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
         paths = {str(resolve_path(p, root)) for p in
                  [asset.path, asset.original_path, *asset.previous_paths]}
         exact, by_hash = [], []
-        for path, b, status in studies:
+        for path, opened, status in studies:
+            b = opened.breakdown
             measured_path = Path(relocate(b.meta.media_path, root, roots))
             if not measured_path.is_absolute():
                 measured_path = path.parent / measured_path
             source_hash = b.provenance.get("source_sha256")
             if relocate(b.meta.source_url, root, roots) in paths or str(measured_path.resolve()) in paths:
-                exact.append((path, b, status))
+                exact.append((path, opened, status))
             elif source_hash == asset.sha256:
-                by_hash.append((path, b, status))
+                by_hash.append((path, opened, status))
         local = lambda rows: [row for row in rows if row[0].is_relative_to(root)]
         matches = local(exact) or local(by_hash) or exact or by_hash
         if len(matches) != 1:
             why = "no matching study" if not matches else "multiple matching studies; keep one authoritative study"
             item.warnings.append(f'{asset.id}: {why}. Run zing study "{source}" --raw --workspace "{root}".')
             continue
-        path, b, status = matches[0]
+        path, opened, status = matches[0]
+        b = opened.breakdown
         item.study_path = str(path)
         try:
             if status and status.get("state") != "done":
@@ -147,8 +153,8 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
                     raise ValueError(f"invalid shot intervals: {problem or 'overlap/order'}")
                 previous = shot.end
             item.shots = planning_shots(b)
-            geometry_path = path.parent / "caption-geometry.json"
-            if geometry_path.is_file():
+            geometry_path = opened.geometry
+            if geometry_path is not None:
                 from myzing.study.caption_geometry import CaptionGeometry
                 geometry = CaptionGeometry.from_dict(json.loads(geometry_path.read_text(encoding="utf-8-sig")))
                 if abs(geometry.duration - b.meta.duration) > .05:
@@ -164,8 +170,8 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
             if raw.get("dead_air_count") and not item.dead_air:
                 item.warnings.append("Study reports a dead-air count without intervals; no silence spans inferred.")
             # Optional user-saved map beside a study, in that source's coordinates.
-            audio_path = path.parent / "audio-map.json"
-            if audio_path.is_file():
+            audio_path = audio_map_path(opened, item.warnings)
+            if audio_path is not None:
                 audio = AudioMap.from_dict(json.loads(audio_path.read_text(encoding="utf-8-sig")))
                 audio_source = Path(relocate(audio.source, root, roots))
                 if not audio_source.is_absolute():
@@ -205,6 +211,29 @@ def inventory(project: str | Path, *, repair_asr: bool = True) -> tuple[list[Cli
             item.words, item.shots, item.keepers, item.dead_air = [], [], [], []
             item.warnings.append(f'{asset.id}: {exc}. Review timestamps or run zing study "{source}" --raw.')
     return result, notes
+
+
+def audio_map_path(opened: storage.StudySnapshot, warnings: list[str]) -> Path | None:
+    """The audio map for this study: its own, else one saved beside
+    breakdown.json, unless Zing made that one for an earlier run's video or
+    for only part of this one."""
+    folder, b = opened.folder, opened.breakdown
+    own, beside = opened.derived / "audio-map.json", folder / "audio-map.json"
+    if own.is_file():
+        return own
+    if not beside.is_file():
+        return None
+    saved = json.loads(beside.read_text(encoding="utf-8-sig"))
+    source = saved.get("source")
+    measured = (folder / source).resolve() if isinstance(source, str) else None
+    zing_copy = measured is not None and measured.is_relative_to(folder.resolve())
+    if zing_copy and measured != (folder / b.meta.media_path).resolve():
+        warnings.append("Ignored an audio map made for an earlier study of this video; run the audio analysis again to use one.")
+        return None
+    if zing_copy and saved.get("truncated"):
+        warnings.append("Ignored an audio map that covers only part of this video; the rest is unmeasured, not silent.")
+        return None
+    return beside
 
 
 def audio_duration_notes(audio_seconds: float, video_seconds: float) -> list[str]:

@@ -131,21 +131,51 @@ def _study(source, workspace, *, raw=False, fonts=False, max_seconds=None, verif
     frame_slack = 1 / b.meta.fps if b.meta.fps and b.meta.fps > 0 else 0
     if max_seconds and b.meta.duration > max_seconds + frame_slack + 1e-6:
         raise ValueError("Reference exceeds v0.1's 60-second limit; trim it and use a new project.")
-    b.provenance["source_sha256"] = before
     with storage.use_workspace(workspace):
         slug = reference_slug(str(source), ref_start, ref_end, reference_range)
-        storage.save_breakdown(b, slug=slug)
-        folder = storage.breakdown_dir(slug)
+        try:
+            storage.annotate_study(slug, b, source_sha256=before)
+        except storage.StudyReplaced:
+            pass  # studied again already; this match keeps the run it just measured
+        opened = storage.open_study(slug, storage.generation_of(b))
         media = storage.resolve_relpath(slug, b.meta.media_path)
-    files = [folder / "breakdown.json", media, *folder.rglob("*.jpg"), *folder.rglob("*.png")]
-    geometry = folder / "caption-geometry.json"
-    if geometry.is_file():
-        files.append(geometry)
+    evidence, geometry = opened.run_folder, opened.geometry
+    files = [media, *evidence.rglob("*.jpg"), *evidence.rglob("*.png"), *([geometry] if geometry else [])]
+    if opened.generation is None:
+        files.append(opened.path)
+    # A run's own files never change. breakdown.json may: a judgment is saved,
+    # or the video is studied again. Later steps open this run by its id.
     # The content hash keys later steps (director, inspection): a restudy that
     # changes evidence, such as a new source map, must not reuse old plans.
-    return {"path": str(folder / "breakdown.json"), "sha256": projects.hash_file(folder / "breakdown.json"),
-            "media": str(media), "slug": slug, "geometry": str(geometry) if geometry.is_file() else None,
-            "warnings": b.warnings, "outputs": list(map(str, files))}
+    return {"path": str(opened.path), "sha256": opened.sha256, "generation": opened.generation,
+            "media": str(media), "slug": slug, "geometry": str(geometry) if geometry else None,
+            "source_sha256": before, "warnings": b.warnings, "outputs": list(map(str, files))}
+
+
+def _studied(studied) -> storage.StudySnapshot:
+    """The very run a study step returned, also when the video was studied again since."""
+    opened = storage.open_record(studied["path"], studied.get("generation"))
+    if "generation" in studied and opened.generation != studied["generation"]:
+        raise storage.StudyReplaced("This video was studied again and its earlier study cannot be opened; "
+                                    "run the match again with --resume.")
+    if "source_sha256" in studied:
+        opened.breakdown.provenance["source_sha256"] = studied["source_sha256"]
+    return opened
+
+
+def _reopens(studied) -> None:
+    """A saved study step is reused only while its run can still be opened."""
+    if studied.get("generation"):
+        _studied(studied)
+
+
+def _record_sha(studied) -> str:
+    return studied.get("sha256") or projects.hash_file(Path(studied["path"]))
+
+
+def _study_runs(studies) -> dict[str, str]:
+    """{study folder name: run} so that planning opens the studies this match measured."""
+    return {Path(s["path"]).parent.name: s["generation"] for s in studies.values() if s.get("generation")}
 
 
 def _audio(studied, enabled):
@@ -154,27 +184,24 @@ def _audio(studied, enabled):
     from myzing.audio.api import analyze
     from myzing.audio.media import MAX_SECONDS
     from myzing.study.ingest import probe
-    b = Breakdown.from_dict(read(studied["path"]))
+    opened = _studied(studied)
+    b = opened.breakdown
     if b.meta.duration > MAX_SECONDS:
-        # The optional analyzer cannot cover a long interview. Keep its old
-        # partial evidence under an explicit name, never as a complete map.
-        path = Path(studied["path"]).parent / "audio-map.json"
-        outputs = []
-        if path.is_file():
-            saved = read(path)
-            if saved.get("truncated") and Path(saved.get("source", "")).resolve() == Path(studied["media"]).resolve():
-                partial = path.with_name("audio-map.partial.json")
-                path.replace(partial)
-                outputs.append(str(partial))
-        return {"outputs": outputs, "warnings": [
+        # The optional analyzer cannot cover a long interview. Planning ignores
+        # a partial map that an earlier Zing left beside the study.
+        return {"outputs": [], "warnings": [
             f"Optional audio map unmeasured: source is {b.meta.duration:g}s, beyond the {MAX_SECONDS:g}s analyzer limit. "
             "Planning uses the raw study's transcript and dead-air evidence; no silence is inferred from missing audio-map coverage."]}
     if not any(s["codec_type"] == "audio" for s in probe(Path(studied["media"]))["streams"]):
         return {"outputs": [], "warnings": ["No audio stream; audio map unavailable."]}
     # The study tagged this same media file; reuse its windows instead of a second CED pass.
     mapped = analyze(studied["media"], breakdown=b, tags=b.provenance.get("audio_tags"))
-    path = Path(studied["path"]).parent / "audio-map.json"
-    mapped.source = projects.stored_path(Path(mapped.source), path.parent)
+    path = opened.derived / "audio-map.json"
+    source = Path(mapped.source).resolve()
+    if source.is_relative_to(opened.folder.resolve()):  # survives a move of the project
+        mapped.source = Path(os.path.relpath(source, path.parent.resolve())).as_posix()
+    else:
+        mapped.source = str(source)
     write(path, mapped.to_dict())
     return {"outputs": [str(path)], "path": str(path), "warnings": mapped.warnings}
 
@@ -194,18 +221,18 @@ def _inspect_impl(video, timeline, studied, workspace, duration):
     from myzing.inspect.timeline import inspect_timeline
     from myzing.inspect.timing import validate_words
 
-    b = Breakdown.from_dict(read(studied["path"]))
-    slug, warnings = studied["slug"], []
+    opened, warnings = _studied(studied), []
+    b = opened.breakdown
     try:
         validate_words(b.words, b.meta.duration)
     except InspectionError as exc:
         # Re-ASR is optional review evidence, not the caption render contract.
         # Keep the raw study intact and omit its entire transcript, explicitly.
-        slug = None
+        opened = None
         warnings.append(f"Rendered ASR transcript omitted from timeline: {exc} "
                         "Raw words remain in the rendered study; speech/caption sync needs review.")
     with storage.use_workspace(workspace):
-        result = inspect_timeline(video, timeline, breakdown=slug, start=0,
+        result = inspect_timeline(video, timeline, breakdown=opened, start=0,
                                   end=duration, overwrite=True)
     result.warnings[:] = [*warnings, *result.warnings]
     return {"outputs": [str(timeline)], "inspection": result.to_dict(), "warnings": result.warnings}
@@ -227,7 +254,7 @@ def _recipe(studied, audio, colors, path, *, color_mode="source"):
     from myzing.color.models import Recipe as ColorRecipe
     from myzing.composition.models import FontAsset
     from myzing.style_recipe import Coverage, FontCandidate, MeasuredFact
-    b = Breakdown.from_dict(read(studied["path"]))
+    b = _studied(studied).breakdown
     geometry = read(studied["geometry"]) if studied["geometry"] else {}
     from myzing.study.text_roles import classify_text, caption_geometry
     roles = classify_text(b, geometry)
@@ -486,13 +513,15 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
         reference_terms = vocabulary_context(terms, metadata={"title": resolved.get("title") or ""})["terms"]
         ref_study = checkpoints.step("reference-study", [resolved["sha256"], caps, reference_terms, trim, "capref-lines-r1"],
                                      lambda: _study(resolved["path"], root / "reference", fonts=caps["fonts"], max_seconds=60, **trim,
-                                                    **({"vocabulary": reference_terms} if reference_terms else {}), **speech))
+                                                    **({"vocabulary": reference_terms} if reference_terms else {}), **speech),
+                                     usable=_reopens)
         # Keep the existing brief recommendation and reference contracts useful.
         from myzing.project.locking import project_lock
         with project_lock(root):
             manifest = projects.load_project(root)
             manifest.reference.study = {"state": "done", "breakdown_path": projects.stored_path(Path(ref_study["path"]), root),
-                                        "sha256": projects.hash_file(Path(ref_study["path"])), "reference_sha256": resolved["sha256"]}
+                                        **({"generation": ref_study["generation"]} if ref_study.get("generation") else {}),
+                                        "sha256": _record_sha(ref_study), "reference_sha256": resolved["sha256"]}
             projects._save(root, manifest)
 
         clips_studied, colors, audio_maps = {}, {}, {}
@@ -506,8 +535,9 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
             sha = projects.hash_file(source)
             # The source-map method keys the study: a changed fine pass restudies.
             clips_studied[asset.id] = checkpoints.step("study-" + asset.id, [sha, caps, context["cache_key"], "source-map-" + SOURCE_MAP_METHOD, "capref-lines-r1"],
-                                                      lambda source=source: _study(str(source), root, raw=True, **({"vocabulary": terms} if terms else {}), **speech))
-            audio_maps[asset.id] = checkpoints.step("audio-" + asset.id, [sha, projects.hash_file(Path(clips_studied[asset.id]["path"])), caps, "audio-2.5-longform"],
+                                                      lambda source=source: _study(str(source), root, raw=True, **({"vocabulary": terms} if terms else {}), **speech),
+                                                      usable=_reopens)
+            audio_maps[asset.id] = checkpoints.step("audio-" + asset.id, [sha, _record_sha(clips_studied[asset.id]), caps, "audio-2.5-longform"],
                                                     lambda a=asset.id: _audio(clips_studied[a], caps["audio"]))
             summary["warnings"].extend(audio_maps[asset.id].get("warnings", []))
             if color == "reference" and caps["color"]:
@@ -515,7 +545,7 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
                                                     lambda source=source, a=asset.id: _color(ref_study["media"], source, root / "color" / a))
         if color == "reference" and not caps["color"]:
             summary["warnings"].append('Color extra unavailable; footage is ungraded and color is unmeasured. Install "myzing[color]".')
-        ref_audio = checkpoints.step("reference-audio", [resolved["sha256"], projects.hash_file(Path(ref_study["path"])), caps, "audio-2.5-longform"],
+        ref_audio = checkpoints.step("reference-audio", [resolved["sha256"], _record_sha(ref_study), caps, "audio-2.5-longform"],
                                      lambda: _audio(ref_study, caps["audio"]))
         recipe_result = checkpoints.step("style-recipe", [ref_study, ref_audio, colors, caps, color, "clip-quality-r1", "reference-face-size-v1"],
                                           lambda: _recipe(ref_study, ref_audio, colors, root / "recipe.json", color_mode=color))
@@ -524,8 +554,10 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
         summary["recipe"] = recipe_result["path"]
         summary["reference_text_roles"] = next((f.value for f in recipe.measured if f.name == "text_roles"), None)
         from myzing.director.api import plan_drafts
+        study_runs = _study_runs(clips_studied)
         def direct():
             result = plan_drafts(root, root / "recipe.json", root / "director", seed=seed, repair_asr=repair_asr,
+                                 **({"study_runs": study_runs} if study_runs else {}),
                                  **({"excluded_assets": automatic.data["excluded"]} if automatic and automatic.data["excluded"] else {}),
                                  **({"studio_options": studio_options} if studio_options is not None else {}))
             for path in result["plans"].values():
@@ -651,7 +683,8 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
                 verified = checkpoints.step("decode-" + label, projects.hash_file(video), verify)
                 output_study = checkpoints.step("restudy-" + label, [projects.hash_file(video), caps,
                                                                     "confirmed-cut-verification-" + SOURCE_MAP_METHOD, "capref-lines-r1"],
-                                                lambda: _study(str(video), root / "verification", verification=True, **speech))
+                                                lambda: _study(str(video), root / "verification", verification=True, **speech),
+                                                usable=_reopens)
                 timeline = video.with_suffix(".png")
                 inspected = checkpoints.step("inspect-" + label, [projects.hash_file(video), output_study, "transcript-review-v2-elide"],
                     lambda: _inspect(video, timeline, output_study, root / "verification", verified["verification"]["duration"]))
@@ -682,7 +715,7 @@ def match(reference, clips, out, *, brief=None, answers=None, drafts=3, seed=0,
                     summary["warnings"].append(f"Draft {label}: skin preservation miss. {skin['skin']['reason']}")
                 report_path = video.with_suffix(".match.json")
                 def report():
-                    result = evidence.report(recipe, Breakdown.from_dict(read(output_study["path"])),
+                    result = evidence.report(recipe, _studied(output_study).breakdown,
                                              read(output_study["geometry"]) if output_study["geometry"] else {},
                                              output_color["measurement"], verified["verification"], plan, rendered_result.get("audio_measurements"),
                                              skin=skin["skin"])

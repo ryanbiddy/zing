@@ -18,6 +18,10 @@ uv run --frozen zing study reference.mp4 --caption-geometry --fonts
 uv run --frozen zing fonts match <breakdown-slug>
 ```
 
+`zing fonts match` leaves the finished study alone. It writes a copy of the
+text boxes with the font section to `derived/<id>/caption-geometry.json` in the
+breakdown folder and prints that path.
+
 Each fonts command accepts `--workspace DIR` and `--json`. Fetch is the only
 font-download operation. Study and match use verified local assets and do not
 search system fonts or download missing files. Match reuses the saved geometry

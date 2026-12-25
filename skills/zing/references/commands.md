@@ -925,7 +925,8 @@ zing fonts fetch --all   # explicit download of the pinned OFL/Apache library; a
 zing fonts match <slug>
 ```
 
-Geometry writes caption-geometry.json beside the breakdown. Font matching ranks
+Geometry writes caption-geometry.json in the study's `gen/<id>/` folder; the
+command prints its path. Font matching ranks
 library fonts per caption track; results below the calibrated threshold are
 labeled substitutes. Failures become warnings and never abort the study.
 
