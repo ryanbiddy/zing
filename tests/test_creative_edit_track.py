@@ -65,6 +65,21 @@ def test_picture_and_music_after_selected_line(tmp_path, monkeypatch):
     assert direction.track(dict(mode="transcript"), card) is None
 
 
+def test_busy_screen_text_keeps_the_samples_around_the_selection(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "film_dir", lambda fid: tmp_path)
+    ticks = [round(i * .125, 3) for i in range(64)]
+    film = dict(mode="video", id="x", duration=8, frames=[], cuts=ticks,
+                cues=[dict(start=t, end=t + .1, label=f"Hit {t}") for t in ticks],
+                screen=[dict(start=t, end=t + .125, text=f"Frame {t}") for t in ticks],
+                director=dict(moments=[dict(start=t, end=t + .1, what=f"Note {t}") for t in ticks]))
+    track = direction.track(film, dict(start=5, end=None))
+    for key, limit in (("screen_samples", 16), ("audio_candidates", 12), ("checked", 10)):
+        times = [r[0] for r in track[key]]
+        assert len(times) == limit and times == sorted(times) and times[0] < 5 <= times[-1] and 5 in times
+    assert len(track["cuts"]) == 32 and 5 in track["cuts"] and track["cuts"] == sorted(track["cuts"])
+    assert [r[0] for r in direction.track(film)["screen_samples"]] == ticks[:16]
+
+
 def test_edit_only_packet_and_shot_fields():
     spec = dict(resources="Screen-only, chat mockup", format="launch", topic="Find the line")
     packet = brainstorm.packet(spec, [dict(film="F1", examples=[], edit_track={"cuts": [2]})], ["a"])

@@ -55,16 +55,21 @@ def track(film, card=None):
     def inside(item):
         return item["start"] < stop and item.get("end", item["start"]) >= start
 
+    def near(rows, limit):
+        # A busy screen can fill the list before the selection starts. Keep the closest evidence, in order.
+        pivot = card["start"] if card else 0
+        closest = sorted(rows, key=lambda r: max(r[0] - pivot, pivot - r[1], 0))[:limit]
+        return [value for *_, value in sorted(closest, key=lambda r: r[0])]
+
     # Preserve separate clocks. A music classifier window isn't an exact downbeat.
     return dict(window=[round(start, 4), round(stop, 4)], palette_samples=_palette(film, start, stop),
-                cuts=[t for t in film.get("cuts", []) if start <= t < stop][:32],
-                audio_candidates=[[c["start"], c["end"], c["label"]] for c in film.get("cues", [])
-                                  if inside(c)][:12],
-                screen_samples=[[s["start"], s["text"][:64]] for s in film.get("screen", [])
-                                if inside(s)][:16],
-                checked=[[m["start"], m["end"], m["what"][:240]] for m in
-                         sorted(film.get("director", {}).get("moments", []), key=lambda m: m["start"])
-                         if inside(m)][:10])
+                cuts=near([(t, t, t) for t in film.get("cuts", []) if start <= t < stop], 32),
+                audio_candidates=near([(c["start"], c["end"], [c["start"], c["end"], c["label"]])
+                                       for c in film.get("cues", []) if inside(c)], 12),
+                screen_samples=near([(s["start"], s.get("end", s["start"]), [s["start"], s["text"][:64]])
+                                     for s in film.get("screen", []) if inside(s)], 16),
+                checked=near([(m["start"], m["end"], [m["start"], m["end"], m["what"][:240]])
+                              for m in film.get("director", {}).get("moments", []) if inside(m)], 10))
 
 
 def context(rows):
