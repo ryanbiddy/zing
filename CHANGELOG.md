@@ -13,14 +13,14 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
-- Start and end factory clips on the words you picked. Cuts used to start up to a
-  second late and end on the first word of the next sentence. When the transcript
-  and the word timing disagree at an edge, that clip now stops and says why.
+- Start and end factory clips on the words you picked more often. Cuts used to start
+  up to a second late and end on the first word of the next sentence. When the
+  transcript and the word timing disagree at an edge, most clips now stop and say why.
 - Keep your work when a clip is made again. Trimming a clip and `redo scout` move the
   old clip, its copy, plan, answers and rating to `versions/`. A run no longer touches
   clips it was not asked for.
-- Keep every word whole when long pauses are removed and when the sound fades at the
-  end. The fade used to start inside the last word.
+- Keep words up to a second long whole when long pauses are removed. Start the sound's
+  fade after the last word, where it used to start inside it.
 - Check the opening and closing words of a whole recorded take too, and play the trim
   after you trim one.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.

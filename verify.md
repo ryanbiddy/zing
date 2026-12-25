@@ -248,25 +248,55 @@ The third column is the model's own no-speech score, so read these lines as
 line. Nobody has played it by ear yet. Zing gave no warning that it skipped
 sound after the last segment.
 
-### Clip edges: what is checked, and what is not
+### Failing: clip edges, third review
 
-The rule: the words you hear in the finished clip are the words that were
-picked, or the clip stops and says why. `tests/test_factory_clip_property.py`
-checks it on made-up talks where every word is known. It runs the real factory
-with only FFmpeg faked and works out what is audible from the last file the cut
-writes and the render's own audio filter. Run it after any change to
-`scout.py`, `lineup.py`, `cut.py` or the render's audio, on talks the suite has
-not seen:
+Reproduced at `3dfa194b`. Do not merge or release the edge code until 1 to 4
+pass. "Main" is `8636bf66`.
+
+1. **A re-cut changes edited copy.** Correct a caption from "win." to "Wynn.",
+   then edit the post copy to say "It was a big win.", damage `cams.json` and
+   run again. The copy now says "It was a big Wynn." and no old version is
+   kept. Main keeps the edit.
+2. **A whole take trimmed by an older Zing plays everything.** Main's trim
+   leaves `whole` on the clip and does not mark it trimmed. Resumed here, a trim
+   to "We won." plays "Hey. We won. Next." Main plays the trim.
+3. **An edge can reach a word ten seconds away.** Transcript `We won.` 1-4,
+   `Thanks.` 13-14. Word pass `We` 1-2, `won` 3-4, `Again.` 11-12, `Thanks.`
+   13-14. A pick of 1-4 plays to 12. Main ends at 4.
+4. **An older film stops once, then plays the wrong start.** With the scout's
+   saved answer gone, the first run says to redo the scout. The second run cuts
+   it on "love the spacewalk", not "I really love". Main is wrong every time.
+5. **The finished sound is not what was checked.** Each join in a cut adds up to
+   a frame, so captions and the end fade run early. A real clip with 14 joins was
+   87 ms off by its end. A made-up one with 29 joins was 0.66 s off, and the
+   fade removed its last words. In a film, about 20 ms of the word before each
+   part plays. A word longer than a second can lose its quiet end. Main has all
+   three.
+6. **Changed numbers and some "not"s pass.** "fifteen" and "fifty", "15" and
+   "50" inside a clip, "-5" and "5", "can" and "cant". So does a whole "No."
+   that only the transcript has, inside a pick made by time. Main is wrong too.
+7. **A trim stopped half way splits a clip's old version.** Its copy lands in
+   `versions/clip01-1` and its plan answer and rating in `versions/clip01-2`.
+8. `--clips ,` means every clip. A torn `plan.json` in one clip stops a run for
+   another. A transcript row that ends before it starts is accepted. A rating
+   for a clip that has no folder yet moves to the new clip after `redo scout`.
+   Main has all four.
+
+### Clip edges: what is checked
+
+`tests/test_factory_clip_property.py` makes up talks where every word is known
+and runs the real factory with only FFmpeg faked:
 
 ```bash
 uv run --frozen python tests/test_factory_clip_property.py . 500 90000         # any new first number
 uv run --frozen python tests/test_factory_clip_property.py . 500 90000 hard    # with the two blind spots below
 ```
 
-Pass: `0 wrong` on the first. The first argument is the checkout to score, so
-the same file scores an older version too. It makes no sound and renders
-nothing. Expect about a third refused, because the talks have many words heard
-wrong on purpose.
+It says `0 wrong` on the first today. **That is not proof that a clip is right,
+and it passed with every failure above in the tree.** It checks the cut's own
+list of ranges, never the sound. Moving every audio cut by 250 ms still gives
+`0 wrong`. It never edits, trims, interrupts or upgrades a project, and its
+talks have no numbers.
 
 **Real cuts.** The three clips in "A long source, to the last word" were cut
 again on 2026-12-25. Zing timed the words with `large-v2`. `small.en`, which had
@@ -299,6 +329,12 @@ starting. The hold read:
 ```text
 Hold renders, transcription and local models. Everything else can run.
 ```
+
+One clip has been rendered since, on 2026-12-25 at `3dfa194b`: clip 1 of the
+long-source case in 9:16 and 1:1, with a plan written by hand. The last word
+plays at full level and has its caption. In the 9:16 file the yellow headline
+covers the speaker's eyes in the opening wide shot. Nobody has played it with
+sound.
 
 A change that touches captions, rendering, credits or re-runs is unverified
 until someone takes the long-source case through its render and adds what

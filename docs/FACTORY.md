@@ -292,16 +292,16 @@ a film would play the same words. Uploaded captions stop more clips than Zing's
 own transcript, because captions are often tidied up.
 
 A clip that stops mid-sentence runs on to the next full stop when it is close and
-both passes heard it. It never moves back to an earlier one. Removing pauses and
-the fade at the end never touch a word. A whole recorded take has the same check
-at its opening and closing words.
+both passes heard it. It never moves back to an earlier one. A whole recorded take
+has the same check at its opening and closing words.
 
 A project made with an older Zing gets the same check the next time it runs, for
 every clip that is not cut yet. Clips already cut are left as they are. To cut
 one again, trim it. For a film, Zing finds the original pick in the scout's saved
 answer. If that is gone, it asks you to redo the scout.
 
-What this can't catch is listed in [verify.md](../verify.md) under "Clip edges".
+Known problems, some of them serious, are listed in [verify.md](../verify.md) under
+"Failing: clip edges, third review". Read them before you rely on this.
 
 ## Rights and campaign briefs
 
