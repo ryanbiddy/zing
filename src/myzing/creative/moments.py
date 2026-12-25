@@ -56,11 +56,11 @@ def _post(text):
 
 
 def moment(film, kind, start, end, title, what, *, why="", adapt="", tags=(),
-           status="measured", at=None, beats=()):
+           status="measured", at=None, beats=(), content=""):
     start = round(start, 4)
     end = min(film["duration"], round(end, 4))
     idx = nearest(film["frames"], start, end, at)
-    key = f"{film['id']}/{status}/{kind}/{start:.4f}/{end:.4f}/{title}"
+    key = f"{film['id']}/{status}/{kind}/{start:.4f}/{end:.4f}/{title}" + (f"/{content}" if content else "")
     return dict(id=hashlib.sha256(key.encode()).hexdigest()[:12], kind=kind, start=start,
                 end=end, title=title, what=what, why=why, adapt=adapt, tags=list(tags),
                 status=status, frame=idx, beats=list(beats))
@@ -186,7 +186,8 @@ def track_rows(film):
     """Cue-level links for text searches without treating a mention as a creative choice."""
     for kind, key, title in (("dialogue", "speech", "Spoken words"), ("screen", "screen", "Text on screen")):
         for n, row in enumerate(film[key]):
-            yield moment(film, kind, row["start"], row["end"], f"{title} · {n+1}", row["text"])
+            yield moment(film, kind, row["start"], row["end"], f"{title} · {n+1}", row["text"],
+                         content=row["text"])      # a corrected line is a different moment
     if not film["movie"]:
         for n, t in enumerate(film["frames"]):
             yield moment(film, "frame", t, t + .001, f"Saved frame · {n+1}",

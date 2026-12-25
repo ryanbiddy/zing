@@ -184,6 +184,8 @@ def resolve(value: str) -> Source:
         if data["state"] != "available":
             raise ValueError("Uoink has no kept video. Use its save folder to study the transcript and stills.")
         media = data["media"]
+        if uoink_bridge.redact(media["path"]) != media["path"]:
+            raise ValueError("Uoink returned an unsafe media path. Check the local helper.")
         path = Path(media["path"])
         digest, _ = _verified(path, media["sha256"], media["byte_length"])
         meta = uoink_bridge.item_metadata(ref)

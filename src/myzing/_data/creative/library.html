@@ -308,24 +308,52 @@ const reviewKey='zing.review.v1.'+libraryKey;
 let checked={};
 let metric=patterns.metric;
 let board=[],tab='films',filter='',selected=null,limit=false,previous=null,local=true;
-try{
+function readSaved(){
+ const out={board:[],votes:{},reviews:{}};
  const saved=JSON.parse(localStorage.getItem(storageKey)||'[]');
- if(Array.isArray(saved))board=saved.filter(id=>momentById.has(id)&&authored(momentById.get(id)));
+ if(Array.isArray(saved))out.board=saved.filter(id=>momentById.has(id)&&authored(momentById.get(id)));
  const stored=JSON.parse(localStorage.getItem(reviewKey)||'{}');
  for(const f of films){
   const r=stored?.[f.id];
-  if(r?.notes&&(r.base||'')===f.reviewVersion)checked[f.id]=r;
+  if(r?.notes&&(r.base||'')===f.reviewVersion)out.reviews[f.id]=r;
  }
  const queue=JSON.parse(localStorage.getItem(voteKey)||'[]');
  for(const row of queue){
   const m=momentById.get(row?.id);
   if(m&&authored(m)&&(m.choice||'clear')===row.old&&['keep','skip','clear'].includes(row.choice))
-   pending.set(m.id,row);
+   out.votes[m.id]=row;
  }
-}catch{local=false}
+ return out;
+}
+let synced={board:[],votes:{},reviews:{}};
+function adopt(state){
+ board=state.board;checked=state.reviews;
+ pending.clear();for(const [id,row] of Object.entries(state.votes))pending.set(id,row);
+ synced=JSON.parse(JSON.stringify(state));
+}
+// Another window may have saved since this one last did. Change only what was edited here.
+function combine(mine,theirs,base){
+ const out={...theirs};
+ for(const id of new Set([...Object.keys(base),...Object.keys(mine)])){
+  if(JSON.stringify(mine[id])===JSON.stringify(base[id]))continue;
+  if(id in mine)out[id]=mine[id];else delete out[id];
+ }
+ return out;
+}
+function combineBoard(mine,theirs,base){
+ if(JSON.stringify(mine)===JSON.stringify(base))return theirs;
+ const added=theirs.filter(id=>!base.includes(id)&&!mine.includes(id));
+ return [...mine.filter(id=>theirs.includes(id)||!base.includes(id)),...added].slice(0,24);
+}
+try{adopt(readSaved())}catch{local=false}
 const preference=m=>pending.get(m.id)?.choice||m.choice||'clear';
 function remember(){
  try{
+  let theirs;
+  try{theirs=readSaved()}catch{theirs=synced}
+  adopt({board:combineBoard(board,theirs.board,synced.board),
+         votes:combine(Object.fromEntries(pending),theirs.votes,synced.votes),
+         reviews:combine(checked,theirs.reviews,synced.reviews)});
   localStorage.setItem(storageKey,JSON.stringify(board));
   localStorage.setItem(voteKey,JSON.stringify([...pending.values()]));
   localStorage.setItem(reviewKey,JSON.stringify(checked));

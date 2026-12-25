@@ -123,18 +123,15 @@ def save(board, *, agent=False) -> dict:
         _local(folder / name)
     pointer = _latest(data["focus"])
     with plan.claim(folder):
-        retry = agent and (folder / "plan.json").exists()
         plan.write_claimed(data, folder)
         result = _inspect(data, folder)
         # Two windows can save different cuts of the same moment concurrently.
         # Keep only IDs here. Never trust a saved path or a browser-supplied ID.
         with plan.claim(pointer.parent):
             saved = _ids(pointer)
-            # A delayed retry after a lost reply must not promote an older cut.
-            if retry and saved:
-                if data["id"] not in saved:
-                    saved.insert(1, data["id"])
-            else:
+            # A delayed retry after a lost reply must not promote an older cut. A cut that never
+            # reached this list stopped before it finished saving, so it is still the newest.
+            if not (agent and data["id"] in saved):
                 saved = [data["id"], *(i for i in saved if i != data["id"])]
             evidence.save(pointer, {"id": saved[0], "earlier": saved[1:RECENT_CUTS]})
     return _progress(folder, result, saved[0] == data["id"]) if agent else result

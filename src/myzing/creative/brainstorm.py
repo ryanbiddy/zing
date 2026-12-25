@@ -314,6 +314,7 @@ def _check_kit(spec, idea):
         raise ValueError("Record a fresh sound with your own equipment. Borrow the timing of the cue only.")
     if direction.screen_only(spec):
         # A laptop pictured in a UI mockup is not a physical prop on set.
+        direction.check_screen_only(idea)
         return
     # A silent prop may stand in for several voices in the treatment. It's
     # the actual performance and sound cues that would require a second voice.
@@ -421,22 +422,9 @@ def _check_kit(spec, idea):
 
 def _check_dialogue(card, shots):
     """Keep the selected words in the evidence, separate from a new performance."""
-    def words(value):
-        return re.findall(r"\w+", str(value).casefold().replace("’", "").replace("'", ""))
-
+    words = focus.words
     spoken = words(" ".join(s["line"] for s in shots))
-    captions = words(" ".join(s["text"] for s in shots))
-    # Notes can exist even when the movie has no speech. Check across beat
-    # boundaries, but leave short everyday phrases available to the performer.
-    for field in ("adapt", "why", "observation"):
-        note = words(card.get(field, ""))
-        width = min(len(note), 7)
-        if width < 5:
-            continue
-        spans = {tuple(note[i:i+width]) for i in range(len(note) - width + 1)}
-        if any(tuple(copy[i:i+width]) in spans for copy in (spoken, captions)
-               for i in range(len(copy) - width + 1)):
-            raise ValueError("A directing note became dialogue or overlay copy. Write new words or leave it empty.")
+    focus.check_notes([card], shots)     # notes can exist even when the movie has no speech
     original = words(card.get("quote", ""))
     # Allow short, everyday fragments. Catch a complete four- or five-word cue
     # or a longer run copied out of a passage, even with changed punctuation.
@@ -729,6 +717,8 @@ def _boards(spec, anchors, result, *, partial=False, card=None):
     endings = []
     if "focus" in spec and card is None:
         card = focus.describe(library.load(spec["films"][0]), spec["focus"])
+    notes = [m for fid in spec.get("films", ())
+             for m in library.load(fid)["director"].get("moments", []) if m["id"] in anchors]
     for angle in ANGLES:
         if angle not in result:
             continue
@@ -777,7 +767,9 @@ def _boards(spec, anchors, result, *, partial=False, card=None):
             beats.append(dict(pick=anchors[row["source"]-1], pose=pose, title=name, place=place, camera=camera,
                               action=row.get("action"), line=line, sound=row.get("sound"), cut=row.get("exit"),
                               text=overlay, frames=frames, continuous=fixed and i > 0, flip=False))
+        focus.check_notes(notes, beats)
         if direction.screen_only(spec):
+            direction.check_screen_only(idea)
             direction.check_search(_search_demo(spec), beats)
         data = dict(kind="zing-storyboard", version=1, product=title, aspect="9:16" if fixed else "16:9",
                     format=spec["format"], shots=beats)

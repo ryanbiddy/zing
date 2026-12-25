@@ -10,6 +10,7 @@ import re
 
 from myzing.match.process import run_lock
 from myzing.project import probe
+from myzing.project.api import hash_file
 from myzing.schemas import AudioTrack, Clip, EDL
 
 from . import evidence, focus, library, storyboard, taste
@@ -239,9 +240,21 @@ def write_claimed(plan, dest: Path, *, photos=None):
     return target
 
 
+def _is_reference(file):
+    """True for a saved reference movie, including a hard link or a copy under another name."""
+    root = (library.folder() / "films").resolve()
+    if file.is_relative_to(root):
+        return True
+    size = file.stat().st_size
+    for movie in root.glob("*/media.mp4"):
+        if movie.stat().st_size == size and (file.samefile(movie) or hash_file(file) == hash_file(movie)):
+            return True
+    return False
+
+
 def footage(file, label):
     """Prepare and assemble use the same picture duration, excluding audio padding."""
-    if not file.is_file() or file.is_relative_to((library.folder() / "films").resolve()):
+    if not file.is_file() or _is_reference(file):
         raise ValueError(f"{label} needs your own local footage outside the reference library.")
     info = probe.probe_file(file)
     if "no_video" in info.flags or "unknown_duration" in info.flags:
@@ -282,7 +295,7 @@ def assemble(plan, files, starts=(), *, portrait=False, music=None):
     audio = []
     if music:
         path = Path(music).expanduser().resolve()
-        if (not path.is_file() or path.is_relative_to((library.folder() / "films").resolve())
+        if (not path.is_file() or _is_reference(path)
                 or not probe.probe_file(path).has_audio):
             raise ValueError("Supply a local soundtrack outside the reference library.")
         audio.append(AudioTrack(str(path), "music"))

@@ -100,6 +100,7 @@ dialog p{margin-top:10px}#storySettings{margin-top:12px}
 #board.focused #frame.portrait #super{bottom:7%;left:6%;right:6%}
 #board.focused .switch:has(#sketch[hidden]){display:none}
 #shootState{margin:12px 0 20px;padding:14px 16px;background:var(--soft);border-left:4px solid var(--green);border-radius:6px;overflow-wrap:anywhere}
+#conflict{margin:12px 0;padding:12px 14px;background:var(--soft);border-left:4px solid #953701;border-radius:6px}
 #shootState p{margin:6px 0}#shootState .path{user-select:all;font:14px/1.5 ui-monospace,monospace}
 #shootState .row{margin-top:12px}#shootState .error{color:#953701}
 #ideaForm[aria-busy=true] #brainInfo::before{content:"";display:inline-block;background:var(--gold);border:1px solid var(--ink);border-radius:50%;width:10px;height:10px;margin-right:7px}
@@ -141,6 +142,7 @@ __REHEARSAL_STYLE__
 </div></header>
 <main class="wrap">
 <p id="status" role="status"></p>
+<p id="conflict" role="alert" hidden>This board changed in another window, so this one stopped saving. Export it if you want its edits, then reload for the newest board.</p>
 <section id="landing" hidden><h1>Plan a video of your own</h1><p>Pick a reference. Use its director notes to build a shot list, or choose Brainstorm for three scripts you can edit, rehearse and film.</p><label>Reference film<select id="startFilm"></select></label>
 <div class="row btools"><button id="fromFilm" class="main">Use this film</button><button id="newPitch">Brainstorm</button><button id="openBoard">Open a board</button></div></section>
 <div id="board" hidden>
@@ -642,15 +644,25 @@ const timeline=()=>{
   start=out.end;return out;
  });
 };
+let stored=null,replaced=false;
+// Which beat is open can differ between windows. Everything else is the creator's work.
+const work=text=>{
+ try{return JSON.stringify(JSON.parse(text),(k,v)=>k==='active'?undefined:v)}catch{return text}
+};
 function persist(){
  const state={project,filmed:[...filmed],active};
  if(picked!==null)drafts[picked]=clone(state);
  try{
-  localStorage.setItem(storageKey,JSON.stringify({...(picked===null?state:{}),picked,drafts,choices:pitches.length?undefined:choices}));
-  saved=true;
+  const next=JSON.stringify({...(picked===null?state:{}),picked,drafts,choices:pitches.length?undefined:choices});
+  const now=localStorage.getItem(storageKey);
+  // Another window saved newer work. This copy must not replace it, even by moving to the next beat.
+  replaced=replaced||now!==null&&work(now)!==work(stored)&&work(now)!==work(next);
+  if(!replaced){localStorage.setItem(storageKey,next);stored=next}
+  saved=!replaced;
  }
  catch{saved=false}
- $('persistence').textContent=(saved?'Saved in this browser. ':'Session only. ')+
+ $('conflict').hidden=!replaced;
+ $('persistence').textContent=(saved?'Saved in this browser. ':replaced?'Not saved. A newer board is open elsewhere. ':'Session only. ')+
   'Export your board before moving it. Name your takes 01.mp4, 02.mp4 and so on. Beats marked “Keep rolling” share one file.';
 }
 function download(text,name,type){
@@ -685,6 +697,8 @@ function shotPhoto(s){
  const i=initial.shots.findIndex(o=>o.pick===s.pick&&o.pose===s.pose&&o.flip===s.flip&&o.title===s.title);
  return i<0?null:photos[i]||null;
 }
+// The library already drops other schemes. A link never runs code even if a saved page was edited.
+const web=url=>/^https?:\/\//i.test(url||'')?url:'about:blank';
 function image(src,alt){
  const img=el('img');img.alt=alt;img.src=src;return img;
 }
@@ -735,7 +749,7 @@ function source(ref,pick){
  const moment=ref.focus?ref.focus.selection.moment:ref.shot&&pick;
  if(!initial&&moment||ref.url){
   const link=el('a',!initial&&moment?'Open this moment ↗':'Original post ↗');
-  link.href=!initial&&moment?'index.html#'+moment:ref.url;link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
+  link.href=!initial&&moment?'index.html#'+moment:web(ref.url);link.target='_blank';link.rel='noopener noreferrer';copy.append(link);
  }
  box.append(copy);
 }
@@ -1089,7 +1103,7 @@ function describeMoment(c){
  const id=c.selection.moment;
  if(!initial&&id||ref.url){
   const link=el('a',!initial&&id?'Open library moment ↗':'Open original post ↗');
-  link.href=!initial&&id?'index.html#'+id:ref.url;link.target='_blank';link.rel='noopener noreferrer';context.append(el('p'));context.append(link);
+  link.href=!initial&&id?'index.html#'+id:web(ref.url);link.target='_blank';link.rel='noopener noreferrer';context.append(el('p'));context.append(link);
  }
  box.append(context);
 }
@@ -1273,7 +1287,8 @@ document.addEventListener('keydown',e=>{
  if(e.key===' '){e.preventDefault();$('play').click()}
 });
 try{
- const s=JSON.parse(localStorage.getItem(storageKey)||'null');
+ stored=localStorage.getItem(storageKey);
+ const s=JSON.parse(stored||'null');
  if(!pitches.length&&Array.isArray(s?.choices)&&s.choices.length===3)choices=s.choices.map(check);
  if(Array.isArray(s?.drafts))drafts=s.drafts.slice(0,choices.length).map(d=>d&&{...d,project:check(d.project)});
  if(Number.isInteger(s?.picked)&&choices[s.picked]&&drafts[s.picked]){

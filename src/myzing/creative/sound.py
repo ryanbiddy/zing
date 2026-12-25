@@ -158,7 +158,10 @@ def scan(film_id, model=None, *, title=None, artist=None, url=None):
     if any(x is not None for x in (title, artist, url)):
         if not _clean(title) or (url and not sound_link(url)):
             raise ValueError("Give the sound title and, optionally, a TikTok music or Instagram audio link.")
-        result["credit"] = dict(title=_clean(title), artist=_clean(artist), url=sound_link(url),
+        old = result["credit"] if _clean(title).casefold() == str(result["credit"].get("title", "")).casefold() else {}
+        # Leaving a field out keeps what is known about the same sound. A new title starts over.
+        result["credit"] = dict(title=_clean(title), artist=old.get("artist", "") if artist is None else _clean(artist),
+                                url=old.get("url", "") if url is None else sound_link(url),
                                 published=result["credit"].get("published", ""), source="checked")
     else:
         if not film.get("has_audio"):

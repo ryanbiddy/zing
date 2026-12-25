@@ -119,6 +119,28 @@ Avoid these previous endings: {json.dumps(avoid, ensure_ascii=False)}. Return on
 /no_think"""
 
 
+_UI = r"(?![ -](?:name|names|field|header|list|file|machine|server|url|address|key|icon|roll|button|app|tab|permission|toggle|control|menu|view|feed|access)\b)"
+_CAST = (r"(?:presenters?|performers?|actors?|actress(?:es)?|hosts?|spokes(?:person|man|woman|people)|narrators?|founders?|"
+         r"yourself|your face)\b" + _UI)
+_ON_SET = re.compile(
+    r"\b(?:talk|speak|look|turn|wave|waving|point|smil|gestur|face|facing)\w* (?:directly |straight |back )?(?:in)?(?:to|at|toward)s? "
+    r"(?:the )?(?:camera|lens)\b" + _UI + r"|\baddress(?:es|ing)? the (?:camera|lens)\b|\btalking[ -]heads?\b|"
+    r"\b(?:film|shoot|record|light|mic)(?:s|ing)? (?:(?:the|a|an|your|our|one) )?(?:" + _CAST +
+    r"|person\b|people\b|someone\b|hands?\b)|"
+    r"\b" + _CAST + r" (?:who )?(?:speak|talk|say|sit|stand|walk|enter|hold|gestur|point|look|smil|turn|react|nod|lean|wav|on camera)\w*\b",
+    re.I)
+
+
+def check_screen_only(idea):
+    """No camera and no cast. The story can still name a person shown inside the interface."""
+    text = "\n".join(str(v) for v in (idea.get("treatment", ""), idea.get("final_picture", ""),
+                                      *(b.get(k, "") for b in idea["beats"] for k in ("action", "layout", "exit"))))
+    for found in _ON_SET.finditer(text):
+        if not re.search(r"\b(?:no|not|never|without|don['’]t)\b[^.,;:!?\n]{0,30}$", text[:found.start()], re.I):
+            raise ValueError(f"This launch is screen only, but \"{found[0]}\" needs a person on camera. "
+                             "Show it with a recording, type or graphics.")
+
+
 def check_search(demo, shots):
     if not demo:
         return

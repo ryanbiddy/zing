@@ -44,6 +44,24 @@ def selected_line(rows, start, end, digest):
                  and hashlib.sha256(r["text"].encode()).hexdigest() == digest), None)
 
 
+def words(value):
+    return re.findall(r"\w+", str(value).casefold().replace("’", "").replace("'", ""))
+
+
+def check_notes(notes, shots):
+    """Directing notes stay off the soundtrack and the picture, across beat boundaries."""
+    copies = [words(" ".join(s[key] for s in shots)) for key in ("line", "text")]
+    for note in notes:
+        for field in ("adapt", "why", "observation", "what"):
+            text = words(note.get(field) or "")
+            width = min(len(text), 7)
+            if width < 5:
+                continue                     # leave short everyday phrases available to the performer
+            spans = {tuple(text[i:i+width]) for i in range(len(text) - width + 1)}
+            if any(tuple(copy[i:i+width]) in spans for copy in copies for i in range(len(copy) - width + 1)):
+                raise ValueError("A directing note became dialogue or overlay copy. Write new words or leave it empty.")
+
+
 def _reading(film, start, end, lines, prior, following, cuts):
     """Offer a specific experiment, never infer an unseen performance from words."""
     if not lines:
@@ -105,6 +123,9 @@ def describe(film, value, *, opened=None):
         if line is None:
             raise ValueError("This line changed. Select it again in the reader.")
         lines = [line]
+    elif chosen and chosen["kind"] == "dialogue" and chosen["status"] == "measured":
+        # One line was chosen. Someone else can be speaking over it.
+        lines = [r for r in film["speech"] if overlaps(r) and r["text"] == chosen["what"]][:1]
     else:
         lines = [r for r in film["speech"] if overlaps(r)]
     prior = max((r for r in film["speech"] if r["end"] <= start), key=lambda r: r["end"], default=None)

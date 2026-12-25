@@ -278,8 +278,11 @@ def update_saved_cues(film, source):
         return load(film["id"])
 
 
-def capture(value: str | sources.Source, *, breakdown=False, title=None, author=None, url=None):
-    """Run the same study pipeline as Zing, under a private temporary workspace."""
+def capture(value: str | sources.Source, *, breakdown=False, title=None, author=None, url=None, accept=None):
+    """Run the same study pipeline as Zing, under a private temporary workspace.
+
+    accept(duration) sees the measured clock first, so a refused moment leaves nothing in the library.
+    """
     if breakdown:
         source, b, media, screen = sources.cached(value)
     else:
@@ -316,7 +319,9 @@ def capture(value: str | sources.Source, *, breakdown=False, title=None, author=
             return _same(target, digest), False
         stage = Path(temp) / "complete"
         stage.mkdir()
-        _make(stage, source, b, media, screen, digest)
+        made = _make(stage, source, b, media, screen, digest)
+        if accept and not accept(made["duration"]):
+            raise ValueError("The moment is outside the measured movie.")
         with lock():
             target.parent.mkdir(exist_ok=True)
             if target.exists():

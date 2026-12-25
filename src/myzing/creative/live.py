@@ -267,7 +267,7 @@ def handler(session, port, token):
         timeout = 20
 
         def log_message(self, *args):
-            pass  # The one-time launch URL must not enter logs.
+            pass  # The launch URL opens this session until it ends, so it must not enter logs.
 
         def _allowed(self):
             return self.headers.get("Host") == host and any(
@@ -385,9 +385,19 @@ def opened(session, port=0):
                 session.worker.join()
 
 
+def _open(address):
+    """Start the browser without the Uoink credential, which this process still needs for links and follows."""
+    token = os.environ.pop("UOINK_TOKEN", None)
+    try:
+        return webbrowser.open(address)
+    finally:
+        if token is not None:
+            os.environ["UOINK_TOKEN"] = token
+
+
 def run(session, port, open_page=True, idle=150, *, on_ready=None, stop=None):
     with opened(session, port) as (server, address):
-        if not open_page or not webbrowser.open(address):
+        if not open_page or not _open(address):
             if on_ready is not None:
                 raise ValueError("No browser opened. Run zing creative live --no-open in a local terminal.")
             print(address, flush=True)

@@ -131,10 +131,13 @@ def validate(data, valid):
 def _picture(film, index, embed):
     if index is None:
         return ""
-    path = library.film_dir(film["id"]) / "frames" / f"{index}.jpg"
+    root = library.film_dir(film["id"])
+    path = root / "frames" / f"{index}.jpg"
     if not embed:
         return f"films/{film['id']}/frames/{index}.jpg"
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > 750_000:
+    # An export leaves this machine. Embed only a still that really sits in the library, never through a link.
+    if (not path.is_file() or path.resolve() != root.resolve() / "frames" / f"{index}.jpg"
+            or path.stat().st_size > 750_000):
         return ""
     return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
@@ -173,6 +176,8 @@ def make_plan(board):
     refs = records([] if _standalone(board) else library.films())
     board = validate(board, refs)
     card = selections.verify(board["focus"], board["shots"]) if "focus" in board else None
+    used = [refs[beat["pick"]] for beat in board["shots"]]
+    selections.check_notes([*([card] if card else []), *(r for r in used if r["shot"])], board["shots"])
     frames, shots = 0, []
     for beat in board["shots"]:
         ref = refs[beat["pick"]]

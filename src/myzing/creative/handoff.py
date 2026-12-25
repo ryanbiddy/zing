@@ -11,7 +11,7 @@ import urllib.request
 
 from myzing import uoink_bridge, urls
 from myzing.handoff import HandoffError, _kept_media
-from . import focus, library, live, sources
+from . import focus, library, live, sound, sources
 
 _MAX_BYTES = 32_000_000
 
@@ -74,7 +74,14 @@ def _source(ref, data):
     duration = _time(data.get("duration_seconds")) or max((c["end"] for c in cues), default=0)
     return sources.Source(None, _text(data.get("title") or data.get("episode_title")) or "Uoink save",
                           ref=ref, url=sources.link(data.get("url") or data.get("source_url")),
-                          author=_text(data.get("channel") or data.get("author")), duration=duration, cues=cues)
+                          author=_text(data.get("channel") or data.get("author")), duration=duration, cues=cues,
+                          credit=_credit(data))
+
+
+def _credit(data):
+    """Keep the sound's own credit, but never a field that holds the local helper credential."""
+    found = sound.credit(data)
+    return {} if any(uoink_bridge.redact(v) != v for v in found.values()) else found
 
 
 def selected(ref, at, until=None, cue_hash=None, *, lines_out=None):
@@ -119,10 +126,12 @@ def selected(ref, at, until=None, cue_hash=None, *, lines_out=None):
     if path:
         movie = replace(source, video=str(path), digest=media["media"]["sha256"], notes=list(source.notes))
         try:
-            saved, created = library.capture(movie)
+            def usable(duration):
+                return fits(duration) and (not source.duration or abs(duration - source.duration) <= 1)
+
+            saved, created = library.capture(movie, accept=usable)
             duration = saved["duration"]
-            if (saved["ref"] == ref and fits(duration)
-                    and (not source.duration or abs(duration - source.duration) <= 1)):
+            if saved["ref"] == ref and usable(duration):
                 movie.cues = clipped(duration)
                 if movie.cues and saved["speech"] != movie.cues:
                     saved = library.update_saved_cues(saved, movie)
