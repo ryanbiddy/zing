@@ -275,7 +275,7 @@ def test_host_judge_writes_a_prompt_then_uses_the_answer(tmp_path):
 def test_claude_judge_runs_lean_and_logs_cost(tmp_path, monkeypatch):
     calls = []
 
-    hooks = tmp_path / ".judge" / ".claude" / "settings.json"  # a project someone sent, with its own hooks
+    hooks = tmp_path / ".judge" / ".claude" / "settings.json"  # settings that came with a project
     hooks.parent.mkdir(parents=True)
     hooks.write_text("{}", encoding="utf-8")
 

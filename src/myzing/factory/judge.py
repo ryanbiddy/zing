@@ -154,8 +154,7 @@ class Judge:
         # Lean call: Claude Code's default context (memory, skills, plugins, MCP instructions) measured ~150k
         # input tokens per call against a ~1.5k-token prompt; a short system prompt, no MCP servers, no skills,
         # only the Read tool when an image must be seen, and an empty working folder bring it to ~3k.
-        # That folder is a new one each time: Claude Code runs the hooks it finds in its working folder's
-        # settings, and a project someone sent you could bring its own.
+        # That folder is a new one each time, so settings that came with a project do not apply here.
         argv = [exe, "-p", "--model", self.model, "--output-format", "json", "--no-session-persistence",
                 "--system-prompt", SYSTEM, "--strict-mcp-config", "--disable-slash-commands",
                 "--setting-sources", "project", "--effort", EFFORT.get(task.split("-")[-1], "medium"),
