@@ -450,7 +450,8 @@ def cams(d: Path) -> dict:
         if identity is not None:
             sims = [cv2.compareHist(identity.astype("float32"), h.astype("float32"), cv2.HISTCMP_CORREL) if h is not None
                     else -1 for h in (torso(img, f) for f in faces)]
-            main = max(range(len(faces)), key=lambda q: sims[q])
+            if max(sims) >= .5:                      # else the close-ups are of someone who is not in this shot
+                main = max(range(len(faces)), key=lambda q: sims[q])
         segs = []
         for t, te, score in windows:
             other = max((q for q in range(len(faces)) if q != main), key=lambda q: score[q])
