@@ -557,6 +557,11 @@ The MCP `factory_status` result reports `ok: false` for that completed failure.
 `status.json` is a lock-step marker only. Use `zing factory status PROJECT`
 for the full report. A missing face model stops the run before cutting clips.
 
+`factory status` and MCP `factory_status` return `warnings`. A stretch of the
+episode with sound but no words in the transcript is listed there with its
+times. It is often music, but a line spoken over music is dropped the same way.
+Tell the user the times and ask them to listen before relying on the transcript.
+
 ## Factory transcript sync
 
 `factory new --transcript FILE` tries up to five speech samples inside the media

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+import socketserver
 import time
 import webbrowser
 from contextlib import contextmanager
@@ -208,6 +209,13 @@ def _callback(path: str, state: str) -> str:
     return codes[0]
 
 
+class SignInServer(HTTPServer):
+    def server_bind(self):
+        # HTTPServer.server_bind also looks this computer's own name up, which can stall sign-in for 30 s or more on macOS
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def connect(slug, client_secret, *, opener=None, now=None, say=print, open_browser=None, server_factory=None) -> dict:
     channel = registry.load(slug)
     registry.require_running(slug)
@@ -242,7 +250,7 @@ def connect(slug, client_secret, *, opener=None, now=None, say=print, open_brows
             self.end_headers()
             self.wfile.write(text.encode())
 
-    with lock(), (server_factory or HTTPServer)(("127.0.0.1", 0), Callback) as server:
+    with lock(), (server_factory or SignInServer)(("127.0.0.1", 0), Callback) as server:
         redirect = f"http://127.0.0.1:{server.server_address[1]}/"
         url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
             "client_id": token["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": " ".join(SCOPES),
