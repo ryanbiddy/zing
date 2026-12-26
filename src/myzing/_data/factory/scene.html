@@ -167,18 +167,8 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <img id="logo">
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
-// Without a short tag, the project's own name says where the clip is from: cut to one line beside the picture, whole on the end card.
-const cutName = (text, room) => {   // whole words while they fit; room counts a plain capital as 1
-  const wide = c => /[MW@%&]/i.test(c) ? 1.5 : /[\s.,:;'’|!Ii()-]/.test(c) ? .6 : c.codePointAt(0) > 0x2e7f ? 1.6 : 1;
-  let used = 0, end = 0;
-  const chars = [...text];
-  for (; end<chars.length && used+wide(chars[end]) <= room; end++) used += wide(chars[end]);
-  if (end === chars.length) return text;
-  const cut = chars.slice(0, end).join(''), whole = /\s/.test(chars[end]) ? cut : cut.replace(/\s+\S*$/, '');
-  return whole.replace(/[\s,;:·|–—-]+$/, '')+'…';
-};
-const SOURCE_NAME = D.sourceTag ? '' : cutName((D.sourceName || '').split(/\s+/).map(w => cutName(w, 24)).join(' '), 110);
-if (SOURCE_NAME) D.sourceTag = cutName(SOURCE_NAME, 30);
+// Without a short tag, the project's own name says where the clip is from. It is kept whole: each place shapes it once for its own room.
+const SOURCE = (D.sourceTag || D.sourceName || '').trim(), SOURCE_NAME = D.sourceTag ? '' : SOURCE;
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
@@ -551,11 +541,13 @@ if (PANEL) { const st = document.documentElement.style, set = (k, v) => v != nul
   if (PANEL.font) set('--panel-font', JSON.stringify(PANEL.font)); if (PANEL.weight) set('--panel-weight', PANEL.weight);
   if (PANEL.upper === false) set('--panel-case', 'none');
   const el = $('panel'); el.style.display = 'flex'; el.style.top = STAGE_H + 'px';
-  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || D.sourceTag || '');
+  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || SOURCE);
   el.querySelector('.brand').textContent = brand; el.querySelector('.brand').style.display = brand ? '' : 'none';
   el.querySelector('.head').innerHTML = D.hookHtml; }
 let panelFit = false;
 function fitPanel() {            // after fonts load: the largest headline that fits the strip
+  const brand = $('panel').querySelector('.brand');
+  if (brand.textContent) brand.textContent = oneLine(brand.textContent, SW-264, text => textWidth(text, 28, 'Inter', 800));   // a rule on each side
   const head = $('panel').querySelector('.head'), room = (SH9 - STAGE_H) * (PANEL.brand === false ? .82 : .64);
   let size = Math.round((SH9 - STAGE_H) * .3);
   do { head.style.fontSize = size + 'px'; size -= 2; } while ((head.scrollHeight > room || head.scrollWidth > head.clientWidth + 1) && size > 22);
@@ -806,6 +798,38 @@ function textWidth(text, size, family='ZingCaption', weight=700, italic=false) {
   const ctx = document.createElement('canvas').getContext('2d');
   ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${JSON.stringify(family)}`;
   return ctx.measureText(text).width;
+}
+function oneLine(text, room, measure) {   // cut at a word, or inside a first word that is too long by itself
+  if (measure(text) <= room) return text;
+  const chars = [...text];
+  let end = chars.length;
+  while (end > 1 && measure(chars.slice(0, end).join('').trimEnd()+'…') > room) end--;
+  const cut = chars.slice(0, end).join(''), whole = /\s/.test(chars[end]) ? cut : cut.replace(/\s+\S*$/, '');
+  return whole.replace(/[\s,;:·|–—-]+$/, '')+'…';
+}
+function nameLines(text, size, width, height, family) {   // a whole name in the lines there is room for: smaller when it is long, cut only at its very end
+  const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700);
+  const flow = z => {   // at spaces, and between characters in a run wider than the line
+    const lines = [''];
+    for (const word of text.split(/\s+/)) {
+      const joined = lines[lines.length-1] ? lines[lines.length-1]+' '+word : word;
+      if (measure(joined, z) <= width) { lines[lines.length-1] = joined; continue; }
+      if (lines[lines.length-1]) lines.push('');
+      if (measure(word, z) <= width) { lines[lines.length-1] = word; continue; }
+      for (const c of word) { if (lines[lines.length-1] && measure(lines[lines.length-1]+c, z) > width) lines.push(''); lines[lines.length-1] += c; }
+    }
+    return lines;
+  };
+  for (let part=1; ; part=Math.max(.7, part-.05)) {
+    const z = size*part, lines = flow(z), most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead)));
+    if (lines.length <= most) {
+      const even = wrapped(text, z, width, family, 700, false, lines.length, lines.length);
+      return {size:z, lead:z*lead, lines:even.length ? even : lines};
+    }
+    if (part > .7) continue;
+    const last = lines.slice(most-1).reduce((a, b) => a+(text.includes(a+b) ? '' : ' ')+b);
+    return {size:z, lead:z*lead, lines:[...lines.slice(0, most-1), oneLine(last, width-1, v => v === last ? Infinity : measure(v, z))]};
+  }
 }
 function bandSpec() {
   const wide = ASPECT === '16x9', scale = wide ? SH9/1080 : Math.min(SW/1080, SH9/1920);
@@ -1272,15 +1296,13 @@ function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, S
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
 function sourceLine(room, size, family, whole=false) {   // the line that names the source: smaller when long, then cut at a word
-  const text = (D.sourceTag || '').toUpperCase(), wide = (s, z) => textWidth(s, z, family, 700)+s.length*3*lookScale();
+  const text = SOURCE.toUpperCase(), wide = (s, z) => textWidth(s, z, family, 700)+s.length*3*lookScale();
   if (!text) return null;
   let z = size;
   while (z > size*.7 && wide(text, z) > room) z = Math.max(size*.7, z-1);
   if (wide(text, z) <= room) return {text, size:z, width:wide(text, z)};
   if (whole) return null;
-  let cut = text;
-  while (cut && wide(cut+'…', z) > room) cut = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut.slice(0, -1);
-  cut = cut.replace(/[\s,;:·–-]+$/, '')+'…';
+  const cut = oneLine(text, room, s => wide(s, z));
   return {text:cut, size:z, width:wide(cut, z)};
 }
 function headlineShape(shrink=1, narrow=1, ground=false) {   // ground: a dark plate of its own
@@ -1361,20 +1383,18 @@ function drawTakeaway(g, end=false) {
   const el = $('gfxIn'); el.style.transform = 'none'; el.style.width = SW+'px'; el.style.height = SH9+'px';
   let ink = '', y = wide ? 540*sy : 640*sy, x = desk ? SW/2 : 72*sx;
   if (end) {
-    const show = SOURCE_NAME ? '' : (D.sourceTag || '').split('·')[0].trim().replace(/\s+podcast$/i,'');
-    // a name can be long: up to three lines, smaller only when a word still does not fit
-    const named = (text, x, y, size, width, color, anchor='start', extra='') => {
-      const face = news ? 'IBM Plex Sans' : 'ZingCaption';
-      let lines = [];
-      for (;size>8 && !lines.length; size*=.94) lines = wrapped(text,size,width,face,700,false,1,3);
-      return lines.map((l,i) => svgText(l,x,y+i*size*1.25,size,face,700,color,anchor,extra)).join('');
+    const show = (D.sourceTag || '').split('·')[0].trim().replace(/\s+podcast$/i,'');
+    const foot = ASPECT === '9x16' ? 1440*SH9/1920 : SH9-40*s;
+    const named = (x, y, size, width, bottom, color, anchor='start', extra='') => {
+      const face = news ? 'IBM Plex Sans' : 'ZingCaption', lay = nameLines(SOURCE_NAME, size, width, bottom-y, face);
+      return lay.lines.map((l,i) => svgText(l,x,y+i*lay.lead,lay.size,face,700,color,anchor,extra)).join('');
     };
     if (news) {
       ink += `<rect x="${strip.x}" y="${strip.y}" width="${strip.w}" height="${strip.h}" fill="#111111"/>`;
       if (show) ink += svgText('FULL EPISODE',72*sx,strip.y+270*sy,37*s,family,700,'#FFD23F')
         + svgText(`${show} podcast`,72*sx,strip.y+350*sy,80*s,family,700);
-      else if (SOURCE_NAME) ink += svgText('FULL EPISODE',72*sx,strip.y+230*sy,37*s,family,700,'#FFD23F')
-        + named(SOURCE_NAME,72*sx,strip.y+310*sy,72*s,936*sx,'#FFFFFF');
+      else if (SOURCE_NAME) ink += svgText('FULL EPISODE',72*sx,strip.y+(wide ? 270 : 190)*sy,37*s,family,700,'#FFD23F')
+        + named(72*sx,strip.y+(wide ? 350 : 270)*sy,72*s,936*sx,strip.y+strip.h-30*s,'#FFFFFF');
       else { const lay = balanced(headlineText(),80*s,936*sx,family,700);
         ink += lay.lines.map((l,i) => svgText(l,72*sx,strip.y+(270+i*90)*sy,lay.size,family,700)).join(''); }
     } else {
@@ -1385,14 +1405,15 @@ function drawTakeaway(g, end=false) {
         ink += `<rect x="${(SW-width)/2}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+44*s}" fill="${plateFill}"/>`;
         ink += lay.lines.map((l,i) => svgText(l,(SW-width)/2+30*s,top+22*s+lay.size*.728+i*lead,lay.size,family,800,plateInk)).join('');
         if (show) ink += svgText(`Full episode: ${show} podcast`,SW/2,SH9*1060/1920,44*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".75"');
-        if (SOURCE_NAME) ink += named(`Full episode: ${SOURCE_NAME}`,SW/2,Math.max(SH9*1060/1920,top+lay.size*.728+(lay.lines.length-1)*lead+110*s),44*s,820*sx,'#FFFFFF','middle','opacity=".75"');
+        if (SOURCE_NAME) { const at = Math.max(SH9*1060/1920, top+lay.size*.728+(lay.lines.length-1)*lead+110*s);
+          ink += svgText('Full episode:',SW/2,at,36*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".6"') + named(SW/2,at+58*s,44*s,820*sx,foot,'#FFFFFF','middle','opacity=".85"'); }
       } else {
         if (show) ink += svgText(`FULL EPISODE · ${show.toUpperCase()} PODCAST`,96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
         if (SOURCE_NAME) ink += svgText('FULL EPISODE',96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
         ink += `<rect x="${96*sx}" y="${SH9*740/1920}" width="${6*s}" height="${120*s}" fill="#FFD23F"/>`;
         const lay = balanced(headlineText(),108*s,860*sx,family,400);
         ink += lay.lines.map((l,i) => svgText(l,128*sx,SH9*820/1920+i*lay.size*1.02,lay.size,family,400,'#0B0B0B')).join('');
-        if (SOURCE_NAME) ink += named(SOURCE_NAME,128*sx,SH9*820/1920+(lay.lines.length-1)*lay.size*1.02+100*s,40*s,820*sx,'#0B0B0B','start','opacity=".78"');
+        if (SOURCE_NAME) ink += named(128*sx,SH9*820/1920+(lay.lines.length-1)*lay.size*1.02+100*s,40*s,820*sx,foot,'#0B0B0B','start','opacity=".78"');
       }
     }
   } else if (['list','funnel','title'].includes(g.kind)) {
@@ -1820,7 +1841,7 @@ window.seek = async function(t) {
   } else cap.style.opacity = 0;
   $('prog').style.width = (100*clamp(t/D.duration))+'%';
   $('prog').style.display = TH0.progress === false ? 'none' : '';
-  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || '';
+  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || once('srctag', () => oneLine(SOURCE, SW*.55, text => textWidth(text, 22, 'Inter', 700)));
   $('srctag').style.display = $('srctag').textContent ? '' : 'none';
   $('srctag').style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
   const disclosure = $('disclosure'), notice = D.disclosure;

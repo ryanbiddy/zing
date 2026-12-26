@@ -1,6 +1,7 @@
 """A clip says where it is from on screen, with or without a short tag."""
 from __future__ import annotations
 
+import html
 import json
 import re
 
@@ -12,6 +13,37 @@ from test_factory_caption_faces import data
 from test_factory_looks import scene
 
 NAME = "NASA, Houston We Have a Podcast, Ep. 136"
+
+
+LONG = ("Building a company that lasts: a very long conversation about hiring, money, patience, luck and the "
+        "years nobody sees, recorded live in San Francisco with friends")
+FITS = ["Antidisestablishmentarianism explained slowly", "\u6211\u4eec\u5982\u4f55\u5728\u706b\u661f\u4e0a\u5efa\u7acb\u7b2c\u4e00\u5ea7\u57ce\u5e02\u4ee5\u53ca\u4e3a\u4ec0\u4e48\u8fd9\u5f88\u91cd\u8981", LONG, NAME]
+
+
+def glyph(c):
+    """About as wide as the bundled bold font draws it, as a share of the type size."""
+    return 1.0 if c in "WM\u2026" or ord(c) > 0x2e7f else .3 if c in " il1,.:'" else .72 if c.isupper() else .6
+
+
+def measured(value, code):
+    """The scene with letters that have different widths, so a line that fits by count can still be too wide."""
+    return scene(value, """
+      const plain = document.createElement;
+      const share = c => 'WM\u2026'.includes(c) || c.codePointAt(0) > 0x2e7f ? 1 : " il1,.:'".includes(c) ? .3 : c !== c.toLowerCase() ? .72 : .6;
+      document.createElement = name => name === 'canvas' ? {getContext:() => ({font:'', measureText(s) {
+        return {width:[...s].reduce((sum, c) => sum+share(c), 0)*parseFloat(this.font.match(/[\\d.]+px/)[0])};}})} : plain(name);
+    """ + code)
+
+
+def drawn(markup):
+    """Every line of text drawn: left edge, right edge, baseline, size, words."""
+    out = []
+    for x, y, size, anchor, text in re.findall(
+            r'<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>([^<]*)<', markup):
+        width = sum(map(glyph, html.unescape(text)))*float(size)
+        left = float(x)-(width/2 if anchor == "middle" else 0)
+        out.append((left, left+width, float(y), float(size), html.unescape(text)))
+    return out
 
 
 def texts(markup):
@@ -44,7 +76,7 @@ def test_end_card_names_the_episode_without_a_tag(look, shape, name):
     value = data(shape=shape, theme=render.theme(look), sourceName=name,
                  shots=[{"from": 0, "to": 3, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}])
     got = scene(value, "await window.seek(1); console.log(JSON.stringify([$('gfxIn').innerHTML, SW, SH9]));")
-    assert name in texts(got[0]) and "full episode" in texts(got[0]).lower()
+    assert name in " ".join(texts(got[0]).split()) and "full episode" in texts(got[0]).lower()
     for x, y, size, anchor, text in re.findall(
             r'<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>([^<]*)<', got[0]):
         assert float(y) < got[2] * .9 and float(size) >= 12
@@ -58,7 +90,7 @@ def test_a_tag_still_wins_and_nothing_is_invented():
     assert "Full episode" not in texts(scene(data(theme=render.theme("desk"), shots=shots), code))
 
 
-@pytest.mark.parametrize("name,line", [("The Daily", "The Daily"), (NAME, "NASA, Houston We Have a Podcast…")])
+@pytest.mark.parametrize("name,line", [("The Daily", "The Daily"), (NAME, NAME)])
 def test_packs_with_a_source_line_show_the_name_on_one_line(name, line):
     got = scene(data(theme=render.theme("zing"), sourceName=name),
                 "await window.seek(1); console.log(JSON.stringify([$('srctag').textContent, $('srctag').style.display]));")
@@ -68,16 +100,48 @@ def test_packs_with_a_source_line_show_the_name_on_one_line(name, line):
     assert line.upper() in texts(got)
 
 
-@pytest.mark.parametrize("shape", ["9x16", "1x1", "16x9"])
-@pytest.mark.parametrize("look", ["desk", "story", "editorial", "newsroom"])
-@pytest.mark.parametrize("name", ["W"*32, "WWWWWWW MMMMMMM WWWWWWW MMMMMMM WWWWWWW", "x"*240, "\u7a7a"*60, "word "*80, "l"*24 + " " + "L"*24, "1j"*20])
-def test_no_name_is_too_wide_or_too_long_to_show(look, shape, name):
-    cards = [{"from": 0, "to": 2, "layout": "solo"}, {"from": 2, "to": 4, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}]
-    line, card, W = scene(data(shape=shape, theme=render.theme(look), sourceName=name, shots=cards), """
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
+@pytest.mark.parametrize("look", ["desk", "pop", "story", "editorial", "newsroom"])
+@pytest.mark.parametrize("name", FITS + ["W"*32, "WWWWWWW MMMMMMM WWWWWWW MMMMMMM WWWWWWW", "x"*400, "\u7a7a"*300,
+                                         "word "*160, "l"*24 + " " + "L"*24, "1j"*20])
+def test_the_whole_name_is_on_the_end_card_and_every_line_stays_inside(look, shape, name):
+    cards = [{"from": 0, "to": 2, "layout": "solo"},
+             {"from": 2, "to": 4, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}]
+    line, card, W, H = measured(data(shape=shape, theme=render.theme(look), sourceName=name, shots=cards), """
       await window.seek(1); const line = $('kicker').style.display === 'none' ? '' : $('kicker').innerHTML;
-      await window.seek(3); console.log(JSON.stringify([line, $('gfxIn').innerHTML, SW]));
+      await window.seek(3); console.log(JSON.stringify([line, $('gfxIn').innerHTML, SW, SH9]));
     """)
-    assert name[:5] in texts(card)
-    for x, size, text in re.findall(r'<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]*)<', line):
-        ink = sum(1.0 if c in "WM" or ord(c) > 0x2e7f else .72 for c in text)*float(size)   # the bundled font's capitals
-        assert float(x) + ink + 3*len(text)*float(size)/36 <= W
+    scale = H/1080 if shape == "16x9" else min(W/1080, H/1920)
+    for left, right, _, _, text in drawn(line):
+        assert left >= 0 and right + 3*scale*len(text) <= W and text.count("\u2026") <= 1
+    rows = drawn(card)
+    at = next(i for i, row in enumerate(rows) if row[4].lower().startswith("full episode"))
+    label, rows = rows[at], [row for row in rows[at+1:] if row[4] != "A guest"]
+    foot = H*1440/1920 if shape == "9x16" else H-20*scale
+    for left, right, y, size, text in rows:
+        assert left >= 0 and right <= W and y + size*.25 <= foot and y - size*.75 >= label[2], (text, y, size)
+    assert all(b[2]-a[2] >= a[3] for a, b in zip(rows, rows[1:]))
+    shown = "".join(row[4] for row in rows).replace(" ", "")
+    if name in FITS or not shown.endswith("\u2026"):
+        assert shown == name.replace(" ", "")
+    else:                                    # too long even at its smallest: cut once, at the very end
+        assert shown.count("\u2026") == 1 and name.replace(" ", "").startswith(shown[:-1]) and len(shown) > 40
+
+
+@pytest.mark.parametrize("look", ["zing", "launch"])
+@pytest.mark.parametrize("name", FITS)
+def test_one_line_places_cut_the_name_once(look, name):
+    tag, W = measured(data(theme=render.theme(look), sourceName=name),
+                      "await window.seek(1); console.log(JSON.stringify([$('srctag').textContent, SW]));")
+    assert tag.count("\u2026") <= 1 and name.startswith(tag.rstrip("\u2026"))
+    assert sum(map(glyph, tag))*22 <= W*.55
+    if tag.endswith("\u2026") and " " in name[:len(tag)]:      # at a word
+        assert re.match(r"\W", name[len(tag)-1:])
+
+
+@pytest.mark.parametrize("name", FITS)
+def test_a_headline_panel_keeps_the_name_between_its_rules(name):
+    brand, W = measured(data(theme=render.theme("headline"), sourceName=name),
+                        "await window.seek(1); console.log(JSON.stringify([$('panel').querySelector('.brand').textContent, SW]));")
+    assert brand.count("…") <= 1 and sum(map(glyph, brand))*28 <= W-264
+    assert name.lower().startswith(brand.rstrip("…").lower())
