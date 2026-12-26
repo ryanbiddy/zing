@@ -1106,6 +1106,9 @@ function pictureCredit(v, shot, t) {   // the credit of a picture that fills the
   const line = bandSpec().size, foot = 16*s+(POP ? popPlace(t)+popSpec().lead*(popState(t).page && !tightBox() ? popState(t).page.length : 2) : captionBand(t)+(news || tightBox() ? line*2.6 : line*.28));
   return {text, font, weight, size, w, x:(SW-w)/2, y:Math.min(y, foot)};
 }
+// a visual on the top half credits at its top edge: its bottom edge is the caption seam
+const plainCreditTop = G => G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75)   // in front, the speaker has the foot
+  ? G.top.y+16+(G.front ? 46 : 0) : G.top.y+G.top.h-(ASPECT === '9x16' ? 38 : 34);                 // under the source tag
 const labelled = (shot, t) => STYLE ? !!(shot.label?.name && shot.label.role) && t-shot.from < 3 && t >= HEADLINE_UNTIL
   : !!shot.label?.name && t-shot.from < 3.4 && !(D.quotes || []).some(q => t >= q.from && t < q.to);
 function drawLabel(shot, G) {   // write who is speaking, and where
@@ -1148,6 +1151,10 @@ function inTheWay(t, shot, G) {
   const card = flat ? cardBox(v) : null;
   const credit = up && !flat && STYLE && !rides(shot) && pictureCredit(v, shot, t);
   if (credit) rest.push([credit.x-12*k, credit.y-12*k, credit.x+credit.w+12*k, credit.y+44*k]);
+  if (up && !STYLE && v.credit) {
+    const w = once(`credit ${shot.visual}`, () => textWidth(v.credit, 18, 'Inter', 600)+24), y = plainCreditTop(G);
+    rest.push([SW-18-w-12*k, y-8*k, SW, y+32+8*k]);
+  }
   const notice = D.disclosure;
   if (STYLE && notice && t >= notice.from && t < notice.to) {   // other packs move the notice out of the title's way
     const h = once('notice', () => { const el = $('disclosure'); el.style.display = 'block'; el.style.left = '32px'; el.style.width = SW-64+'px';
@@ -1260,17 +1267,16 @@ function findPlace(frames, blocks, home, low, high, hold) {
     }
     if (best.n < n) tight(block, n);   // a gap too narrow for the grid
   }
-  const enough = up.findIndex(s => s >= hold-1e-6);
-  if (enough > 0) for (const block of fits) if (best.n < enough) tight(block, enough);
+  // it has to leave early: let it stay as long as any corner allows, not just as long as the grid saw
+  for (let least=best?.n ?? n, most=n; least<most;) {
+    const until = Math.ceil((least+most)/2);
+    for (const block of fits) tight(block, until);
+    if (best.n >= until) least = best.n; else most = until-1;
+  }
   return best && (best.n === n || up[best.n] >= hold-1e-6) ? best : null;
 }
-let pillAt;
-function pillPlace() {   // where the hook pill sits for the whole time it is up, whatever shots go by behind it
-  if (pillAt) return pillAt;
-  const pill = $('pill'), span = pill.firstChild, left = ASPECT === '9x16' ? 90 : 0, k = lookScale();
-  const low = ASPECT === '9x16' ? 150 : 40*SH9/1080, high = ASPECT === '9x16' ? 1440 : STAGE_H-40*SH9/1080;
-  pill.style.left = pill.style.right = span.style.fontSize = '';
-  const h = pill.offsetHeight, frames = [];
+function pillFrames(h) {   // what is in an h-tall hook pill's way in each frame, and its usual row
+  const frames = [], k = lookScale();
   let home = null;
   const caption = (gi, G, shot) => once(`caption ${gi} ${shot.from}`, () => {   // it keeps its place while it is up
     const cap = $('cap'), box = cap.firstChild, {cy, centered} = captionPlace(gi, G, shot, W[groups[gi][0]].os), pad = 16*k;
@@ -1278,7 +1284,7 @@ function pillPlace() {   // where the hook pill sits for the whole time it is up
     return [(SW-cw)/2-pad, mid-ch/2-pad, (SW+cw)/2+pad, mid+ch/2+pad];
   });
   for (let f=0; f<Math.min(D.hookUntil, D.duration)*FPS-1e-6; f++) {
-    const t = f/FPS, now = captionState(t), {G, shot} = now, cbox = visualBox(G, shot);
+    const t = f/FPS, now = captionState(t), {G, shot} = now, cbox = visualBox(G, shot), whole = cbox || visualBox(G, shot, true);
     if (G.hook !== 'pill' || now.Q || isStoryShot(shot)) { frames.push(null); continue; }
     if (home == null) {   // its usual row in the first shot that shows it, above or below a picture shown whole
       home = G.pill;
@@ -1286,8 +1292,17 @@ function pillPlace() {   // where the hook pill sits for the whole time it is up
       if (ASPECT === '9x16') home = clamp(home, 150+h*.02, 1440-h*1.02);
     }
     frames.push(forTitle(inTheWay(t, shot, G), now.show && now.visible && (BAND ? captionBlock(t) : caption(now.gi, G, shot)),
-      cbox && [0, cbox.y0-12, SW, cbox.y1+12]));
+      whole && [0, whole.y0-12, SW, whole.y1+12]));
   }
+  return {frames, home};
+}
+let pillAt;
+function pillPlace() {   // where the hook pill sits for the whole time it is up, whatever shots go by behind it
+  if (pillAt) return pillAt;
+  const pill = $('pill'), span = pill.firstChild, left = ASPECT === '9x16' ? 90 : 0, k = lookScale();
+  const low = ASPECT === '9x16' ? 150 : 40*SH9/1080, high = ASPECT === '9x16' ? 1440 : STAGE_H-40*SH9/1080;
+  pill.style.left = pill.style.right = span.style.fontSize = '';
+  const h = pill.offsetHeight, {frames, home} = pillFrames(h);
   const stay = {y:home ?? 0, dx:0, left, shrink:1, until:D.hookUntil}, blocks = [];
   if (home == null) return pillAt = stay;
   for (const shrink of [1, .85, .7]) {
@@ -1784,9 +1799,7 @@ window.seek = async function(t) {
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
     fitVisual($('topImg'), v, BW, BH, ...visualMove(v, shot, t));
     $('credit').textContent = v.credit || '';
-    // a visual on the top half credits at its top edge: its bottom edge is the caption seam
-    const seamed = G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75);   // in front, the speaker has the foot
-    $('credit').style.top = (seamed ? G.top.y + 16 + (G.front ? 46 : 0) : G.top.y + G.top.h - (ASPECT==='9x16' ? 38 : 34)) + 'px';   // under the source tag
+    $('credit').style.top = plainCreditTop(G)+'px';
   }
   if (G.gfx) {
     const half = ASPECT==='9x16' && G.gfx.h < SH9*.75, s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
