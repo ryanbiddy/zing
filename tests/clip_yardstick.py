@@ -18,6 +18,7 @@ import os
 import random
 import re
 import shutil
+import statistics
 import sys
 import tempfile
 from collections import Counter
@@ -388,6 +389,9 @@ def judge_clip(case: Case, file: Path, captions: list[dict], *, picture=True) ->
     """What is wrong with a finished file, as (kind, detail). Empty when it is right."""
     heard_sound, grey, length = sound.decode(file)
     heard, other = sound.listen(heard_sound, case.truth)
+    if case.pack and heard:                                     # a finished clip is brought to one loudness on purpose:
+        turned = statistics.median(h.loudest for h in heard)    # judge its words beside each other
+        heard, other = sound.listen(heard_sound / turned, case.truth)
     bad, name = [], lambda n: f'"{case.truth[n].text}"'
     for h in heard:
         if h.word not in case.want:

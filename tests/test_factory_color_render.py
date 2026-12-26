@@ -142,6 +142,7 @@ def test_source_color_keeps_the_legacy_pack_filter():
     assert got == "sepia(.8)"
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_layered_export_uses_the_same_saved_grade_for_all_capture_passes(clip, prepared, monkeypatch, tmp_path):
     (clip.parent / "factory.json").write_text(
         json.dumps({"color_look": "cinematic-cool", "color_strength": .65,
