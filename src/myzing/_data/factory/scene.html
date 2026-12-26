@@ -691,17 +691,35 @@ function captionPlate(box, on) {
   box.style.padding = on && !own ? '.18em .45em' : '';
   box.style.borderRadius = on && !own ? '.18em' : '';
 }
-function offWords(gi, cy, G, shot, cap, box, centered) {   // a default caption's own place, moved only when it lies on words in the picture
+function usualCaption(gi, G, shot, cap, box, centered) {   // where a layout keeps this phrase: in a split, on the seam
+  const cy = captionBase(G, visualBox(G, shot), cap.offsetHeight, centered);
+  return !KIN || visualBox(G, shot, true) ? captionY(gi, cy, cap, box, centered) : cy;
+}
+function offWords(gi, cy, G, shot, cap, box, centered, t) {   // a default caption's own place, moved only when it lies on words in the picture
   const from = Math.max(0, W[groups[gi][0]].os-.02), to = Math.min(D.duration, gi+1 < groups.length ? W[groups[gi+1][0]].os-.02 : W[W.length-1].oe+.3);
   const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0), scale = Math.max(1, CAP_SCALE)*Math.max(1, CAP.pop_from)*(CAP.overshoot ? 1.03 : 1);
   const h = (cap.offsetHeight+stroke*2)*scale, w = (box.offsetWidth+stroke*2)*scale, mid = centered ? 0 : cap.offsetHeight/2, k = lookScale(), tall = ASPECT === '9x16';
   const same = t => { const now = captionState(t); return now.layout === shot.layout && (now.shot === shot || !visualBox(G, shot) && !visualBox(now.G, now.shot)); };
-  const {top} = captionRow(`${gi} ${shot.layout} ${cy}`, from, {from, to, homes:() => cy+mid-h/2, h, x0:(SW-w)/2, x1:(SW+w)/2, own:h, shown:same, trust:true,
-    low:tall ? G.hook === 'header' ? 390 : 150 : 40*SH9/1080, high:tall ? 1440 : SH9-24*k});
-  return top+h/2-mid;
+  const spec = {from, to, homes:() => cy+mid-h/2, h, x0:(SW-w)/2, x1:(SW+w)/2, own:h, shown:same, trust:true,
+    low:tall ? G.hook === 'header' ? 390 : 150 : 40*SH9/1080, high:tall ? 1440 : SH9-24*k};
+  // A phrase that runs over a change of layout follows each layout's usual row while both are clear of words. Once words
+  // move it anywhere, all of it is planned together, so stepping off them never adds a jump.
+  const over = D.shots.filter(s => s.from < to && s.to > from), states = over.map(s => captionState(Math.max(from, s.from)));
+  if (new Set(over.map(s => s.layout)).size > 1 && !over.some((s, i) => s.layout === 'graphic' || visualBox(states[i].G, s, true))) {
+    const plan = once(`over ${gi}`, () => {
+      const usual = t => { const now = captionState(t); return usualCaption(gi, now.G, now.shot, cap, box, centered)+mid-h/2; };
+      const joint = {...spec, homes:usual, shown:t => captionState(t).show, low:states.some(now => now.G.hook === 'header') ? Math.max(390, spec.low) : spec.low,
+        solid:t => { const now = captionState(t), v = visualBox(now.G, now.shot); return v ? [[v.y0, v.y1]] : []; }};
+      const moved = states.some((now, i) => { const home = usual(Math.max(from, now.shot.from));
+        return planRow({...joint, from:Math.max(from, now.shot.from), to:Math.min(to, now.shot.to)}).some(row => Math.abs(row.top-home) > .5); });
+      return moved ? joint : null;
+    });
+    if (plan) return captionRow(`over ${gi}`, t, plan).top+h/2-mid;
+  }
+  return captionRow(`${gi} ${shot.layout} ${cy}`, from, spec).top+h/2-mid;
 }
 function captionPlace(gi, G, shot, t) {   // write a default caption and say where it goes
-  const cap = $('cap'), box = cap.firstChild, grp = groups[gi], cbox = visualBox(G, shot), page = visualBox(G, shot, true);
+  const cap = $('cap'), box = cap.firstChild, grp = groups[gi], page = visualBox(G, shot, true);
   captionPlate(box, false);
   if (KIN) { cap.classList.add('kin');
     box.innerHTML = grp.map(j => { const w = W[j], p = easeOut(lin(t, w.os - .04, w.os + .14)), big = j === KEYS[gi];
@@ -714,8 +732,7 @@ function captionPlace(gi, G, shot, t) {   // write a default caption and say whe
     for (const s of box.children || []) s.style.margin = `0 ${((CAP_SCALE - 1) / 2 * (s.offsetWidth || 0) / fs).toFixed(3)}em`; }
   if (CAP_DEFAULT || TH0.cap_font === 'ZingCaption') fitCaption(box, gi);
   const centered = ASPECT === '9x16' || CAP.y != null;
-  let cy = captionBase(G, cbox, cap.offsetHeight, centered);
-  if (!KIN || page) cy = captionY(gi, cy, cap, box, centered);
+  let cy = usualCaption(gi, G, shot, cap, box, centered);
   if (page) {
     const scale = Math.max(1, CAP_SCALE) * Math.max(1, CAP.pop_from) * (CAP.overshoot ? 1.03 : 1);
     const stroke = TH0.cap_stroke_w ?? (CAP_DEFAULT ? 7 : 0);
@@ -728,7 +745,7 @@ function captionPlace(gi, G, shot, t) {   // write a default caption and say whe
       cy = Math.min(cy, (ASPECT === '9x16' ? 1440 : SH9) - (centered ? h/2 : h));
     }
   }
-  return {cy:offWords(gi, cy, G, shot, cap, box, centered), centered};
+  return {cy:offWords(gi, cy, G, shot, cap, box, centered, t), centered};
 }
 function place(el, b) { if (!b) { el.style.display='none'; return; }
   el.style.display='block'; el.style.left=b.x+'px'; el.style.top=b.y+'px'; el.style.width=b.w+'px'; el.style.height=b.h+'px'; }
@@ -911,13 +928,16 @@ function captionRow(key, t, spec) {   // the top and height of the block at t
   const parts = rows.get(key);
   return parts.findLast(p => p.from <= t+1e-6) || parts[0];
 }
-function planRow({from, to, homes, h, own, x0, x1, low, high, grow=0, shown=null, trust=false}) {
+function planRow({from, to, homes, h, own, x0, x1, low, high, grow=0, shown=null, trust=false, solid:more=null}) {
   const k = lookScale(), gap = 20*k, first = Math.max(0, Math.ceil(from*FPS-1e-6)), frames = [];
   for (let f=first; f<Math.max(first+1, Math.min(to, D.duration)*FPS-1e-6); f++) {
-    const t = f/FPS, shot = shotAt(t), at = {t, shot, cam:camAt(t), home:homes(t)};
+    const t = f/FPS, shot = shotAt(t);
+    if (more && !shown(t) && f > first) continue;
+    const at = {t, shot, cam:camAt(t), home:homes(t)};
     if (shot.layout !== 'graphic' && (!shown || shown(t))) {
       const way = inTheWay(t, shot, geometry(STYLE ? shot.layout : captionState(t).layout)), across = list => list.filter(b => b[2] > x0-gap && b[0] < x1+gap).map(b => [b[1], b[3]]);
       Object.assign(at, {words:across(way.words), faces:across(way.faces), others:across(way.faces.filter(b => b !== way.own)), solid:across([...way.rest, ...(way.card ? [way.card] : [])]), foot:way.foot});
+      if (more) at.solid.push(...more(t));
     }
     frames.push(at);
   }
@@ -926,7 +946,7 @@ function planRow({from, to, homes, h, own, x0, x1, low, high, grow=0, shown=null
     const clear = (y, tall, boxes, pad=0, edge=grow) => boxes.every(([top, foot]) => y >= foot+pad+edge-.5 || y+tall <= top-pad-edge+.5);
     const start = [...new Set(list.map(at => at.home))], fits = (y, tall) => y >= low && y+tall <= high;
     // the usual row already steps aside for the face the camera frames, or knows it has to share a close-up with it
-    if (trust && clear(home, h, words) && clear(home, h, others)) return {top:home, tall:h, rank:0};
+    if (trust && start.length === 1 && clear(home, h, words) && clear(home, h, others)) return {top:home, tall:h, rank:0};
     for (const y of start) if (clear(y, h, words, 3*gap) && clear(y, h, start.length > 1 ? faces : others) && clear(y, h, solid)) return {top:y, tall:h, rank:0};
     const near = ys => ys.sort((a, b) => Math.abs(a-home)-Math.abs(b-home)), feet = list.map(at => at.words?.length ? at.foot+gap : 0);
     const edges = (tall, pad) => [...[...words, ...faces, ...solid].flatMap(([top, foot]) => [foot+pad, top-pad-tall]), low, high-tall];   
@@ -1719,7 +1739,7 @@ async function seekLook(t) {
     credit.style.whiteSpace = 'nowrap'; credit.style.fontSize = 36*s*Math.min(1, b.w/Math.max(1, line))+'px';   // one line, so nothing runs into the captions
     const c = !flat && pictureCredit(v, shot, t);
     if (c) { credit.style.font = `${c.weight} ${c.size}px "${c.font}"`; credit.style.fontSize = c.size+'px'; credit.style.left = c.x+'px'; credit.style.top = c.y+'px';
-      credit.style.textShadow = '0 3px 6px rgba(0,0,0,.6)';
+      credit.style.textShadow = rides(shot) ? '0 0 3px #000,0 0 6px #000,0 2px 10px rgba(0,0,0,.9)' : '0 3px 6px rgba(0,0,0,.6)';
       if (rides(shot)) creditEdge = c.y+c.size*1.2; }
   }
   if (!news && (card || picture)) { place(dim,G.spk); dim.style.opacity = card && STYLE === 'editorial' ? .65 : .62; }

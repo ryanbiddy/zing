@@ -326,3 +326,44 @@ def test_random_scenes_keep_captions_off_words_when_a_row_is_free(look, shape):
             for y in range(int(low+pad), int(high-tall-pad), 5):
                 box = [mine[0]["box"][0], y-pad, mine[0]["box"][2], y+tall+pad]
                 assert any(over(box, b, 0) for r in mine for b in r["words"]+r["solid"]+r["faces"]), (seed, key, y, hits[0])
+
+
+LAYOUT_ROWS = """
+  const out = [];
+  for (let f=0; f<D.frames; f++) { const t = f/30, now = captionState(t); if (!now.visible) continue;
+    await window.seek(t); const cap = $('cap'), centered = ASPECT === '9x16' || CAP.y != null, h = cap.offsetHeight, top = parseFloat(cap.style.top)-(centered ? h/2 : 0);
+    const way = inTheWay(t, now.shot, now.G), x0 = (SW-cap.firstChild.offsetWidth)/2, x1 = SW-x0;
+    out.push({gi:now.gi, t, top, h, layout:now.layout, words:way.words.filter(b => b[2] > x0 && b[0] < x1).map(b => [b[1], b[3]])}); }
+  console.log(JSON.stringify(out));
+"""
+
+
+def tops_of(states):
+    got = {}
+    for s in states:
+        got.setdefault(s["gi"], []).append(round(s["top"], 1))
+    return got
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("pack", ["zing", "launch", "swiss", "documentary"])
+@pytest.mark.parametrize("first,second", [([.15, .62, .85, .96], [.15, .02, .85, .38]), ([.15, .02, .85, .38], [.15, .62, .85, .96]),
+                                          ([.2, .4, .8, .6], [.2, .4, .8, .6]), ([.2, .7, .8, .85], None), (None, [.2, .5, .8, .75])])
+def test_stepping_off_words_never_adds_a_jump_at_a_layout_change(pack, shape, first, second):
+    def made(a, b):
+        value = clip(pack, shape, [{"from": 0, "to": 2, **POST, "text_box": a}, {"from": 2, "to": 6, **POST, "text_box": b}],
+                     [{"from": 0, "to": 2, "idx": 0, "layout": "solo"}, {"from": 2, "to": 6, "idx": 1, "layout": "split", "visual": "v1"}],
+                     visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "credit": "A. Person / National Archive"}})
+        value.update(duration=6, frames=180, words=[{"w": w, "os": o, "oe": o+.3} for w, o in (("Hello", 1.0), ("there", 1.5), ("now", 2.0))])
+        for cam in value["cams"]:
+            if cam["text_box"] is None:
+                del cam["text_box"], cam["text"]
+        return scene(value, LAYOUT_ROWS)
+    plain, states = tops_of(made(None, None)), made(first, second)
+    assert states
+    for gi, tops in tops_of(states).items():
+        usual = plain[gi]
+        jumps, before = (sum(abs(a-b) > .5 for a, b in zip(row, row[1:])) for row in (tops, usual))
+        assert jumps <= before, (tops, usual)
+    for s in states:
+        assert all(s["top"]+s["h"] <= top or s["top"] >= foot for top, foot in s["words"]), s
