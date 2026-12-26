@@ -191,7 +191,7 @@ def test_a_card_moves_down_only_for_the_title_that_was_placed_above_it():
       await window.seek(4);
       console.log(JSON.stringify([headlineLayout(), parseFloat($('top').style.top), parseFloat($('top').style.height)]));
     """)
-    assert head["bottom"] <= top or head["top"] >= top + height
+    assert head["bottom"] <= top or head["top"] >= top + height or head["until"] <= 3   # or it has left before the card comes
 
 
 @pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])

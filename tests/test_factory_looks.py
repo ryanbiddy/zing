@@ -215,7 +215,7 @@ def test_band_clears_a_tile_face_sitting_low():
                      {"from": 3, "to": 6, "mode": "face", "cx": .5, "cy": .5, "fh": .12, "tile": [.4, 0, .6, .67]}]
     got = measured(value, """
       const out = [];
-      for (const t of [0,1.5,2.9,3.1,4.5,5.9]) { await window.seek(t);
+      for (const t of [0,.5,1,3.7,4.5,5.9]) { await window.seek(t);   // phrases on one side of the cut: one that meets it keeps one row
         const cam = camAt(t), r = faceCrop(cam, geometry('solo').spk, t), y = parseFloat($('cap').style.top);
         const o = geometry("solo").spk.y+r.ty;
         out.push({y, chin:(cam.cy+.6*cam.fh)*D.srcSize[1]*r.s+o, top:(cam.cy-.6*cam.fh)*D.srcSize[1]*r.s+o}); }
