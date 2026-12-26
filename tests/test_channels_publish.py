@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
 import shutil
+import socket
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -172,6 +175,30 @@ def test_connect_pkce_loopback_scopes_and_no_secrets(channel, tmp_path, capsys):
     for secret in ("fixture-access", "fixture-refresh", "fixture-client-secret", "fixture-code", verifier):
         assert secret not in saved + output.out + output.err
     assert youtube.load_token(channel["slug"])["client_secret"] == "fixture-client-secret"
+
+
+def test_sign_in_starts_without_looking_up_this_computers_name(channel, tmp_path, monkeypatch):
+    """The lookup stalls for 30 s or more on some Macs, before the sign-in page opens."""
+    monkeypatch.setattr(socket, "getfqdn", lambda *a: pytest.fail("looked up a name"))
+
+    def browser(url):
+        sent = parse_qs(urlsplit(url).query)
+        back = urlsplit(sent["redirect_uri"][0])
+
+        def visit():
+            conn = http.client.HTTPConnection(back.hostname, back.port, timeout=10)
+            conn.request("GET", "/?" + urlencode({"state": sent["state"][0], "code": "fixture-code"}))
+            pages.append(conn.getresponse().status)
+            conn.close()
+        thread = threading.Thread(target=visit)
+        thread.start()
+        visits.append(thread)
+
+    pages, visits = [], []
+    result = youtube.connect(channel["slug"], secret_file(tmp_path), opener=Transport(reply("token"), reply("channels")),
+                             now=NOW, open_browser=browser)
+    visits[0].join(10)
+    assert pages == [200] and result["channel_id"] == CHANNEL
 
 
 def test_connect_wrong_state_refuses_exchange(channel, tmp_path, capsys):
