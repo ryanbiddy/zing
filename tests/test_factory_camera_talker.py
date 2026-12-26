@@ -38,7 +38,12 @@ def cams(tmp_path, monkeypatch):
             boxes = [(int(img[4, 200, 0]), *at["left"][1:])] * bool(img[4, 200, 0] > 8) + boxes
         if img[2, 120, 0] > 128:
             boxes = [*boxes, at["hand"]]
-        return None, np.array([face_row(*b) for b in boxes], dtype=np.float32)
+        rows = [face_row(*b) for b in boxes]
+        if img[2, 90, 0] > 128:                          # a profile: both eyes and the mouth on one side of the box
+            for row in rows:
+                if tuple(row[:4]) == tuple(at["right"]):
+                    row[4:14] = [row[0] + 2, row[1] + 10] * 5
+        return None, np.array(rows, dtype=np.float32)
 
     monkeypatch.setattr(detector, "require_model", lambda: tmp_path / "model")
     monkeypatch.setattr(cv2, "FaceDetectorYN", SimpleNamespace(create=lambda *a: SimpleNamespace(
@@ -48,7 +53,7 @@ def cams(tmp_path, monkeypatch):
     monkeypatch.setattr(cut, "burned_caption_top", lambda d: None)
     (tmp_path / "frames").mkdir()
 
-    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None, talking=None, right=RIGHT, hand_at=HAND, missed=(), frames=270):
+    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None, talking=None, right=RIGHT, hand_at=HAND, missed=(), frames=270, profile=()):
         """Two seconds close on someone in red, then seven of a wide shot: the left face smiles, the right one talks."""
         at.update(left=left or LEFT, right=right, hand=hand_at)
         talking = walk is None if talking is None else talking
@@ -69,6 +74,7 @@ def cams(tmp_path, monkeypatch):
                     draw(img, at["hand"], (90, 90, 90), 60 + 150*beat)
                 if i in hand:
                     img[:10, 110:130] = 255
+                img[:10, 80:100] = 255 if i in profile else 0
                 if i in turned:
                     img[:10, 50:70] = 255
             cv2.imwrite(str(tmp_path / "frames" / f"{i+1:05d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 100])
@@ -165,6 +171,17 @@ def test_a_speaker_alone_in_a_tile_keeps_the_tile(cams, monkeypatch):
     monkeypatch.setattr(cut, "_grid_tiles", lambda images, faces: [[0, 0, .5, 1], [.5, 0, 1, 1]] if len(faces) > 1 else [])
     got = cams(GREEN, BLUE, missed=[i for i in range(60, 270) if not 160 <= i < 172])
     assert got and all(talker(c) and c["tile"] == [.5, 0, 1, 1] for c in got)
+
+
+def test_a_talker_in_profile_is_still_in_the_picture(cams):
+    """Facing the guest, their landmarks fail the frontal check while the detector stays sure of the face."""
+    for c in cams(GREEN, RED, profile=[*range(60, 129), *range(172, 240)], frames=240):
+        assert c["cx"] > .5
+
+
+def test_clothes_that_barely_show_do_not_choose_the_speaker(cams):
+    for c in cams(RED, BLUE, left=(50, 140, 32, 32)):
+        assert c["cx"] > .5
 
 
 def test_nothing_private_is_saved(cams):

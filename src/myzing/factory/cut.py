@@ -372,11 +372,12 @@ def cams(d: Path) -> dict:
     bounds = [0.0] + _camera_cuts(d, frame, n / FPS) + [n / FPS]
     yunet = cv2.FaceDetectorYN.create(str(require_model()), "", (320, 320), 0.6, 0.3, 5000)
 
-    def faces_in(img, min_frac):
+    def faces_in(img, min_frac, turned=False):      # turned: a face in profile counts too, when the detector is sure of it
         h_, w_ = img.shape[:2]
         yunet.setInputSize((w_, h_))
         _, found = yunet.detect(img)
-        boxes = [] if found is None else [tuple(int(v) for v in f[:4]) for f in found if face_landmarks(f)]
+        boxes = [] if found is None else [tuple(int(v) for v in f[:4]) for f in found
+                                          if face_landmarks(f) or turned and f[14] >= .8]
         return sorted([b for b in boxes if b[3] >= min_frac * h_], key=lambda f: -f[2] * f[3])
 
     def torso(img, f):
@@ -474,7 +475,7 @@ def cams(d: Path) -> dict:
         for k in range(12):
             at = a + (b-a)*(k+.5)/12
             other, found = frame(at), set()
-            for g in faces_in(other, .04):
+            for g in faces_in(other, .04, turned=True):
                 here = [i for i, f in enumerate(faces) if tile_of(f) == tile_of(g)]
                 who = whose(g, colours(other, g), [heads[i] for i in here], abs(at-(a+b)/2)) if here else None
                 if who is not None:
@@ -497,7 +498,7 @@ def cams(d: Path) -> dict:
         main = max(range(len(faces)), key=lambda q: sum(w[2][q] for w in windows))
         if identity is not None:
             sims = [cv2.compareHist(identity.astype("float32"), h.astype("float32"), cv2.HISTCMP_CORREL) if h is not None
-                    else -1 for h in (torso(img, f) for f in faces)]
+                    else -1 for h in (colours(img, f) for f in faces)]
             if max(sims) >= .5:                      # else the close-ups are of someone who is not in this shot
                 main = max(range(len(faces)), key=lambda q: sims[q])
         segs = []
