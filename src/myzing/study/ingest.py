@@ -46,7 +46,7 @@ from myzing import doctor, storage
 from myzing.schemas import VideoMeta
 from myzing.urls import has_http_scheme, is_http_url, require_public_host
 
-from . import proc
+from . import proc, staging
 from .proc import MEDIA_DEMUXERS, MediaError
 
 # Prefer H.264 mp4 from yt-dlp: it is the one container/codec combo that
@@ -82,6 +82,9 @@ class IngestResult:
     breakdown_dir: Path
     warnings: list[str] = field(default_factory=list)
     provenance: dict[str, Any] = field(default_factory=dict)
+    # Set when an earlier study of this source is saved: ``breakdown_dir`` is
+    # then this run's work folder, and publish() moves it into place.
+    staged: staging.Staged | None = None
 
 
 def is_url(source: str) -> bool:
@@ -127,8 +130,6 @@ def ingest(
     paths never enter provenance (stable-reference rule) — the sha256
     is the anchor.
     """
-    warnings: list[str] = []
-    provenance: dict[str, Any] = {}
     if has_http_scheme(source) and not is_url(source):
         raise MediaError(
             f"invalid source URL {source!r}: expected an absolute HTTP(S) "
@@ -139,18 +140,41 @@ def ingest(
                        analysis_seconds=analysis_seconds, analysis_max_side=analysis_max_side)
     dest = storage.breakdown_dir(slug)
     dest.mkdir(parents=True, exist_ok=True)
+    staging.recover(dest)
+    staged = staging.Staged(dest)
+    try:
+        return _ingest(source, slug, dest, staged, kept_media, handoff, ref_start, ref_end, reference_range,
+                       analysis_seconds, analysis_max_side)
+    except BaseException:
+        staged.discard()
+        raise
+
+
+def _ingest(source, slug, dest, staged, kept_media, handoff, ref_start, ref_end, reference_range,
+            analysis_seconds, analysis_max_side) -> IngestResult:
+    from myzing import reference_range as ranges
+    warnings: list[str] = []
+    provenance: dict[str, Any] = {}
     selecting = any(v is not None for v in (ref_start, ref_end, reference_range, analysis_seconds, analysis_max_side))
     in_place = not is_url(source) and os.environ.get("ZING_LOCAL_MEDIA_IN_PLACE") == "1"
+    # Keep the original download separate from the canonical studied media.
+    # Otherwise a repeat trim would select from the already-trimmed cache.
+    acquired_slug = slug + "-reference-source" if selecting and is_url(source) else slug
+    acquired_dir = storage.breakdown_dir(acquired_slug)
+    # Nothing to protect yet: write in place, so a retry finds the download.
+    work, acquired_work = dest, acquired_dir
+    if staging.has_earlier(dest) or staging.has_earlier(acquired_dir):
+        work = staged.folder(dest)
+    if staging.has_earlier(acquired_dir):
+        acquired_work = staged.folder(acquired_dir)
 
     if is_url(source):
-        # Keep the original download separate from the canonical studied media.
-        # Otherwise a repeat trim would select from the already-trimmed cache.
-        acquired_slug = slug + "-reference-source" if selecting else slug
-        acquired_dir = storage.breakdown_dir(acquired_slug)
         acquired_dir.mkdir(parents=True, exist_ok=True)
         media, info, probed = _acquire_url_media(
-            source, acquired_slug, acquired_dir, kept_media, handoff, warnings, provenance
+            source, acquired_slug, acquired_work, kept_media, handoff, warnings, provenance
         )
+        if selecting:
+            staged.chose(media)
     else:
         if kept_media is not None:
             warnings.append(
@@ -166,23 +190,24 @@ def ingest(
                 raise MediaError(f"no such file: {media}")
             provenance["local_media"] = {"mode": "read-only-in-place", "copied": False}
         elif selecting:
-            selected, selection = ranges.select_local(source, dest, ref_start, ref_end, reference_range,
+            selected, selection = ranges.select_local(source, work, ref_start, ref_end, reference_range,
                                                       analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-            media = _stage_local(str(selected), slug)
+            media = _stage_local(str(selected), slug, work)
             if selection:
                 provenance["reference_range"] = selection
                 if selection["analysis_limited"]:
                     warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
         else:
-            media = _stage_local(source, slug)
+            media = _stage_local(source, slug, work)
         info = {}
         probed = None
 
     if is_url(source) and selecting:
-        selected, selection = ranges.select_local(media, dest, ref_start, ref_end, reference_range,
+        selected, selection = ranges.select_local(media, work, ref_start, ref_end, reference_range,
                                                   analysis_seconds=analysis_seconds, max_side=analysis_max_side)
-        media, probed = _stage_local(str(selected), slug), None
+        original, media, probed = media, _stage_local(str(selected), slug, work), None
         if selection:
+            selection["source"] = str((acquired_dir / original.name).resolve())
             provenance["reference_range"] = selection
             if selection["analysis_limited"]:
                 warnings.append(f"Analysis limited to {selection['end']-selection['start']:g}s of the reference; remaining footage is unmeasured.")
@@ -210,6 +235,7 @@ def ingest(
             "no audio stream: transcription and audio measurements will be skipped"
         )
 
+    staged.chose(media)
     duration = _duration(probed, vstream)
     meta = VideoMeta(
         source_url=source if is_url(source) else str(Path(source).resolve()),
@@ -225,8 +251,8 @@ def ingest(
         media_path=str(media) if in_place else media.name,
     )
     return IngestResult(
-        slug=slug, meta=meta, media_path=media, breakdown_dir=dest,
-        warnings=warnings, provenance=provenance,
+        slug=slug, meta=meta, media_path=media, breakdown_dir=work,
+        warnings=warnings, provenance=provenance, staged=staged,
     )
 
 
@@ -245,13 +271,15 @@ def _acquire_url_media(
     zero fetch), honest fallback to fetch with the reason in warnings AND
     contract provenance. Returns (media, info_json, probed-or-None) —
     probed is non-None when the kept file already passed ffprobe, so
-    ingest never probes twice."""
+    ingest never probes twice. Files are written in ``dest`` only: a saved
+    file from an earlier study is linked or copied there before it is used."""
     media = None
     probed = None
+    bad: str | None = None
     fallback_reason: str | None = None
     if kept_media is not None:
         media, fallback_reason = _stage_kept(
-            kept_media, slug, warnings, provenance, handoff
+            kept_media, slug, warnings, provenance, handoff, dest
         )
     elif handoff is not None and handoff.get("state") in (
         "not_kept", "missing"
@@ -272,9 +300,9 @@ def _acquire_url_media(
                 media.unlink()
             except OSError:
                 pass
-            media = None
+            bad, media = media.name, None
     if media is None:
-        media = _fetch(source, slug, dest, warnings)
+        media = _fetch(source, slug, dest, warnings, bad)
         info = _read_info_json(dest)
         if handoff is not None and fallback_reason is not None:
             provenance["source_handoff"] = {
@@ -296,6 +324,7 @@ def _stage_kept(
     warnings: list[str],
     provenance: dict[str, Any],
     handoff: dict[str, Any] | None = None,
+    work: Path | None = None,
 ) -> tuple[Path | None, str | None]:
     """A-S6: stage an already-kept media file instead of refetching.
 
@@ -335,9 +364,7 @@ def _stage_kept(
                 f"sha/size differ from handoff) - falling back to fetch"
             )
             return None, "integrity_mismatch"
-        target = storage.media_target(slug, src.suffix or ".mp4")
-        if not (target.exists() and target.stat().st_size == size and _digest(target) == sha):
-            _copy(src, target)
+        target = _stage_copy(src, slug, work, sha)
     except OSError as exc:
         warnings.append(
             f"kept media unreadable ({exc}) - falling back to fetch"
@@ -372,11 +399,13 @@ def download_category(text: str) -> str | None:
     return None
 
 
-def _fetch(url: str, slug: str, dest: Path, warnings: list[str]) -> Path:
+def _fetch(url: str, slug: str, dest: Path, warnings: list[str], bad: str | None = None) -> Path:
     existing = storage.find_media(slug)
-    if existing is not None:
-        warnings.append(f"reusing already-downloaded media: {existing.name}")
-        return existing
+    if existing is not None and existing.name != bad:
+        mine = existing if dest == existing.parent else staging.take(existing, dest, "media.info.json")
+        if mine is not None:
+            warnings.append(f"reusing already-downloaded media: {existing.name}")
+            return mine
     return download(url, dest)
 
 
@@ -463,13 +492,22 @@ def _download_progress(cmd: list[str], timeout: float, progress) -> subprocess.C
             timer.cancel()
 
 
-def _stage_local(path_str: str, slug: str) -> Path:
+def _stage_local(path_str: str, slug: str, work: Path | None = None) -> Path:
     src = Path(path_str)
     if not src.is_file():
         raise MediaError(f"no such file: {src}")
-    target = storage.media_target(slug, src.suffix)
+    return _stage_copy(src, slug, work)
+
+
+def _stage_copy(src: Path, slug: str, work: Path | None, sha: str | None = None) -> Path:
+    """``src`` as this study's media file, copied only if the saved file is not
+    the same. With ``work``, the saved file itself is left alone."""
+    saved = storage.media_target(slug, src.suffix)
+    target = (work or saved.parent) / saved.name
+    if target != saved:
+        staging.take(saved, target.parent)
     if not (target.exists() and target.stat().st_size == src.stat().st_size
-            and _digest(target) == _digest(src)):
+            and _digest(target) == (sha or _digest(src))):
         _copy(src, target)
     return target
 
