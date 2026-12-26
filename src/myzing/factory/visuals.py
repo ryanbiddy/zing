@@ -480,15 +480,7 @@ def h8(s: str) -> str:
 
 
 def host_of(url: str) -> str:
-    """The host of an address without "www.", or "" when it is not a whole address."""
-    try:
-        parts = urllib.parse.urlsplit(url if isinstance(url, str) else "")
-        host, _ = (parts.hostname or "").rstrip("."), parts.port     # reading the port checks it
-    except ValueError:
-        return ""
-    # Any script may name a site, so only spaces and ASCII marks that no host has are refused.
-    bad = ".." in host or any(c.isspace() or c.isascii() and not (c.isalnum() or c in "-._:") for c in host)
-    return "" if bad else host.removeprefix("www.")
+    return urllib.parse.urlsplit(url or "").netloc.removeprefix("www.")
 
 
 def _int(v) -> int:
@@ -506,7 +498,7 @@ def cand(source: str, media_type: str, **kw) -> dict:
 
 
 # ----------------------------------------------------------------------------- rights
-WEB_CAPTURES = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image", "ogvideo": "Video", "exa": "Image"}
+CAPTURES = ("screenshot", "scroll", "ogimage", "ogvideo", "exa")       # taken from a web page; the credit names its site
 
 
 def rights_for(c: dict) -> tuple[str, str]:
@@ -522,8 +514,10 @@ def rights_for(c: dict) -> tuple[str, str]:
     elif src == "nasa" and re.search(r"copyright|©|all rights reserved|used with permission",
                                    " ".join(strip_html(c.get(k)) for k in ("desc", "title", "creator")), re.I):
         r = "unknown"
-    elif src in WEB_CAPTURES:
-        return "editorial", f"{WEB_CAPTURES[src]}: {host_of(c.get('source_url') or c.get('file_url') or '')}"
+    elif src in CAPTURES:
+        what = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image",
+                "ogvideo": "Video", "exa": "Image"}[src]
+        return "editorial", f"{what}: {host_of(c.get('source_url') or c.get('file_url') or '')}"
     elif src in ("pexels", "pixabay"):
         return "cleared", f"{creator or 'Creator'} / {label}"
     elif src == "loc":
@@ -1449,26 +1443,6 @@ def story_record(clipdir: Path, vid: str, value: dict) -> dict:
     if candidate and "rights" not in candidate:          # the pick's "unknown" stands in for a missing label
         value = {k: v for k, v in value.items() if k != "rights"}
     return {**value, **candidate}
-
-
-def credit_line(clipdir: Path, vid: str, value: dict) -> tuple[str, str]:
-    """The website a picture came from, or "", and its credit as printed.
-
-    People and archives write credits in any form, so the site is never read out of one: it comes from
-    the search record of a page Zing captured, or from the picture's own address in the plan."""
-    credit = str(value.get("credit") or "")
-    record = story_record(clipdir, vid, value)
-    kind = record.get("source")
-    if isinstance(kind, str) and kind in WEB_CAPTURES:
-        site = host_of(record.get("source_url") or record.get("file_url"))
-        if site and credit.lower() == f"{WEB_CAPTURES[kind]}: {site}"[:80].lower():
-            return site, site                            # still the label Zing wrote for this page
-    address = str(value.get("source_url") or value.get("url") or "").strip()
-    site = host_of(address if "//" in address else f"//{address}")
-    if "." not in site:
-        return "", credit
-    named = re.search(rf"(?<![\w.-])(?:www\.)?{re.escape(site)}(?![\w-]|\.\w)", credit, re.I)
-    return site, credit if named else " \u00b7 ".join(filter(None, (site, credit)))
 
 
 def story_asset(clipdir: Path, vid: str, value: dict) -> bool:

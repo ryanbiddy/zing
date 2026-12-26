@@ -1566,8 +1566,8 @@ async function seekLook(t) {
     const frame = v.frames ? `${v.dir}/${String(visualFrame(v, shot, t)).padStart(5,'0')}.jpg` : v.src;
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
-    const credit = $('credit'), domain = v.domain || '';
-    credit.textContent = (flat && domain ? 'Source: ' : '')+(v.creditLine ?? v.credit ?? '');   // render.credit_line() wrote it
+    const credit = $('credit');
+    credit.textContent = v.credit || '';   // as the plan holds it: nothing in it is looked for, moved or left out
     credit.style.font = `700 ${36*s}px ZingCaption`; credit.style.color = 'rgba(255,255,255,.85)'; credit.style.textShadow = 'none';
     credit.style.left = b.x+'px'; credit.style.right = 'auto'; credit.style.top = b.y+b.h+46*s-36*s*.76+'px';
     if (!flat) { credit.style.font = `${news ? 400 : 700} ${29*s}px ${news ? '"IBM Plex Sans"' : 'ZingCaption'}`;
@@ -1659,7 +1659,10 @@ window.seek = async function(t) {
     await Promise.all([setImg($('topImg'), vsrc), setImg($('topBlur'), vsrc)]);
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
     fitVisual($('topImg'), v, BW, BH, ...visualMove(v, shot, t));
-    $('credit').textContent = v.credit || '';
+    const credit = $('credit');
+    credit.textContent = v.credit || '';
+    credit.style.whiteSpace = 'nowrap';    // one line that fits between the frame's 18 px margins and its own padding
+    if (v.credit) credit.style.fontSize = Math.min(18, 18*(SW-60)/Math.max(1, textWidth(v.credit, 18, 'Inter', 600)))+'px';
     // a visual on the top half credits at its top edge: its bottom edge is the caption seam
     const seamed = G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75);   // in front, the speaker has the foot
     $('credit').style.top = (seamed ? G.top.y + 16 + (G.front ? 46 : 0) : G.top.y + G.top.h - (ASPECT==='9x16' ? 38 : 34)) + 'px';   // under the source tag

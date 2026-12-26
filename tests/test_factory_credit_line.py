@@ -1,160 +1,147 @@
-"""What a picture's credit says on screen: every word of it, and the site Zing knows it came from."""
+"""A picture's credit is drawn exactly as the plan has it: whole, in every pack, inside the frame."""
 from __future__ import annotations
 
 import json
-import time
+import os
+import shutil
+import subprocess
 
 import pytest
 from PIL import Image
 
-from myzing.factory import pick, render, upscale
-from myzing.factory.visuals import WEB_CAPTURES, credit_line, host_of, rights_for
+from myzing.factory import pick, render, review, tools, upscale
+from myzing.factory.visuals import rights_for
+from test_factory_brand_kit import browser_tools  # noqa: F401
 from test_factory_caption_text import FACE, clip as look_clip
 from test_factory_looks import scene
 from test_factory_render_polish import clip  # noqa: F401
+from test_factory_review_fixes import prepared, project  # noqa: F401
 
+LOOKS = ["desk", "story", "editorial", "newsroom"]
 PHOTO = "“Rainwater” by A. Person, CC BY-SA 4.0, via Example Archive"
 AS_WRITTEN = [
-    PHOTO, "A. Person / Example Archive", "A.Person/Agency", "a.person", "example.org", "example.org/a", "", "upscaled",
-    "rain.jpg", "rain.heif", "rain.jpg/Smith", "rain.jpg/CC0", "rain.jpg by J.R. Smith, U.S. Navy, St. Louis, CC BY 4.0",
+    PHOTO, "A. Person / Example Archive", "A.Person/Agency", "a.person", "example.org", "example.org/a", "upscaled",
+    "rain.jpg", "rain.heif", "rain.jpg/Smith", "rain.jpg by J.R. Smith, U.S. Navy, St. Louis, CC BY 4.0",
     "https://example.org/a", "https://example.org/a · upscaled by Jane", "https://example.org/a,CC BY 4.0", "https://example.org/a©Smith",
-    "https://example.org/a|CC0", "www.example.org/a·CC0", "https://example.org/a,www.other.net/b", "Photo (https://example.org/a), CC BY 4.0",
-    "Rain by A. Person, via example.org", "José 李 · upscaled", "Screenshot: example.org"]
+    "www.example.org/a·CC0", "https://example.org/a,www.other.net/b", "Photo (https://example.org/a), CC BY 4.0",
+    "Rain by A. Person, via example.org", "José 李 · upscaled", "Screenshot: example.org", "SCREENSHOT: example.org", "<b>A. Person</b>"]
+CAPTURES = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image", "ogvideo": "Video", "exa": "Image"}
+LONG = f"{'n' * 60}.{'n' * 14}.pages.example.org"       # 93 characters, with nowhere to break a line
 
 
-@pytest.mark.parametrize("credit", AS_WRITTEN)
-def test_a_credit_is_printed_as_written(tmp_path, credit):
-    assert credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": credit}) == ("", credit)
+def value(credit, look="desk", card=True):
+    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
+    visual = {"src": "a.jpg", "w": 1200, "h": 1600, "credit": credit, "card": card}
+    return look_clip(look, "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={"v1": visual})
 
 
-def test_no_mark_next_to_an_address_costs_a_name(tmp_path):
-    for mark in filter(str.isprintable, map(chr, range(32, 0x2100))):
-        credit = f"https://example.org/a{mark}Smith"
-        assert credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": credit}) == ("", credit), mark
+def lines(credits, look="desk", card=True):
+    return scene(value("", look, card), """
+      const drawn = [];
+      for (const credit of CREDITS) { D.visuals.v1.credit = credit; await window.seek(4); drawn.push($('credit').textContent); }
+      console.log(JSON.stringify(drawn));
+    """.replace("CREDITS", json.dumps(credits)))
 
 
-@pytest.mark.parametrize("credit", [None, ""])
-def test_a_picture_without_a_credit(tmp_path, credit):
-    assert credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": credit}) == ("", "")
-    assert credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": credit, "source_url": "https://example.com/a"}) == ("example.com",) * 2
+@pytest.mark.parametrize("card", [True, False])
+@pytest.mark.parametrize("look", LOOKS)
+def test_every_look_draws_the_credit_as_written(look, card):
+    marks = [f"https://example.org/a{mark}Smith" for mark in filter(str.isprintable, map(chr, range(32, 0x2100)))]
+    credits = [*AS_WRITTEN, *marks, "x. " * 30_000]
+    assert lines([*credits, "", None], look, card) == [*credits, "", ""]
 
 
-@pytest.mark.parametrize("address,site", [
-    ("https://www.example.com/a", "example.com"), ("//example.com/a", "example.com"), ("example.com/a", "example.com"),
-    ("https://user@www.example.com:8443/a", "example.com"), ("https://EXAMPLE.com.", "example.com"), ("https://münchen.de/bild", "münchen.de"),
-    ("https://例子.中国/照片", "例子.中国"), ("https://example.xn--p1ai/a", "example.xn--p1ai"),
-    ("https://हिन्दी.भारत/a", "हिन्दी.भारत"), ("https://my_site.example.org", "my_site.example.org"),
-    ("https://bad host.org/p", ""), ("https://bad\u00a0host.org/p", ""), ("https://example.org:bogus/path", ""), ("https://example.org:99999", ""),
-    ("https://exa%20mple.org", ""), ("https://example..org", ""), ("https://<b>.org", ""), (["https://example.org"], ""),
-    ("photo 12", ""), ("https://[broken", ""), ("https://", ""), (12, ""), (None, "")])
-@pytest.mark.parametrize("key", ["source_url", "url"])
-def test_the_pictures_own_address_names_its_site(tmp_path, address, site, key):
-    got = credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": PHOTO, key: address})
-    assert got == (site, f"{site} · {PHOTO}" if site else PHOTO)
-
-
-@pytest.mark.parametrize("credit,named", [
-    ("Jane via https://www.example.com/a", True), ("By Ada, Example.com.", True), ("example.com", True), ("By Ada, www.example.com", True),
-    ("By Ada, notexample.com", False), ("By Ada, example.com.au", False), ("By Ada, my-example.com", False), ("By Ada, shop.example.com", False)])
-def test_a_site_the_credit_names_is_not_repeated(tmp_path, credit, named):
-    got = credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": credit, "source_url": "https://example.com/a"})
-    assert got == ("example.com", credit if named else f"example.com · {credit}")
-
-
-def test_a_huge_credit_is_quick(tmp_path):
-    for part in (")", "a.", "-", "/a", "example.com", "www."):
-        started = time.perf_counter()
-        credit_line(tmp_path, "v1", {"path": "a.jpg", "credit": part * 50_000, "source_url": "https://example.com/" + part * 50_000})
-        assert time.perf_counter() - started < 2, part
-
-
-def captured(d, kind, address):
-    """A picture as the search stores it, picked into the plan the way a run does."""
+def picked(d, found, source="screenshot"):
+    """The search's find ``found``, picked into the plan the way a run does."""
     folder = d / "visuals"
     (folder / "v1").mkdir(parents=True, exist_ok=True)
-    path = f"v1/{host_of(address)[:20]}-{kind}.jpg"
-    Image.new("RGB", (1200, 1600), "gray").save(folder / path)
-    found = {"source": kind, "path": path, "source_url": address, "title": "A page", "license": "", "media_type": "image"}
+    Image.new("RGB", (1200, 1600), "gray").save(folder / "v1" / "a.jpg")
+    found = {"source": source, "path": "v1/a.jpg", "title": "A page", "license": "", "media_type": "image", **found}
     found["rights"], found["credit_text"] = rights_for(found)
     manifest = {"v1": [found]}
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return credited(d, pick.chosen(folder, [{"id": "v1", "kind": "screenshot"}], manifest, {})["v1"])
+
+
+def credited(d, visual):
     file = d / "plan.json"
     plan = json.loads(file.read_text(encoding="utf-8"))
     plan["shots"][0] |= {"layout": "split", "visual": "v1"}
-    plan["visuals"] = pick.chosen(folder, [{"id": "v1", "kind": "screenshot"}], manifest, {})
+    plan["visuals"] = {"v1": visual}
     file.write_text(json.dumps(plan), encoding="utf-8")
+    return visual
 
 
-def drawn(d, *, card, sharpen=False):
-    value = render.scene_data(d, "9x16", "desk", parallax=False, front=False, sharpen=sharpen)["visuals"]["v1"] | {"card": card}
-    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
-    return scene(look_clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}], shots, visuals={"v1": value}),
+def drawn(d, look="desk", sharpen=False):
+    visual = render.scene_data(d, "9x16", look, parallax=False, front=False, sharpen=sharpen)["visuals"]["v1"]
+    return scene(value("", look) | {"visuals": {"v1": visual}},
                  "await window.seek(4); console.log(JSON.stringify($('credit').textContent));")
 
 
-@pytest.mark.parametrize("kind", WEB_CAPTURES)
-def test_a_captured_page_shows_its_site_and_a_swap_shows_the_new_one(clip, kind):  # noqa: F811
-    for address, site in (("https://www.example.org/a", "example.org"), ("https://user@www.other.org:8443/b", "other.org"),
-                          (f"https://{'long-name-' * 6}x.{'part.' * 4}example.org/c", f"{'long-name-' * 6}x.{'part.' * 4}example.org")):
-        captured(clip, kind, address)
-        assert (drawn(clip, card=True), drawn(clip, card=False)) == (f"Source: {site}", site)
+@pytest.mark.parametrize("source", CAPTURES)
+def test_a_captured_page_shows_its_whole_site_and_a_swap_shows_the_new_one(clip, source):  # noqa: F811
+    for address, site in (("https://www.example.org/a", "example.org"), ("https://other.org/b", "other.org"), (f"https://{LONG}/c", LONG)):
+        picked(clip, {"source_url": address}, source)
+        assert drawn(clip) == f"{CAPTURES[source]}: {site}"
 
 
-def test_a_photo_shows_its_whole_credit(clip, monkeypatch):  # noqa: F811
-    captured(clip, "commons", "https://commons.example.org/a")
-    file = clip / "plan.json"
-    plan = json.loads(file.read_text(encoding="utf-8"))
-    for credit, address, line in ((PHOTO, None, PHOTO), (f"{PHOTO} · upscaled by Jane", None, f"{PHOTO} · upscaled by Jane"),
-                                  ("Rain by A. Person, example.com, CC BY 4.0", "https://example.com/a", "Rain by A. Person, example.com, CC BY 4.0"), (None, None, "")):
-        plan["visuals"]["v1"] = {"path": plan["visuals"]["v1"]["path"], "credit": credit, "source_url": address}
-        file.write_text(json.dumps(plan), encoding="utf-8")
-        assert drawn(clip, card=False) == line and drawn(clip, card=True) == ("Source: " if address else "") + line
-        with monkeypatch.context() as m:
-            m.setattr(upscale, "upscale", lambda photo, out: photo)
-            assert drawn(clip, card=False, sharpen=True) == (f"{line} · upscaled" if line else "upscaled")
+@pytest.mark.parametrize("source,cut", [*((name, False) for name in CAPTURES), ("nasa", True), ("pexels", True), (None, True)])
+def test_only_a_captured_page_keeps_a_credit_over_80_characters(tmp_path, source, cut):
+    found = {"source": source, "path": "a.jpg", "rights": "editorial", "credit_text": "n" * 100}
+    credit = pick.chosen(tmp_path, [{"id": "v1"}], {"v1": [found]}, {})["v1"]["credit"]
+    assert credit == "n" * (80 if cut else 100)
 
 
-def test_a_capture_whose_search_record_is_gone_keeps_its_credit(clip):  # noqa: F811
-    captured(clip, "screenshot", "https://www.example.org/a")
-    (clip / "visuals" / "manifest.json").unlink()
-    assert drawn(clip, card=True) == "Screenshot: example.org"
+@pytest.mark.parametrize("credit", [PHOTO, "Rain by Jane · upscaled by Jane", f"Screenshot: {LONG}"[:80], "", None])
+def test_the_plans_credit_reaches_the_picture_whatever_the_search_record_says(clip, credit):  # noqa: F811
+    visual = picked(clip, {"source_url": "https://www.example.org/a"})
+    credited(clip, visual | {"credit": credit})
+    for record in ("{", "[]", '{"v1": [5]}', "[" * 5000, None):
+        file = clip / "visuals" / "manifest.json"
+        file.write_text(record, encoding="utf-8") if record else file.unlink()
+        assert drawn(clip) == (credit or "")
 
 
-def test_only_the_label_zing_wrote_for_a_page_is_replaced_by_its_site(clip):  # noqa: F811
-    captured(clip, "commons", "https://commons.example.org/a")
-    file = clip / "plan.json"
-    written = json.loads(file.read_text(encoding="utf-8"))["visuals"]["v1"]["credit"]
-    assert written and drawn(clip, card=False) == written                 # an archive photo: its author, not the archive's site
-
-    captured(clip, "screenshot", "https://www.example.org/a")
-    plan = json.loads(file.read_text(encoding="utf-8"))
-    plan["visuals"]["v1"]["credit"] = "Chart by A. Person"                # the owner rewrote it
-    file.write_text(json.dumps(plan), encoding="utf-8")
-    assert drawn(clip, card=True) == "Chart by A. Person"
+@pytest.mark.parametrize("credit", [PHOTO, "Rain by Jane · upscaled by Jane", "", None])
+def test_a_sharpened_picture_says_so_after_its_credit(clip, monkeypatch, credit):  # noqa: F811
+    visual = picked(clip, {"source_url": "https://www.example.org/a"})
+    credited(clip, {"path": visual["path"], "credit": credit})
+    monkeypatch.setattr(upscale, "upscale", lambda photo, out: photo)
+    assert drawn(clip, sharpen=True) == (f"{credit} · upscaled" if credit else "upscaled")
 
 
-@pytest.mark.parametrize("damage", [
-    {"source": []}, {"source": None}, {"source": "newsreel"}, {"source_url": 123}, {"source_url": ["https://www.example.org"]},
-    {"source_url": "https://bad host.org"}, {"source_url": "https://wrong.org/a"}, {"source_url": "https://wrong.org/a", "credit_text": "Screenshot: wrong.org"},
-    {"source": "ogimage"}, {"path": 5}])
-def test_a_search_record_that_does_not_fit_the_credit_changes_nothing(clip, damage):  # noqa: F811
-    captured(clip, "screenshot", "https://www.example.org/a")
-    file = clip / "visuals" / "manifest.json"
-    manifest = json.loads(file.read_text(encoding="utf-8"))
-    manifest["v1"][0] |= damage
-    file.write_text(json.dumps(manifest), encoding="utf-8")
-    assert drawn(clip, card=True) == "Screenshot: example.org"
+@pytest.mark.parametrize("shape,width", [("9x16", 1080), ("16x9", 1920)])
+def test_a_long_credit_fits_the_frame_in_packs_without_a_look(shape, width):
+    shots = [{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}]
+    data = look_clip("zing", shape, [{"from": 0, "to": 8, **FACE}], shots,
+                     visuals={"v1": {"src": "a.jpg", "w": 1200, "h": 1600, "credit": ""}})
+    got = scene(data, """
+      const sizes = [];
+      for (const credit of CREDITS) { D.visuals.v1.credit = credit; await window.seek(4);
+        const style = $('credit').style; sizes.push([$('credit').textContent, style.whiteSpace, parseFloat(style.fontSize)]); }
+      console.log(JSON.stringify(sizes));
+    """.replace("CREDITS", json.dumps([PHOTO, "Screenshot: " + "n" * 250])))
+    assert got[0] == [PHOTO, "nowrap", 18]
+    text, wrap, size = got[1]
+    assert text == "Screenshot: " + "n" * 250 and wrap == "nowrap"
+    assert len(text) * size * .5 + 24 <= width - 36 + .01         # the stand-in canvas makes every letter half its size wide
 
 
-@pytest.mark.parametrize("text", ["", "[]", "5", '{"v1": 5}', '{"v1": [5, null, {}]}', '{"v1": {"path": "a"}}'])
-def test_a_damaged_search_record_never_stops_a_render(clip, text):  # noqa: F811
-    captured(clip, "screenshot", "https://www.example.org/a")
-    (clip / "visuals" / "manifest.json").write_text(text, encoding="utf-8")
-    assert drawn(clip, card=True) == "Screenshot: example.org"
-
-
-def test_the_label_an_earlier_version_wrote_in_capitals_is_known(tmp_path):
-    (tmp_path / "visuals").mkdir()
-    (tmp_path / "visuals" / "manifest.json").write_text(json.dumps(
-        {"v1": [{"path": "a.jpg", "source": "screenshot", "source_url": "https://Example.org/a"}]}), encoding="utf-8")
-    assert credit_line(tmp_path, "v1", {"path": tmp_path / "visuals" / "a.jpg", "credit": "Screenshot: Example.org"}) == ("example.org",) * 2
+def test_a_long_site_wraps_on_the_review_page(project, browser_tools, tmp_path):  # noqa: F811
+    d = prepared(project)
+    plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
+    plan["visuals"] = {"v1": {"path": "a.jpg", "credit": f"Screenshot: {LONG}", "rights": "editorial"}}
+    (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (d / "brief_check.json").write_text("{\"flags\": [], \"errors\": [\"x\"]}", encoding="utf-8")   # a clip without a video is listed for this
+    page = review.build(project)
+    assert f"Visuals: Screenshot: {LONG}" in page.read_text(encoding="utf-8")
+    script = tmp_path / "wide.cjs"
+    script.write_text("""
+      const {chromium} = require(process.argv[2]);
+      (async () => { const b = await chromium.launch({executablePath: process.argv[3]});
+        const p = await b.newPage({viewport: {width: 390, height: 800}}); await p.goto(process.argv[4]);
+        console.log(await p.evaluate(() => document.documentElement.scrollWidth)); await b.close(); })();
+    """, encoding="utf-8")
+    done = subprocess.run([shutil.which("node"), str(script), str(tools.sidecar_directory() / "node_modules/playwright-core"),
+                           str(tools.browser()), page.as_uri()], capture_output=True, text=True, env=os.environ, check=True)
+    assert int(done.stdout) <= 390

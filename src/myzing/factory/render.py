@@ -465,7 +465,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if story and type(cfg.get("scene_tag", True)) is not bool:
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
-    from .visuals import credit_line, story_asset
+    from .visuals import story_asset
     story_graphics = [s["graphic"] for s in plan["shots"] if is_story_shot(s)]
     story_ids = {g[key] for g in story_graphics for key in ("photo", "logo") if g.get(key)}
     usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
@@ -507,7 +507,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     for vid, v in ({} if story else plan.get("visuals", {})).items():
         if vid in story_ids and vid not in usable:
             continue
-        p, moved, sharpened, credit = Path(v["path"]), None, False, v.get("credit") or ""
+        p, moved, credit = Path(v["path"]), None, v.get("credit", "")
         card = False
         if theme.get("look"):
             if p.suffix.lower() not in VIDEO:
@@ -517,7 +517,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if sharpen and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":   # photos only: never a logo or page
             sharp = upscale.upscale(p, d / "vis" / f"{vid}-upscaled.jpg")
             if sharp:
-                p, sharpened, credit = sharp, True, f"{credit} · upscaled" if credit else "upscaled"
+                p, credit = sharp, f"{credit} · upscaled" if credit else "upscaled"
         if parallax and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":
             longest = max((min(s["to"], duration) - s["from"] for s in shots if s.get("visual") == vid), default=0)
             if longest > 0:                    # the move plays across each shot, so the longest one sets its length
@@ -550,9 +550,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if v.get("page", vid in pages and v.get("fit") == "contain"):
             visuals[vid]["page"] = True
         if theme.get("look"):
-            domain, line = credit_line(d, vid, v)
-            visuals[vid].update(card=bool(card), domain=domain,
-                                creditLine=" \u00b7 ".join(filter(None, (line, "upscaled" if sharpened else ""))))
+            visuals[vid]["card"] = bool(card)
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
     if theme.get("look") == "newsroom":

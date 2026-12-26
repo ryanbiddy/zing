@@ -6,7 +6,7 @@ from pathlib import Path
 
 from myzing.study.proc import MEDIA_DEMUXERS
 from .tools import data_path, ffmpeg, run
-from .visuals import nsfw
+from .visuals import CAPTURES, nsfw
 
 TW, TH, BAND = 360, 240, 64
 VIDEO = (".mp4", ".mov", ".webm", ".gif")
@@ -161,7 +161,7 @@ def chosen(visdir: Path, requests: list[dict], manifest: dict, picks: dict[str, 
                 credit = credit[:room // 2]
                 credit = f"{title[:room - len(credit) - 3].rstrip()} / {credit}"
             text = f"{credit[:room].rstrip()} · {lic}" if room and credit else lic
-        else:
+        elif c.get("source") not in CAPTURES:            # a captured page's credit is its site: never cut that
             text = text[:80]
         kind = next((r.get("kind") for r in requests if r.get("id") == rid), "")
         whole = kind == "logo" or c.get("source") in ("screenshot", "scroll", "ogimage")   # never crop a logo or a page
