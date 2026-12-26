@@ -424,10 +424,33 @@ def detect_faces(files: list[Path]) -> list[list[list[float]]] | None:
         return None
 
 
-def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] | None:
-    """The faces in every frame the title is on screen, so the scene can keep it off all of them."""
-    count = min(frames, math.ceil(max(0, until) * 30 - 1e-6))
-    return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
+def title_faces(d: Path, until: float, frames: int, duration: float = 0, stop=None) -> list[list[list[float]]] | None:
+    """The faces in every frame the title is on screen, so the scene can keep it off all of them.
+
+    A title that may stay for the whole clip gives its duration too. Looking goes on past `until`, up to the first frame
+    where `stop(seconds, face)` says it cannot stay, so a shorter list than the clip means it leaves at `until`.
+    """
+    def look(first, last):
+        return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(first + 1, last + 1)])
+    count, whole = (min(frames, math.ceil(max(0, s) * 30 - 1e-6)) for s in (until, duration))
+    faces = look(0, count)
+    while faces and stop and len(faces) < whole and not any(stop(i / 30, face) for i, seen in enumerate(faces) for face in seen):
+        more = look(len(faces), min(whole, len(faces) + 150))
+        if more is None:
+            break
+        faces += more
+    return faces
+
+
+def under_strip(size: list[int], shots: list[dict]):
+    """Whether a face surely reaches under newsroom's wide headline strip (at least 168 of 1080 pixels high)."""
+    scale = min(1920 / size[0], 1080 / size[1])
+    edge = (168 - (1080 - size[1] * scale) / 2) / (size[1] * scale)
+
+    def hit(t, face):
+        shot = next((s for s in shots if s["from"] <= t < s["to"]), None)
+        return bool(shot) and shot["layout"] == "solo" and face[1] < edge
+    return hit
 
 
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
@@ -555,9 +578,13 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             visuals[vid].update(card=bool(card), domain=match[1] if match else "")
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
-    if theme.get("look") == "newsroom":
-        title_until = 0                                # its headline has a strip of its own
-    faces = title_faces(d, min(title_until, duration), cam["frames"]) if title_until > 0 else None
+    stays = title_until > 0 and theme.get("look") == "newsroom"
+    if stays and shape != "16x9":
+        title_until, stays = 0, False                  # its headline has a strip of its own, away from the picture
+    faces = title_faces(d, min(title_until, duration), cam["frames"], *((duration, under_strip(cam["size"], shots)) if stays else ())
+                        ) if title_until > 0 else None
+    if stays:
+        title_until = duration                         # over the picture, that strip can stay for the whole clip
     for vid in {s.get("visual") for s in shots if s["from"] < title_until} & set(visuals):
         v = visuals[vid]                               # the title stays off faces in the pictures shown with it too
         if "dir" in v:                                 # a clip: one list per frame it can show by then
