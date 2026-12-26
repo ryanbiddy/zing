@@ -480,7 +480,10 @@ def h8(s: str) -> str:
 
 
 def host_of(url: str) -> str:
-    return urllib.parse.urlsplit(url or "").netloc.removeprefix("www.")
+    try:
+        return (urllib.parse.urlsplit(url or "").hostname or "").rstrip(".").removeprefix("www.")
+    except ValueError:                                   # not an address
+        return ""
 
 
 def _int(v) -> int:
@@ -498,6 +501,9 @@ def cand(source: str, media_type: str, **kw) -> dict:
 
 
 # ----------------------------------------------------------------------------- rights
+WEB_CAPTURES = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image", "ogvideo": "Video", "exa": "Image"}
+
+
 def rights_for(c: dict) -> tuple[str, str]:
     """('cleared'|'attribution'|'editorial'|'unknown', exact credit line)."""
     src, lic = c["source"], c.get("license") or ""
@@ -511,10 +517,8 @@ def rights_for(c: dict) -> tuple[str, str]:
     elif src == "nasa" and re.search(r"copyright|©|all rights reserved|used with permission",
                                    " ".join(strip_html(c.get(k)) for k in ("desc", "title", "creator")), re.I):
         r = "unknown"
-    elif src in ("screenshot", "scroll", "ogimage", "ogvideo", "exa"):
-        what = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image",
-                "ogvideo": "Video", "exa": "Image"}[src]
-        return "editorial", f"{what}: {host_of(c.get('source_url') or c.get('file_url') or '')}"
+    elif src in WEB_CAPTURES:
+        return "editorial", f"{WEB_CAPTURES[src]}: {host_of(c.get('source_url') or c.get('file_url') or '')}"
     elif src in ("pexels", "pixabay"):
         return "cleared", f"{creator or 'Creator'} / {label}"
     elif src == "loc":
@@ -1440,6 +1444,24 @@ def story_record(clipdir: Path, vid: str, value: dict) -> dict:
     if candidate and "rights" not in candidate:          # the pick's "unknown" stands in for a missing label
         value = {k: v for k, v in value.items() if k != "rights"}
     return {**value, **candidate}
+
+
+def credit_line(clipdir: Path, vid: str, value: dict) -> tuple[str, str]:
+    """The website a picture came from, or "", and its credit as printed.
+
+    People and archives write credits in any form, so the site is never read out of one: it comes from
+    the search record of a page Zing captured, or from the picture's own address in the plan."""
+    credit = str(value.get("credit") or "")
+    record = story_record(clipdir, vid, value)
+    if record.get("source") in WEB_CAPTURES and credit == str(record.get("credit_text") or "")[:80]:    # as pick wrote it
+        site = host_of(record.get("source_url") or record.get("file_url"))
+        return site, site or credit
+    address = str(value.get("source_url") or value.get("url") or "").strip()
+    site = host_of(address if "//" in address else f"//{address}")
+    if "." not in site:
+        return "", credit
+    named = re.search(rf"(?<![\w.-])(?:www\.)?{re.escape(site)}(?![\w-]|\.\w)", credit, re.I)
+    return site, credit if named else " \u00b7 ".join(filter(None, (site, credit)))
 
 
 def story_asset(clipdir: Path, vid: str, value: dict) -> bool:

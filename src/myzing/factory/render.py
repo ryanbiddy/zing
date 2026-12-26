@@ -430,33 +430,6 @@ def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] |
     return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
 
 
-HOST = r"(?:[^\W_](?:[\w-]*[^\W_])?\.)+(?:xn--[a-z0-9-]+|[^\W\d_]{2,})"
-# One web address and nothing more. A comma, bar, dash or © may start the author's name, so it is never part of one.
-ADDRESS = re.compile(rf"https?://(?:www\.)?({HOST})(?::\d+)?(?:[/?#][\w.~%/?#=&+:@!$'()*-]*)?", re.I)
-MEDIA_FILE = re.compile(r".+\.(?:jpe?g|png|gif|webp|tiff?|svg|heic|avif|bmp|mp4|mov|webm)", re.I)
-
-
-def credit_line(credit: str | None, address: str | None = "") -> tuple[str, str]:
-    """The website a picture came from, or "", and its credit as printed.
-
-    The credit is printed exactly as written, because a license asks for the author's name and
-    nothing here can tell where a name starts. The one exception is a credit that is a single web
-    address: it is shortened to its site, which loses no name."""
-    text, mark, upscaled = (credit or "").strip().partition(" \u00b7 upscaled")
-    whole, site = ADDRESS.fullmatch(text), ""
-    if whole:
-        site = text = whole[1]
-    elif re.fullmatch(HOST, text) and text == text.lower() and not MEDIA_FILE.fullmatch(text):
-        site = text                         # only says where it is from: "example.org"
-    text += mark + upscaled
-    given = re.match(rf"(?:https?://)?(?:www\.)?({HOST})(?=[:/?#]|$)", (address or "").strip(), re.I)
-    if given:
-        site = given[1]
-        if not re.search(rf"(?<![\w.-]){re.escape(site)}(?![\w-]|\.\w)", text, re.I):
-            text = " \u00b7 ".join(filter(None, (site, text)))
-    return site, text
-
-
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -492,7 +465,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     if story and type(cfg.get("scene_tag", True)) is not bool:
         raise FactoryError("scene_tag must be true or false")
     assets = project_logo(d.parent, theme, assets)
-    from .visuals import story_asset
+    from .visuals import credit_line, story_asset
     story_graphics = [s["graphic"] for s in plan["shots"] if is_story_shot(s)]
     story_ids = {g[key] for g in story_graphics for key in ("photo", "logo") if g.get(key)}
     usable = {vid for vid in story_ids if story_asset(d, vid, plan.get("visuals", {}).get(vid))}
@@ -534,7 +507,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
     for vid, v in ({} if story else plan.get("visuals", {})).items():
         if vid in story_ids and vid not in usable:
             continue
-        p, moved, credit = Path(v["path"]), None, v.get("credit", "")
+        p, moved, sharpened, credit = Path(v["path"]), None, False, v.get("credit") or ""
         card = False
         if theme.get("look"):
             if p.suffix.lower() not in VIDEO:
@@ -544,7 +517,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if sharpen and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":   # photos only: never a logo or page
             sharp = upscale.upscale(p, d / "vis" / f"{vid}-upscaled.jpg")
             if sharp:
-                p, credit = sharp, f"{credit} · upscaled" if credit else "upscaled"
+                p, sharpened, credit = sharp, True, f"{credit} · upscaled" if credit else "upscaled"
         if parallax and vid not in story_ids and p.suffix.lower() not in VIDEO and v.get("fit") != "contain":
             longest = max((min(s["to"], duration) - s["from"] for s in shots if s.get("visual") == vid), default=0)
             if longest > 0:                    # the move plays across each shot, so the longest one sets its length
@@ -577,8 +550,9 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if v.get("page", vid in pages and v.get("fit") == "contain"):
             visuals[vid]["page"] = True
         if theme.get("look"):
-            domain, line = credit_line(credit, v.get("source_url") or v.get("url") or "")
-            visuals[vid].update(card=bool(card), domain=domain, creditLine=line)
+            domain, line = credit_line(d, vid, v)
+            visuals[vid].update(card=bool(card), domain=domain,
+                                creditLine=" \u00b7 ".join(filter(None, (line, "upscaled" if sharpened else ""))))
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
     if theme.get("look") == "newsroom":
