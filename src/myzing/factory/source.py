@@ -17,6 +17,7 @@ from .tools import ffmpeg, run
 
 STAMP = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
 MARGIN = 6.0
+PAUSE_S = 10.0                  # a gap this long is reported when it has sound; shorter pauses between lines are normal
 # fast enough on a CPU to read a whole episode (an hour in about 5 minutes); the picked moments get the full model
 SCOUT_MODELS = ("small", "base")
 
@@ -52,6 +53,9 @@ def parse_captions(text: str, offset: float = 0.0) -> list[dict]:
 def segments_from_words(words: list[dict], longest: float = 12.0) -> list[dict]:
     out, cur = [], []
     for w in words:
+        if cur and w["s"] - cur[-1]["e"] >= PAUSE_S:       # one line never spans a long pause
+            out.append({"s": cur[0]["s"], "e": cur[-1]["e"], "text": " ".join(x["w"] for x in cur)})
+            cur = []
         cur.append(w)
         if re.search(r"[.?!]$", w["w"]) or cur[-1]["e"] - cur[0]["s"] > longest:
             out.append({"s": cur[0]["s"], "e": cur[-1]["e"], "text": " ".join(x["w"] for x in cur)})
