@@ -43,6 +43,7 @@ def clip(tmp_path):
     return d
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_4k_export_uses_scaled_sizes_in_every_video_format(clip, monkeypatch):
     data = {"fps": 30, "W": 1080, "H": 1920, "scale": 2, "duration": 1, "hookHtml": "Tools", "words": []}
 

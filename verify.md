@@ -43,7 +43,7 @@ The FFmpeg gate (real FFmpeg, real OCR, skips count as failures) is in
 [docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md):
 
 ```bash
-ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 467
+ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 490
 ```
 
 On the test machine the full suite took 34 minutes (10777 passed, 48 skipped)
@@ -260,7 +260,17 @@ the show's theme music, not the host. `small` heard most of the same lines, and
 `small.en` heard only the last. With the voice filter on, none of the three heard
 any of it. Reducing the music first did not get `large-v2` past the filter, and
 gave it fewer lines with the filter off. Zing has no setting that turns the filter
-off, and gave no warning that it skipped sound.
+off.
+
+The lines are still missing, but Zing now says where to listen. On the same
+episode `zing factory run` prints, before the scout step:
+
+```text
+There is sound but no words in the transcript at 0:00 to 5:24, 1:03:11 to 1:04:32. It may only be music. If someone speaks there, that line is missing from the transcript.
+```
+
+The second stretch holds the montage. A lower threshold on the voice filter does
+not find it: the filter scores that stretch 0.01 out of 1 or less.
 
 The filter also loses the start of the show. The transcript opens on "of
 Houston." at 324.11. With the filter off, the same model hears "Hello, welcome,
