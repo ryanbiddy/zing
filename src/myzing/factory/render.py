@@ -430,45 +430,31 @@ def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] |
     return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
 
 
-# An address someone wrote out: it ends at a space, a " · " mark or the next address.
-ADDRESS = re.compile(r"(?:https?://(?:www\.)?|www\.)([^\s/?#·,;()]+)((?:(?![,;]?https?://)[^\s·])*)", re.I)
-# A credit that is nothing but a site, as in "example.org/news/1". Lower case, or it could be "A.Person/Agency".
-ONLY_SITE = re.compile(r"((?:[^\W_A-Z][^\W_A-Z-]*(?:-+[^\W_A-Z-]+)*\.)+(?:xn--[a-z0-9-]+|[^\W\d_A-Z]{2,}))(?:[/?#]\S*)?")
+HOST = r"(?:[^\W_](?:[\w-]*[^\W_])?\.)+(?:xn--[a-z0-9-]+|[^\W\d_]{2,})"
+# One web address and nothing more. A comma, bar, dash or © may start the author's name, so it is never part of one.
+ADDRESS = re.compile(rf"https?://(?:www\.)?({HOST})(?::\d+)?(?:[/?#][\w.~%/?#=&+:@!$'()*-]*)?", re.I)
+MEDIA_FILE = re.compile(r".+\.(?:jpe?g|png|gif|webp|tiff?|svg|heic|avif|bmp|mp4|mov|webm)", re.I)
 
 
-def credit_line(credit: str, address: str = "") -> tuple[str, str]:
+def credit_line(credit: str | None, address: str | None = "") -> tuple[str, str]:
     """The website a picture came from, or "", and its credit as printed.
 
-    Only a written-out web address is shortened, to its site. Every other word is kept as it is:
-    a license asks for the author, and "4.0", "rain.jpg" or "J.R. Smith" is not a site."""
-    found = []
-
-    def shorten(match):
-        host, rest = match[1].split(":")[0].rstrip("."), match[2]
-        if "." not in host:
-            return match[0]
-        kept = rest                         # a closing bracket or comma belongs to the sentence, not the address
-        while kept and (kept[-1] in ".,;:!'\"\u201d\u2019" or kept[-1] == ")" and kept.count(")") > kept.count("(")
-                        or kept[-1] == "]" and kept.count("]") > kept.count("[")):
-            kept = kept[:-1]
-        found.append(host)
-        return host + rest[len(kept):]
-
-    text, mark, upscaled = credit.strip().partition(" \u00b7 upscaled")
-    if whole := ONLY_SITE.fullmatch(text):
-        text = whole[1]
-        found.append(text)
-    else:
-        text = ADDRESS.sub(shorten, text)
+    The credit is printed exactly as written, because a license asks for the author's name and
+    nothing here can tell where a name starts. The one exception is a credit that is a single web
+    address: it is shortened to its site, which loses no name."""
+    text, mark, upscaled = (credit or "").strip().partition(" \u00b7 upscaled")
+    whole, site = ADDRESS.fullmatch(text), ""
+    if whole:
+        site = text = whole[1]
+    elif re.fullmatch(HOST, text) and text == text.lower() and not MEDIA_FILE.fullmatch(text):
+        site = text                         # only says where it is from: "example.org"
     text += mark + upscaled
-    if address:
-        source = ADDRESS.match(address.strip()) or re.match(r"([^\s/?#]+)", address.strip())
-        name = source[1].split(":")[0].rstrip(".") if source else ""
-        if "." in name:
-            if not re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", text, re.I):
-                text = " \u00b7 ".join(filter(None, (name, text)))
-            return name, text
-    return (found[0] if found else ""), text
+    given = re.match(rf"(?:https?://)?(?:www\.)?({HOST})(?=[:/?#]|$)", (address or "").strip(), re.I)
+    if given:
+        site = given[1]
+        if not re.search(rf"(?<![\w.-]){re.escape(site)}(?![\w-]|\.\w)", text, re.I):
+            text = " \u00b7 ".join(filter(None, (site, text)))
+    return site, text
 
 
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
