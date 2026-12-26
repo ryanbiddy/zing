@@ -9,8 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from myzing.factory import cut, judge
-from myzing.factory.tools import data_path
+from myzing.factory import cut, judge, render
 from myzing.layout import detector
 from myzing.study import caption_models
 
@@ -143,9 +142,18 @@ def test_one_small_middle_frame_per_shot_and_one_reader(clip):
     assert clip.loads == [True]
 
 
-def test_scene_contains_text_shots_over_the_existing_blur():
-    scene = data_path("scene.html").read_text(encoding="utf-8")
-    assert re.search(r"else if \(textCut\(cam, iw, ih, BW, BH, lean\) \|\| \(cam\.mode === 'wide' && cam\.faces > 1\)\)\s*"
-                     r"contain\(body, iw, ih, BW, BH\)", scene)
-    assert "cover($('spkBlur'), iw, ih, BW, BH, 1.1)" in scene
-    assert "else cover(body, iw, ih, BW, BH, lean, .5, .38, D.burnTop)" in scene
+@pytest.mark.parametrize("cam,whole", [({"text": True}, True), ({"faces": 2}, True), ({"faces": 1}, False), ({}, False)])
+@pytest.mark.parametrize("pack", ["zing", "desk"])
+def test_scene_contains_text_shots_over_the_existing_blur(cam, whole, pack):
+    from test_factory_caption_faces import data
+    from test_factory_looks import scene
+    value = data(src=(1280, 720), theme=render.theme(pack), cams=[{"from": 0, "to": 4, "mode": "wide", **cam}])
+    got = scene(value, """
+      await window.seek(1);
+      const b = geometry('solo').spk, size = id => $(id).style.transform?.match(/scale\\(([-\\d.]+)\\)/)?.[1];
+      console.log(JSON.stringify({s:+size('spkImg'), blur:+(size('spkBlur') || 0), w:b.w, h:b.h}));
+    """)
+    fill = max(got["w"] / 1280, got["h"] / 720)
+    assert got["s"] == pytest.approx(min(got["w"] / 1280, got["h"] / 720) if whole else fill)
+    if pack == "zing":
+        assert got["blur"] == pytest.approx(fill * 1.1)
