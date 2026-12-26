@@ -31,6 +31,7 @@ class Heard(NamedTuple):
     s: float
     e: float
     level: float                        # its weakest moment beside what it should be; 1 is untouched
+    loudest: float = 1.
 
 
 def tone(n: int, count: int) -> float:
@@ -134,7 +135,7 @@ def listen(sound, words: list[Word]) -> tuple[list[Heard], float]:
                 inside = np.concatenate([found[round((a + CLICK_S) * RATE / HOP):turn - 2, n] / LOUD,
                                          found[turn + 7:round((b - CLICK_S) * RATE / HOP) + 1, n] / QUIET]) * LOUD
                 near[max(0, turn - 3):turn + 8] = True
-            out.append(Heard(n, a, b, float(inside.min() / LOUD) if len(inside) else 1.))
+            out.append(Heard(n, a, b, *(map(float, (inside.min() / LOUD, inside.max() / LOUD)) if len(inside) else (1., 1.))))
             near[max(0, round((a - .015) * RATE / HOP)):round((a + .015) * RATE / HOP) + 1] = True
             near[max(0, round((b - .015) * RATE / HOP)):round((b + .015) * RATE / HOP) + 1] = True
     return sorted(out, key=lambda h: h.s), float(other[~near].max(initial=0))

@@ -3,11 +3,13 @@
 The cases are in clip_yardstick.py, which also scores any other checkout from the command line. Here they run on this one.
 
 KNOWN_SOUND and KNOWN are the cases Zing gets wrong today, each with the reason. A case in them must still fail in the way
-written down: when a fix lands, its case fails here with "now right", and its line comes out. Nothing is skipped, because the
+written down: when a fix lands, its case fails here with "now right", and its line comes out. If it fails in another way, such as
+a crash, that is reported too. Nothing is skipped, because the
 FFmpeg jobs treat a skip or an xfail as a failure.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 
 import clip_sound as sound
@@ -44,20 +46,23 @@ CHECKS = [
     "an older trim of a whole take still plays the trim, first run", "an older trim of a whole take still plays the trim, second run",
     "an older film whose picks are gone stops, first run", "an older film whose picks are gone stops, second run",
     "an older film with its saved answer plays the picks", "a new scout does not inherit an old rating",
+    *(f"nothing fails on the way: {story.__name__}" for story in yard.STORIES),
 ]
 MOVED = "the moved cut points were saved over the picked ones, and they are trusted without asking for the picks again"
 APART = "the two passes are compared only for a supplied transcript, and only for how many words they share"
-KNOWN = {
-    **dict.fromkeys(HOLDS, APART),
-    "hold No. only in the transcript": APART,
-    "a re-cut keeps the caption": "a new cut deletes word-fixes.json",
-    "a new hook keeps the copy": "caption fixes are made again in the post, over what the person wrote there afterward",
-    "a trim keeps the old version whole": "a trim deletes the clip's folder, answers and rating",
-    "an interrupted trim keeps the old version whole": "a trim deletes the clip's folder, answers and rating",
-    "an older film whose picks are gone stops, first run": MOVED,
-    "an older film whose picks are gone stops, second run": MOVED,
-    "an older film with its saved answer plays the picks": MOVED,
-    "a new scout does not inherit an old rating": "ratings are kept by clip number, and the numbers are used again",
+LOST = "lost: caption, copy, rating, plan answer, copy answer"
+SNAPPED = "plays love the spacewalk training .*"
+KNOWN = {                                       # check -> (what happens instead, as a pattern; why)
+    **{f"hold {a} {b}": (re.escape(f"plays {b!r}"), APART) for x, y in yard.HOLD for a, b in ((x, y), (y, x))},
+    "hold No. only in the transcript": ("plays 'We won.'", APART),
+    "a re-cut keeps the caption": ("plays We win.", "a new cut deletes word-fixes.json"),
+    "a new hook keeps the copy": ("post: It was a big Wynn.", "caption fixes are made again in the post, over what the person wrote there afterward"),
+    "a trim keeps the old version whole": (LOST, "a trim deletes the clip's folder, answers and rating"),
+    "an interrupted trim keeps the old version whole": (rf"(\d+) of \1 steps: {{'{LOST}': \1}}", "a trim deletes the clip's folder, answers and rating"),
+    "an older film whose picks are gone stops, first run": (SNAPPED, MOVED),
+    "an older film whose picks are gone stops, second run": (SNAPPED, MOVED),
+    "an older film with its saved answer plays the picks": (SNAPPED, MOVED),
+    "a new scout does not inherit an old rating": ("rating: post my favorite", "ratings are kept by clip number, and the numbers are used again"),
 }
 
 
@@ -120,6 +125,8 @@ def test_every_check_is_listed(lived):
 def test_a_project_keeps_its_words_and_work(lived, name):
     right, why = lived[name]
     if name in KNOWN:
-        assert not right, f"now right: take it out of KNOWN ({KNOWN[name]})"
+        instead, reason = KNOWN[name]
+        assert not right, f"now right: take it out of KNOWN ({reason})"
+        assert re.fullmatch(instead, why), f"wrong in a new way: {why!r}, not {instead!r}"
     else:
         assert right, why

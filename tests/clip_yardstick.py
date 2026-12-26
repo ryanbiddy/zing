@@ -36,6 +36,7 @@ import clip_sound as sound
 from clip_sound import CLICK_S, EDGE_S, FRAME_S, Word
 
 from myzing.factory import cut, edit, judge, pipeline, postcopy, render, source
+from myzing.factory.judge import NeedsAnswer
 from myzing.factory.tools import FactoryError
 
 HISTORY = HERE / "fixtures" / "clip-history"
@@ -224,6 +225,7 @@ def random_case(seed: int) -> Case:
 TALKS: dict[str, list[dict]] = {}       # media file -> what the careful pass hears in it
 BROKEN: dict[str, str] = {}             # project -> the way its copy of Zing is broken on purpose
 CRASHES: dict[str, BaseException] = {}
+FAILED: list[BaseException] = []        # every clip that stopped for any reason but a question to answer
 CUTS: Counter = Counter()               # clip folder -> how often it was cut
 
 
@@ -317,6 +319,8 @@ def zing(home: Path, *, ffmpeg=True, page=False):
             return real.clip(project, i, *args, **kwargs)
         except Exception as exc:
             CRASHES[f"{_key(project)}{i}"] = exc
+            if not isinstance(exc, NeedsAnswer):
+                FAILED.append(exc)
             raise
 
     swaps = [patch("myzing.layout.detector.require_model", lambda *a, **k: None), patch.object(cut, "run", cut_run),
@@ -401,6 +405,8 @@ def judge_clip(case: Case, file: Path, captions: list[dict], *, picture=True) ->
             if len(found[n]) == 1 and h.e - h.s < true - CLICK_S:
                 bad.append(("cut short", f"{name(n)} plays {h.e - h.s:.3f} of {true:.3f} s"))
                 clipped.add(n)
+            elif h.loudest > 1.3:
+                bad.append(("too loud", f"{name(n)} reaches {h.loudest:.0%} of its level"))
             elif h.level < .7:
                 bad.append(("faded", f"{name(n)} falls to {h.level:.0%} of its level"))
     if heard and heard[0].s > .3:
@@ -527,7 +533,7 @@ def disagreements(folder: Path) -> dict[str, tuple[bool, str]]:
     out = {}
 
     def settle(name, said, timed, moment, good):
-        root = project(folder / re.sub(r"\W+", "-", name), _media(folder), [{"hook": "Hook", "start": moment[0], "end": moment[1]}], said, timed)
+        root = project(folder / f"case{len(out)}", _media(folder), [{"hook": "Hook", "start": moment[0], "end": moment[1]}], said, timed)
         run(root)
         why = stopped(root)
         text = "" if why else " ".join(w["w"] for w in pipeline._read(root / "clip01" / "words.json")["words"])
@@ -570,12 +576,22 @@ def mine(d: Path, answers: Path, ratings: dict) -> dict[str, bool]:
         except (OSError, ValueError):
             return {}
     return {"caption": "Wynn." in [w["w"] for w in read(d / "words.json").get("words", [])], "copy": read(d / "post.json").get("x") == COPY,
-            "rating": ratings.get("why") == "my favorite", "plan answer": read(answers / "clip01-plan.json").get("hook") == "Hook",
+            "rating": (ratings.get("v"), ratings.get("why")) == ("post", "my favorite"), "plan answer": read(answers / "clip01-plan.json").get("hook") == "Hook",
             "copy answer": read(answers / "clip01-copy.json").get("instagram") == "My answer"}
 
 
+def rating(root: Path) -> dict:
+    return (pipeline._read(root / "ratings.json") or {}).get("clip01") or {}
+
+
 def live(root: Path) -> dict[str, bool]:
-    return mine(root / "clip01", root / "answers", (pipeline._read(root / "ratings.json") or {}).get("clip01") or {})
+    return mine(root / "clip01", root / "answers", rating(root))
+
+
+def shown(root: Path, key: str) -> str:
+    """What is there now for one of a person's own things, so a known failure is known by what it does."""
+    return {"caption": lambda: played(root), "copy": lambda: "post: " + str(pipeline._read(root / "clip01" / "post.json", {}).get("x")),
+            "rating": lambda: "rating: {v} {why}".format(**{"v": None, "why": None, **rating(root)})}.get(key, lambda: "")()
 
 
 def other_clip(root: Path) -> dict[str, bytes]:
@@ -593,7 +609,7 @@ def two_clips(folder: Path) -> tuple[Path, dict]:
     run(root)
     checks = {}
     edit.word(root, "clip01", 1, "Wynn.")
-    checks["a caption fix is saved"] = live(root)["caption"], ""
+    checks["a caption fix is saved"] = live(root)["caption"], shown(root, "caption")
     edit.text(root, "clip01", "x", COPY)
     pipeline.rate(root, "clip01", "post", "my favorite")
     edit.text(root, "clip02", "x", "Leave this alone.")
@@ -610,7 +626,7 @@ def retitled(folder: Path) -> dict:
     root, _ = two_clips(folder)
     edit.text(root, "clip01", "hook", "New hook")
     now = live(root)
-    return {f"a new hook keeps the {k}": (now[k], "") for k in ("caption", "copy", "rating")}
+    return {f"a new hook keeps the {k}": (now[k], shown(root, k)) for k in ("caption", "copy", "rating")}
 
 
 def trimmed_roughly(folder: Path) -> dict:
@@ -631,12 +647,14 @@ def _lost(have: dict[str, bool]) -> str:
 def recut(folder: Path) -> dict:
     root, checks = two_clips(folder)
     before, cuts = other_clip(root), CUTS[_key(root / "clip01")]
-    (root / "clip01" / "cams.json").write_text("{", encoding="utf-8")                # a file torn by a crash: clip 1 is cut again
+    (root / "clip01" / "cams.json").write_text("{", encoding="utf-8")                # a crash tore one file and lost the cut
+    (root / "clip01" / "cut.mp4").unlink()
     run(root)
     now = live(root)
-    checks["the torn clip is cut again"] = CUTS[_key(root / "clip01")] == cuts + 1, f"{CUTS[_key(root / 'clip01')] - cuts} new cuts"
+    again = CUTS[_key(root / "clip01")] - cuts
+    checks["the torn clip is cut again"] = again > 0 and not stopped(root), stopped(root) or f"{again} new cuts"
     for key in MINE:
-        checks[f"a re-cut keeps the {key}"] = now[key], ""
+        checks[f"a re-cut keeps the {key}"] = now[key], shown(root, key)
     checks["a re-cut leaves the other clip alone"] = other_clip(root) == before, ""
     return checks
 
@@ -660,7 +678,7 @@ class Killed(BaseException):
 
 @contextmanager
 def killed_at(step: int):
-    """The power goes at the ``step``th change to the disk: that one and everything after it never happens."""
+    """The power goes at the ``step``th rename, delete or new folder: that one and every later one never happens."""
     seen = [0]
 
     def dying(real):
@@ -675,7 +693,7 @@ def killed_at(step: int):
 
 
 def trimmed(folder: Path) -> dict:
-    """Trim clip 1, then do it again with the power cut at every step in turn."""
+    """Trim clip 1, then do it again with the power cut at each rename, delete and new folder in turn."""
     root, checks = two_clips(folder / "made")
     before = other_clip(root)
 
@@ -693,15 +711,15 @@ def trimmed(folder: Path) -> dict:
         new = [f"wrong bounds {m['start']}-{m['end']}"] if not (4.5 < m["start"] <= 5 and 9 <= m["end"] < 9.5) else []
         if stopped(there) or [w["w"] for w in pipeline._read(there / "clip01" / "words.json")["words"]] != ["They", "cheer."]:
             new.append(stopped(there) or "wrong words")
-        new += [f"the old {k} is on the new clip" for k, there_too in now.items() if there_too]
+        new += [f"the old {k} is on the new clip" for k, there_too in {**now, "rating": rating(there)}.items() if there_too]
         new += ["the other clip changed"] if other_clip(there) != before else []
         # An old version is whichever folder has the edited copy. Everything else must be in that same folder.
         olds = []
         for post in there.rglob("post.json"):
             if post.parent != there / "clip01" and "clip02" not in post.parts:
                 d = post.parent
-                rating = next((json.loads(p.read_text(encoding="utf-8")) for p in d.rglob("rating*.json")), {})
-                olds.append(mine(d, next((p.parent for p in d.rglob("clip01-*.json")), d), rating.get("clip01") or rating))
+                kept_rating = next((json.loads(p.read_text(encoding="utf-8")) for p in d.rglob("rating*.json")), {})
+                olds.append(mine(d, next((p.parent for p in d.rglob("clip01-*.json")), d), kept_rating.get("clip01") or kept_rating))
         best = max(olds, key=lambda x: sum(x.values()), default=dict.fromkeys(MINE, False))
         kept = {p.relative_to(there).as_posix(): p.read_bytes() for p in there.rglob("*") if p.is_file() and "versions" in p.parts}
         return new, _lost(best) or ("the old version changed" if kept != saved else "")
@@ -710,14 +728,16 @@ def trimmed(folder: Path) -> dict:
     new, old = look(plain)
     checks["a trim makes the new clip"] = not new, "; ".join(new)
     checks["a trim keeps the old version whole"] = not old, old
+    counted = copy("count")
     with killed_at(10 ** 9) as seen:
-        pipeline.trim(copy("count"), "clip01", 5, 9)
+        pipeline.trim(counted, "clip01", 5, 9)
     news, olds = Counter(), Counter()
     for step in range(1, seen[0] + 1):
         there = copy(f"step{step}")
         try:
             with killed_at(step):
                 pipeline.trim(there, "clip01", 5, 9)
+            news["the trim was not interrupted"] += 1
         except Killed:
             pass
         run(there)
@@ -746,6 +766,10 @@ def played(root: Path) -> str:
     return stopped(root) or "plays " + " ".join(w["w"] for w in pipeline._read(root / "clip01" / "words.json")["words"])
 
 
+PICKS = re.compile("plays i really love the spacewalk training we do and i've been helping out a little bit with the next generation space "
+                   "suit that we'll wear on the next moonwalk the exploration emu or xemu( anne| and)?( and)? kayla this has been so fun")
+
+
 def older(folder: Path) -> dict:
     checks = {}
     for turn in ("first", "second"):
@@ -762,7 +786,8 @@ def older(folder: Path) -> dict:
     shutil.rmtree(root)
     root = open_old(folder, "film", scout=json.loads((HISTORY / "film-answer.json").read_text(encoding="utf-8")))
     run(root)
-    checks["an older film with its saved answer plays the picks"] = played(root).startswith("plays I really love"), played(root)[:60]
+    got = played(root)                                           # the name both passes misheard is real-opening's to judge
+    checks["an older film with its saved answer plays the picks"] = bool(PICKS.fullmatch(" ".join(map(plainly, got.split())))), got
     return checks
 
 
@@ -770,17 +795,23 @@ def rated_early(folder: Path) -> dict:
     root = project(folder / "early", _media(folder), [{"hook": "Hook", "start": 0, "end": 4}], SAID, TIMED)
     pipeline.rate(root, "clip01", "post", "my favorite")
     pipeline.redo(root, "scout")
-    return {"a new scout does not inherit an old rating": (not (pipeline._read(root / "ratings.json") or {}).get("clip01"), "")}
+    return {"a new scout does not inherit an old rating": (not rating(root), shown(root, "rating"))}
+
+
+STORIES = (recut, retitled, only_the_other, trimmed, trimmed_roughly, older, rated_early)
 
 
 def histories(folder: Path) -> dict[str, tuple[bool, str]]:
     out = {}
-    for story in (recut, retitled, only_the_other, trimmed, trimmed_roughly, older, rated_early):
+    for story in STORIES:
         (folder / story.__name__).mkdir(parents=True)
+        FAILED.clear()
         try:
             out |= story(folder / story.__name__)
         except Exception as exc:                                                  # one broken story does not hide the others
-            out[f"{story.__name__} finishes"] = False, repr(exc)[:200]
+            FAILED.append(exc)
+        bad = [x for x in FAILED if not (story is older and isinstance(x, FactoryError))]          # an older film may refuse
+        out[f"nothing fails on the way: {story.__name__}"] = not bad, "; ".join(dict.fromkeys(map(repr, bad)))[:200]
     return out
 
 
@@ -814,7 +845,7 @@ def main() -> int:
     args = ap.parse_args()
 
     def show(verdict, name, why):
-        print(f"{verdict:8} {name:66} {why[:260]}")
+        print(f"{verdict:8} {name:66} {why[:600]}")
 
     def told(why):
         return "; ".join(f"{a}: {b}" for a, b in why)
