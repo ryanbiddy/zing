@@ -48,11 +48,11 @@ def cams(tmp_path, monkeypatch):
     monkeypatch.setattr(cut, "burned_caption_top", lambda d: None)
     (tmp_path / "frames").mkdir()
 
-    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None, talking=None, right=RIGHT, hand_at=HAND):
+    def make(left_shirt, right_shirt, turned=(), hand=(), left=LEFT, walk=None, talking=None, right=RIGHT, hand_at=HAND, missed=(), frames=270):
         """Two seconds close on someone in red, then seven of a wide shot: the left face smiles, the right one talks."""
         at.update(left=left or LEFT, right=right, hand=hand_at)
         talking = walk is None if talking is None else talking
-        for i in range(270):
+        for i in range(frames):
             img, beat = np.full((180, 320, 3), 90, dtype=np.uint8), i//2 % 2
             if i < 60:
                 img[:10, :10] = 255
@@ -61,7 +61,7 @@ def cams(tmp_path, monkeypatch):
                 place = left if walk is None else (walk(i), *left[1:])
                 if place:
                     draw(img, place, left_shirt, 80 + 40*beat)
-                    img[:10, 190:210] = place[0]
+                    img[:10, 190:210] = 0 if i in missed else place[0]
                 else:
                     img[:10, 190:210] = 0
                 draw(img, at["right"], right_shirt, 80 + 56*beat*talking)
@@ -124,3 +124,48 @@ def test_a_guest_seen_before_the_talker_does_not_take_the_camera(cams):
     """The talker is turned away as the shot starts, and the guest then leans back in their chair."""
     got = cams(GREEN, BLUE, turned=range(60, 75), walk=lambda i: 80 if i < 75 else 50, talking=True)
     assert {c["cx"] for c in got} == {(RIGHT[0] + RIGHT[2]/2)/320}
+
+
+def talker(c, right=RIGHT):
+    return c["cx"] == (right[0] + right[2]/2)/320
+
+
+def test_a_speaker_who_takes_big_steps_is_followed(cams):
+    got = cams(RED, BLUE, left=(50, 40, 18, 18), right=(230, 40, 18, 18), walk=lambda i: 40 + min(120, max(0, (i-165)*28//15)))
+    assert got[0]["cx"] == 49/320 and got[-1]["cx"] == pytest.approx(169/320, abs=.05)
+
+
+def test_a_hand_does_not_stand_in_for_a_guest_who_is_missed(cams):
+    assert all(map(talker, cams(GREEN, BLUE, hand=range(155, 175), hand_at=(160, 80, 31, 31), missed=range(155, 175))))
+
+
+def test_a_talker_missed_in_a_few_frames_keeps_the_camera(cams):
+    assert all(map(talker, cams(GREEN, RED, turned=[81, 122, 206])))
+
+
+def test_people_dressed_alike_are_told_apart_by_place(cams):
+    beside = (RIGHT[0] - 44, 40, 32, 32)
+    assert all(map(talker, cams(GREEN, GREEN, left=beside, turned=range(190, 215))))
+    assert all(map(talker, cams(GREEN, GREEN, turned=range(170, 230))))
+
+
+def test_a_walker_whose_clothes_are_out_of_the_picture_is_followed_by_place(cams):
+    low = (50, 140, 32, 32)
+    got = cams(RED, BLUE, left=low, right=(230, 140, 32, 32), walk=lambda i: 20 + (i-60)*130//210, talking=False)
+    assert got[0]["cx"] == pytest.approx(36/320, abs=.03) and got[-1]["cx"] > .3
+
+
+@pytest.mark.parametrize("frames,hand", [(105, range(78, 87)), (120, range(86, 95))])
+def test_a_hand_in_a_short_shot_is_not_a_speaker(cams, frames, hand):
+    assert all(map(talker, cams(GREEN, BLUE, hand=hand, frames=frames)))
+
+
+def test_a_speaker_alone_in_a_tile_keeps_the_tile(cams, monkeypatch):
+    """The other one was hardly ever found, so nobody else is left to say where the tiles are."""
+    monkeypatch.setattr(cut, "_grid_tiles", lambda images, faces: [[0, 0, .5, 1], [.5, 0, 1, 1]] if len(faces) > 1 else [])
+    got = cams(GREEN, BLUE, missed=[i for i in range(60, 270) if not 160 <= i < 172])
+    assert got and all(talker(c) and c["tile"] == [.5, 0, 1, 1] for c in got)
+
+
+def test_nothing_private_is_saved(cams):
+    assert not {"heads", "others"} & {k for c in cams(GREEN, BLUE) for k in c}

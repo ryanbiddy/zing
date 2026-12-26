@@ -6,6 +6,7 @@ long demo).
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -395,14 +396,29 @@ def cams(d: Path) -> dict:
     def apart(f, g):                                # how far two faces are from each other, in heads
         return max(abs(f[0]+f[2]/2 - g[0]-g[2]/2), abs(f[1]+f[3]/2 - g[1]-g[3]/2)) / max(f[3], g[3])
 
-    def same(f, last, heads):                       # the followed head (first of heads) a moment later, not a neighbour's
-        if last is None:                            # not seen yet in this shot: they may have come from further off
-            return all(apart(f, heads[0]) <= apart(f, g) for g in heads[1:])
-        return apart(f, last) <= 1.5 and not any(apart(f, g) <= .75 and apart(f, g) < apart(f, last) for g in heads[1:])
+    def colours(img, f):                            # what is worn under a face, or None when too little of it shows
+        x, y, w, h = f
+        H_, W_ = img.shape[:2]
+        wide = min(W_, x + int(w*1.6)) - max(0, x - int(w*.6))
+        return torso(img, f) if wide * (min(H_, y + h*3) - y - h*1.3) >= .3 * (w*2.2 * h*1.7) else None
 
-    def seen_in(f, faces, found):                   # is this face there at another moment, too?
-        return len(found) >= len(faces) or any(     # as many people: someone only moved
-            apart(f, g) <= 1.5 and all(apart(f, g) <= apart(other, g) for other in faces) for g in found)
+    def alike(p, q):
+        return None if p is None or q is None else cv2.compareHist(p, q, cv2.HISTCMP_CORREL)
+
+    def whose(g, worn, heads, gap):
+        """Which of the heads [(place, colours)] a face found `gap` seconds from those places is, or None. Place decides.
+        Clothes settle it when they clearly say someone else, or find a person who has moved further than a head turns."""
+        far = [apart(g, place) for place, _ in heads]
+        near = min(range(len(heads)), key=far.__getitem__)
+        like = [alike(worn, c) for _, c in heads]
+        best = max(range(len(heads)), key=lambda i: -2 if like[i] is None else like[i])
+        sure = (like[best] or 0) >= .5 and far[best] <= 1.5 + 8*gap and all(
+            v is None or like[best] - v >= .3 for i, v in enumerate(like) if i != best)
+        if far[near] > 1.5:
+            return best if sure else None
+        if sure and best != near and like[near] is not None:
+            return best
+        return near if far[near] <= .75 or like[near] is None or like[near] >= .5 else None
 
     out, wides, ident = [], [], []
     for a, b in zip(bounds, bounds[1:]):
@@ -447,11 +463,26 @@ def cams(d: Path) -> dict:
         if len(faces) < 2 or b - a < 1.0:
             out.append(cam)
             continue
-        around = [frame(a + (b-a)*frac) for frac in (.1, .3, .7, .9)]
-        seen = [faces_in(other, .04) for other in around]        # a hand taken for a face is gone again a moment later
-        steady = [f for f in faces if sum(seen_in(f, faces, found) for found in seen) >= 2]
-        faces = steady or faces
         tiles = _grid_tiles([frame(a + (b-a)*frac) for frac in (.3, .5, .7)], faces)
+
+        def tile_of(f):
+            u, v = (f[0]+f[2]/2)/Wd, (f[1]+f[3]/2)/H
+            return next((i for i, (l, top, r, low) in enumerate(tiles) if l <= u <= r and top <= v <= low), None)
+
+        heads = [(f, colours(img, f)) for f in faces]
+        times = [[] for _ in faces]                 # when each is seen again; a hand taken for a face is soon gone
+        for k in range(12):
+            at = a + (b-a)*(k+.5)/12
+            other, found = frame(at), set()
+            for g in faces_in(other, .04):
+                here = [i for i, f in enumerate(faces) if tile_of(f) == tile_of(g)]
+                who = whose(g, colours(other, g), [heads[i] for i in here], abs(at-(a+b)/2)) if here else None
+                if who is not None:
+                    found.add(here[who])
+            for i in found:
+                times[i].append(at)
+        steady = [f for f, at in zip(faces, times) if len(at) >= 3 and at[-1]-at[0] >= .5]
+        faces = steady or faces
         windows, t = [], a
         while t < b - 0.2:
             te = min(b, t + 1.5)
@@ -490,7 +521,7 @@ def cams(d: Path) -> dict:
             x, y, w, h = faces[s["face"]]
             cam = {"from": s["from"], "to": s["to"], "mode": "face", "wide": True,
                    "cx": (x + w / 2) / Wd, "cy": (y + h / 2) / H, "fh": h / H,
-                   "heads": [faces[s["face"]]] + [f for q, f in enumerate(faces) if q != s["face"]]}
+                   "heads": sorted((o for o in heads if tile_of(o[0]) == tile_of((x, y, w, h))), key=lambda o: o[0] != (x, y, w, h))}
             for tile in tiles:
                 if tile[0] <= x/Wd and tile[1] <= y/H and tile[2] >= (x+w)/Wd and tile[3] >= (y+h)/H:
                     cam["tile"] = tile
@@ -508,23 +539,32 @@ def cams(d: Path) -> dict:
                 segments.append(cam)
                 continue
             current, pending, previous = dict(cam), None, (cam["cx"], cam["cy"])
-            last = None
-            samples, t = [], max(a, cam["from"])
-            while t < cam["to"]:
-                faces = faces_in(frame(t), .04)
+            samples, heads, middle = [], cam.get("heads"), (a+b)/2
+            start = max(a, cam["from"])
+            times = [start + .5*i for i in range(math.ceil((cam["to"]-start)*2 - 1e-9))]
+            # with several people in view, forward from the frame that says who is who, then back from it
+            split = next((i for i, t in enumerate(times) if t >= middle), len(times)) if heads else 0
+            for i, t in enumerate(times[split:] + times[:split][::-1]):
+                if heads and i in (0, len(times)-split):
+                    last, seen = heads[0][0], middle
+                img = frame(t)
+                faces = faces_in(img, .04)
                 tile = cam.get("tile", [0, 0, 1, 1])
                 faces = [f for f in faces if tile[0] <= (f[0]+f[2]/2)/Wd <= tile[2]
                          and tile[1] <= (f[1]+f[3]/2)/H <= tile[3]]
-                if cam.get("wide"):                 # with several people in view, the next face over is not the same person
-                    faces = [f for f in faces if same(f, last, cam["heads"])]
+                if heads:                           # with several people in view, the next face over is not the same person
+                    now = [(last, heads[0][1]), *heads[1:]]
+                    faces = [f for f in faces if whose(f, colours(img, f), now, abs(t-seen)) == 0]
+                    previous = ((last[0]+last[2]/2)/Wd, (last[1]+last[3]/2)/H)
                 if faces:
                     x, y, w, h = last = min(faces, key=lambda f: ((f[0]+f[2]/2)/Wd-previous[0])**2
                                                                + ((f[1]+f[3]/2)/H-previous[1])**2)
+                    seen = t
                     previous = ((x+w/2)/Wd, (y+h/2)/H)
                     samples.append((t, *previous, h/H))
                 else:
                     samples.append((t, None, None, None))
-                t += .5
+            samples.sort(key=lambda s: s[0])
             valid = [s for s in samples if s[1] is not None]
             if valid:
                 current.update(cx=valid[0][1], cy=valid[0][2], fh=valid[0][3])
