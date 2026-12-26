@@ -414,19 +414,20 @@ def test_random_scenes_keep_every_title_off_every_face(look, shape):
             for face in s["faces"]:
                 assert not hit(s["title"], face), (seed, s["t"], s["title"], face)
         assert len({json.dumps(s["title"]) for s in up}) <= 1, seed
-        if up or strip:
+        planned, window = scene(value, "console.log(JSON.stringify(STYLE ? [headlineLayout().strip ? 9 : headlineLayout().until, HEADLINE_UNTIL] : [pillPlace().until, D.hookUntil]));")
+        if planned >= window:
             continue
         low, high, w, h, left, hold, blocks = scene(value, """
           const S = STYLE ? headlineShape(.7) : null, tall = ASPECT === '9x16', k = SH9/1920;
           const w = S ? S.width : 900, h = S ? S.height+S.above : 60;
-          const until = Math.min(STYLE ? HEADLINE_UNTIL : D.hookUntil, D.duration), all = [];
-          for (let f=0; f<until*30-1e-6; f++) { const t = f/30, shot = shotAt(t), G = geometry(shot.layout), now = STYLE ? null : captionState(t);
-            all.push(!STYLE && (G.hook !== 'pill' || now.Q) ? null : forTitle(inTheWay(t, shot, G), STYLE ? captionBlock(t) : null).hard); }
+          const all = STYLE ? [] : pillFrames(h).frames.map(at => at && at.hard);
+          for (let f=0; STYLE && f<Math.min(HEADLINE_UNTIL, D.duration)*30-1e-6; f++) { const t = f/30, shot = shotAt(t);
+            all.push(forTitle(inTheWay(t, shot, geometry(shot.layout)), captionBlock(t)).hard); }
           console.log(JSON.stringify([tall ? 150 : 40*lookScale(), tall ? 1440 : SH9-40*lookScale(), w, h, STYLE ? 72*SW/1080 : 90, readTime(headlineText()), all]));
         """)
         if not any(blocks):
             continue
-        need = blocks[:math.ceil(hold*30)]
+        need = blocks[:max(round(planned*30)+1, math.ceil(hold*30))]      # what a longer stay would have had to clear
         for y in range(math.ceil(low), int(high-h), 6):
             for x in range(math.ceil(left), int(W-left-w), 6):
                 r = [x, y, x+w, y+h]
@@ -447,3 +448,33 @@ def test_newsroom_looks_past_the_title_only_until_its_strip_cannot_stay(tmp_path
     assert 400 <= len(got) == len(looked) < 600
     assert len(render.title_faces(tmp_path, 5.5, 1800, 60, render.under_strip([1920, 1080], [{**shots[0], "layout": "split"}]))) == 1800
     assert len(render.title_faces(tmp_path, 5.5, 1800)) == 165
+
+
+def test_title_stays_as_long_as_a_narrow_gap_allows():
+    """The gap is too narrow for the grid and closes at four seconds. The grid alone gives up at two."""
+    case = dict(src=(1080, 1080), cams=NOBODY["cams"], faces=lambda t: [] if t < 2 else
+                [[0, 0, .3211, 1], [.5012, 0, 1, 1]] if t < 4 else [[0, 0, 1, 1]])
+    up = check(scene(clip(case, "1x1", title="Moon"), SEEN))
+    assert len(up) == 120
+
+
+@pytest.mark.parametrize("shape", ["1x1", "4x5"])
+def test_hook_pill_stays_off_a_page_shown_whole(shape):
+    value = clip(NOBODY, shape, "zing", title="Moon", visuals={"v1": {"src": "v.jpg", "w": 1080, "h": 900, "fit": "contain", "page": True, "credit": "NASA"}})
+    value.update(hookUntil=3, shots=[{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}])
+    page = scene(value, "const s = shotAt(1), b = visualBox(geometry(s.layout), s, true); console.log(JSON.stringify([b.y0, b.y1]));")
+    y, end = scene(value, "const at = pillPlace(); console.log(JSON.stringify([[at.y, at.y+$('pill').offsetHeight*at.shrink], at.until]));")
+    assert end in (0, 3) and (not end or y[1] <= page[0] or y[0] >= page[1])
+
+
+def test_hook_pill_stays_off_the_credit_of_a_picture_behind_the_speaker():
+    value = clip(NOBODY, "1x1", "zing", title="Moon", mattesDir="matte", visuals={
+        "v1": {"src": "v.jpg", "w": 1080, "h": 900, "credit": "Photo by the National Aeronautics and Space Administration, Johnson Space Center"}})
+    value.update(hookUntil=3, shots=[{"from": 0, "to": 8, "idx": 0, "layout": "front", "visual": "v1"}])
+    title, credit, end = scene(value, """
+      await window.seek(1);
+      const p = $('pill'), w = p.firstChild.offsetWidth, x = SW/2+(parseFloat(p.style.left) || 0), y = parseFloat($('credit').style.top), at = pillPlace();
+      console.log(JSON.stringify([[x-w/2, parseFloat(p.style.top), x+w/2, parseFloat(p.style.top)+p.offsetHeight],
+        [SW-18-textWidth(D.visuals.v1.credit, 18, 'Inter', 600)-24, y, SW-18, y+32], at.until]));
+    """)
+    assert end == 3 and not hit(title, credit)
