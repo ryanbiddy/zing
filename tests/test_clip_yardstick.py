@@ -18,20 +18,22 @@ import pytest
 
 CASES = yard.sound_cases()
 
-# case -> what is wrong with it today, and why
+NEXT = "thank you so much for coming on the podcast today and describing the inside experience."       # the line after the pick
+# case -> everything that is wrong with it today (see yard.gist), and why
 KNOWN_SOUND = {
-    "touching": ({"stray"}, "the 50 ms kept on each side of a clip plays the neighbours"),
-    "short-after": ({"caption text"}, "a word that ends within 0.35 s after the clip is captioned, though it is not heard"),
-    "14-pauses": ({"caption time"}, "each join in a cut adds up to one frame, and captions do not know"),
-    "29-pauses": ({"caption time"}, "each join in a cut adds up to one frame, and captions do not know"),
-    "late-line": ({"missing", "cut short", "caption text"}, "a line's written start is trusted over the word times"),
-    "long-line": ({"stray", "caption text"}, "a line's written end is trusted over the word times"),
-    "ghost-word": ({"caption text"}, "a word only the careful pass wrote is captioned over silence"),
-    "both-misheard": ({"missing", "cut short", "caption text"}, "a repeated \"and\" is dropped as filler; here it is a name"),
-    "real-opening": ({"missing", "cut short", "stray", "caption text"}, "the same with a real talk, and the clip runs on into the next line"),
-    "quiet-tail": ({"cut short"}, "0.3 s below -32 dB is taken out as a pause, even inside a word"),
-    "film-touching": ({"stray"}, "the time kept around each part of a film plays the neighbours"),
-    "render-look": ({"cut short"}, "packs with an end card start the fade 150 ms before the last word ends"),
+    "touching": ({"stray Before., a sliver", "stray After., a sliver"}, "the 50 ms kept on each side of a clip plays the neighbours"),
+    "short-after": ({"caption text: We went home. No."}, "a word that ends within 0.35 s after the clip is captioned, though it is not heard"),
+    "14-pauses": ({"caption time: early by less than 0.25 s"}, "each join in a cut adds up to one frame, and captions do not know"),
+    "29-pauses": ({"caption time: early by less than 0.25 s"}, "each join in a cut adds up to one frame, and captions do not know"),
+    "late-line": ({"missing I", "cut short really, less than half left", "caption text: love it."}, "a line's written start is trusted over the word times"),
+    "long-line": ({"stray Thanks", "stray all.", "caption text: We won today Thanks all."}, "a line's written end is trusted over the word times"),
+    "ghost-word": ({"caption text: We like that stuff That's."}, "a word only the careful pass wrote is captioned over silence"),
+    "both-misheard": ({"missing Anne", "cut short and, less than half left", "caption text: Kayla, this was fun."}, "a repeated \"and\" is dropped as filler; here it is a name"),
+    "real-opening": ({"missing Anne", "cut short and, less than half left", *(f"stray {w}" for w in NEXT.split()),
+                      f"caption text: kayla this has been so fun {NEXT} This"}, "the same with a real talk, and the clip runs on into the next line"),
+    "quiet-tail": ({"cut short disagree., less than half left"}, "0.3 s below -32 dB is taken out as a pause, even inside a word"),
+    "film-touching": ({"stray One., a sliver", "stray Two., a sliver", "stray Three., a sliver", "stray Four., a sliver"}, "the time kept around each part of a film plays the neighbours"),
+    "render-look": ({"cut short w2., more than half left"}, "packs with an end card start the fade 150 ms before the last word ends"),
 }
 
 HOLDS = [f"hold {a} {b}" for x, y in yard.HOLD for a, b in ((x, y), (y, x))]
@@ -51,14 +53,17 @@ CHECKS = [
 MOVED = "the moved cut points were saved over the picked ones, and they are trusted without asking for the picks again"
 APART = "the two passes are compared only for a supplied transcript, and only for how many words they share"
 LOST = "lost: caption, copy, rating, plan answer, copy answer"
-SNAPPED = "plays love the spacewalk training .*"
-KNOWN = {                                       # check -> (what happens instead, as a pattern; why)
+SNAPPED = re.escape("plays love the spacewalk training we do, and I've been helping out a little bit with the next generation space suit "
+                    "that we'll wear on the next moonwalk, the Exploration EMU or XEMU. kayla this has been so fun " + NEXT + " This")
+KNOWN = {                                       # check -> (all that happens instead, as a pattern; why)
     **{f"hold {a} {b}": (re.escape(f"plays {b!r}"), APART) for x, y in yard.HOLD for a, b in ((x, y), (y, x))},
     "hold No. only in the transcript": ("plays 'We won.'", APART),
     "a re-cut keeps the caption": ("plays We win.", "a new cut deletes word-fixes.json"),
     "a new hook keeps the copy": ("post: It was a big Wynn.", "caption fixes are made again in the post, over what the person wrote there afterward"),
     "a trim keeps the old version whole": (LOST, "a trim deletes the clip's folder, answers and rating"),
     "an interrupted trim keeps the old version whole": (rf"(\d+) of \1 steps: {{'{LOST}': \1}}", "a trim deletes the clip's folder, answers and rating"),
+    "nothing fails on the way: trimmed": (r"TypeError\(\"'NoneType' object is not subscriptable\"\)",
+                                          "a trim cut off after it deleted words.json leaves cams.json, and the clip crashes on every later run"),
     "an older film whose picks are gone stops, first run": (SNAPPED, MOVED),
     "an older film whose picks are gone stops, second run": (SNAPPED, MOVED),
     "an older film with its saved answer plays the picks": (SNAPPED, MOVED),
@@ -102,9 +107,9 @@ def test_the_file_plays_the_picked_words(listened, name):
     if name not in KNOWN_SOUND:
         assert verdict != "wrong", why
         return
-    kinds, reason = KNOWN_SOUND[name]
+    known, reason = KNOWN_SOUND[name]
     assert verdict == "wrong", f"{name} is now {verdict}: take it out of KNOWN_SOUND ({reason})"
-    assert {kind for kind, _ in why} == kinds, f"{name} is wrong in a new way: {why}"
+    assert yard.gist(why) == known, f"{name} is wrong in a new way: {why}"
 
 
 @pytest.mark.ffmpeg

@@ -365,13 +365,18 @@ def answer(root: Path, clip: str, **copy) -> None:
 
 
 def stopped(root: Path, i: int = 1) -> str | None:
-    """Why there is no clip, or None. Anything but Zing's own message is a crash, not a refusal."""
-    if (root / f"clip{i:02d}" / "cut.mp4").is_file():
-        return None
-    m, crash = pipeline.load_moments(root)["moments"][i - 1], CRASHES.get(f"{_key(root)}{i}")
-    if m.get("timing_error") or isinstance(crash, FactoryError) and str(crash).strip():
-        return "refused: " + (m.get("timing_error") or str(crash))
-    return f"crashed: {crash!r}"
+    """Why the clip is not done, or None. What went wrong comes first: a file on disk never outranks it.
+
+    Only Zing's own message, given before anything was cut, is a refusal."""
+    failure, made = CRASHES.get(f"{_key(root)}{i}"), (root / f"clip{i:02d}" / "cut.mp4").is_file()
+    held = pipeline.load_moments(root)["moments"][i - 1].get("timing_error")
+    if failure and not isinstance(failure, (NeedsAnswer, FactoryError)):
+        return f"crashed: {failure!r}"
+    if made and isinstance(failure, FactoryError):
+        return f"failed after the cut: {failure}"
+    if held or isinstance(failure, FactoryError) and str(failure).strip():
+        return f"refused: {held or failure}"
+    return None if made else f"no clip and no reason: {failure!r}"
 
 
 # ------------------------------------------------------------------------------------------------------------- the verdict
@@ -437,6 +442,22 @@ def judge_clip(case: Case, file: Path, captions: list[dict], *, picture=True) ->
     return bad
 
 
+def gist(why: list[tuple[str, str]]) -> set[str]:
+    """All that is wrong, with sizes in words: the exact numbers differ a little between FFmpeg versions."""
+    def say(kind, detail):
+        if kind == "caption text":
+            return f"{kind}: {detail}"
+        said, numbers = " ".join([kind, *re.findall(r'"(.*?)"', detail)]), [float(x) for x in re.findall(r"[\d.]*\d", re.sub(r'".*?"', "", detail))]
+        if kind == "stray":
+            return said + (", a sliver" if numbers[0] < 80 else "")
+        if kind == "cut short":
+            return said + (", less than half left" if numbers[0] < numbers[1] / 2 else ", more than half left")
+        if kind == "caption time":                                  # which word is worst is a matter of a millisecond
+            return f"{kind}: {'early' if 'early' in detail else 'late'} by {'less' if numbers[0] < 250 else 'more'} than 0.25 s"
+        return said
+    return {say(*x) for x in why}
+
+
 def try_case(case: Case, folder: Path, *, broken: str | None = None, page=False) -> tuple[str, list[tuple[str, str]]]:
     """(right, refused or wrong; why)"""
     folder.mkdir(parents=True, exist_ok=True)
@@ -457,6 +478,8 @@ def try_case(case: Case, folder: Path, *, broken: str | None = None, page=False)
     else:
         answer(root, "clip01")
         run(root)
+        if why := stopped(root):
+            return "wrong", [("no clip", why)]
         file = d / f"clip{render.suffix('9x16', case.pack)}.mp4"
         if page and file.is_file():
             return ("wrong" if (bad := judge_page(case, d, file)) else "right"), bad
@@ -677,9 +700,16 @@ class Killed(BaseException):
 
 
 @contextmanager
-def killed_at(step: int):
-    """The power goes at the ``step``th rename, delete or new folder: that one and every later one never happens."""
-    seen = [0]
+def killed_at(step: int, backwards=False):
+    """The power goes at the ``step``th rename, delete or new folder: that one and every later one never happens.
+
+    A folder is read by name, or ``backwards``. Each system has its own order, and it decides which files are left."""
+    seen, scan = [0], os.scandir
+
+    @contextmanager
+    def ordered(*args):
+        with scan(*args) as found:
+            yield iter(sorted(found, key=lambda x: x.name, reverse=backwards))
 
     def dying(real):
         def call(*args, **kwargs):
@@ -688,7 +718,7 @@ def killed_at(step: int):
                 raise Killed
             return real(*args, **kwargs)
         return call
-    with patch.multiple(os, **{name: dying(getattr(os, name)) for name in ("replace", "rename", "unlink", "remove", "rmdir", "mkdir")}):
+    with patch.object(os, "scandir", ordered), patch.multiple(os, **{name: dying(getattr(os, name)) for name in ("replace", "rename", "unlink", "remove", "rmdir", "mkdir")}):
         yield seen
 
 
@@ -702,11 +732,11 @@ def trimmed(folder: Path) -> dict:
         shutil.copytree(root, there)
         return there
 
-    def look(there):
-        """After a trim and two more runs: what is wrong with the new clip, and with the old version of it."""
+    def look(there, runs=1):
+        """After a trim and ``runs`` more runs: what is wrong with the new clip, and with the old version of it."""
         saved = {p.relative_to(there).as_posix(): p.read_bytes() for p in there.rglob("*") if p.is_file() and "versions" in p.parts}
-        run(there)
-        run(there)
+        for _ in range(runs):
+            run(there)
         m, now = pipeline.load_moments(there)["moments"][0], live(there)
         new = [f"wrong bounds {m['start']}-{m['end']}"] if not (4.5 < m["start"] <= 5 and 9 <= m["end"] < 9.5) else []
         if stopped(there) or [w["w"] for w in pipeline._read(there / "clip01" / "words.json")["words"]] != ["They", "cheer."]:
@@ -725,28 +755,30 @@ def trimmed(folder: Path) -> dict:
         return new, _lost(best) or ("the old version changed" if kept != saved else "")
     plain = copy("plain")
     pipeline.trim(plain, "clip01", 5, 9)
-    new, old = look(plain)
+    new, old = look(plain, runs=2)
     checks["a trim makes the new clip"] = not new, "; ".join(new)
     checks["a trim keeps the old version whole"] = not old, old
-    counted = copy("count")
-    with killed_at(10 ** 9) as seen:
-        pipeline.trim(counted, "clip01", 5, 9)
-    news, olds = Counter(), Counter()
-    for step in range(1, seen[0] + 1):
-        there = copy(f"step{step}")
-        try:
-            with killed_at(step):
-                pipeline.trim(there, "clip01", 5, 9)
-            news["the trim was not interrupted"] += 1
-        except Killed:
-            pass
-        run(there)
-        pipeline.trim(there, "clip01", 5, 9)
-        new, old = look(there)
-        news.update(new)
-        olds.update([old] if old else [])
-    checks["an interrupted trim still ends in the new clip"] = not news, f"{sum(news.values())} of {seen[0]} steps: {dict(news)}" if news else ""
-    checks["an interrupted trim keeps the old version whole"] = not olds, f"{sum(olds.values())} of {seen[0]} steps: {dict(olds)}" if olds else ""
+    news, olds, count = Counter(), Counter(), 0
+    for backwards in (False, True):
+        counted = copy(f"count{backwards}")
+        with killed_at(10 ** 9, backwards) as seen:
+            pipeline.trim(counted, "clip01", 5, 9)
+        count += seen[0]
+        for step in range(1, seen[0] + 1):
+            there = copy(f"step{step}{backwards}")
+            try:
+                with killed_at(step, backwards):
+                    pipeline.trim(there, "clip01", 5, 9)
+                news["the trim was not interrupted"] += 1
+            except Killed:
+                pass
+            run(there)
+            pipeline.trim(there, "clip01", 5, 9)
+            new, old = look(there)
+            news.update(new)
+            olds.update([old] if old else [])
+    checks["an interrupted trim still ends in the new clip"] = not news, f"{sum(news.values())} of {count} steps: {dict(news)}" if news else ""
+    checks["an interrupted trim keeps the old version whole"] = not olds, f"{sum(olds.values())} of {count} steps: {dict(olds)}" if olds else ""
     return checks
 
 
@@ -782,7 +814,7 @@ def older(folder: Path) -> dict:
     for turn in ("first", "second"):
         run(root)
         got = played(root)
-        checks[f"an older film whose picks are gone stops, {turn} run"] = got.startswith("refused"), got[:60]
+        checks[f"an older film whose picks are gone stops, {turn} run"] = got.startswith("refused"), got
     shutil.rmtree(root)
     root = open_old(folder, "film", scout=json.loads((HISTORY / "film-answer.json").read_text(encoding="utf-8")))
     run(root)
