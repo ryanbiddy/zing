@@ -236,6 +236,7 @@ def test_longer_closing_shots_and_text_keep_their_camera(clip, tail):
 
 @pytest.mark.parametrize("shape", render.SHAPES)
 @pytest.mark.parametrize("uhd", [False, True])
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_encode_has_a_social_quality_target_and_keeps_uhd(clip, monkeypatch, shape, uhd):
     calls = []
     (clip.parent / "factory.json").write_text(json.dumps({"uhd": uhd}), encoding="utf-8")

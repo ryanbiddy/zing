@@ -309,6 +309,7 @@ def test_approval_handles_another_drive(clip, tmp_path, monkeypatch, cross_drive
 
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("succeeds", [False, True])
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_render_publishes_only_a_successful_encode(clip, monkeypatch, existing, succeeds):
     final = clip / "clip.mp4"
     if existing:
