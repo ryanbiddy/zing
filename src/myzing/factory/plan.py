@@ -343,7 +343,7 @@ def finalize(clipdir: Path, plan: dict, found: dict[str, dict], brand: dict | No
     from . import campaign, postcopy
     d = Path(clipdir)
     heard = d / "words-heard.json"                     # the speech model's words, kept once a fix changes them
-    data = json.loads((heard if heard.is_file() else d / "words.json").read_text(encoding="utf-8"))
+    data = _read(heard if heard.is_file() else d / "words.json")
     scene_requests = []
     cfg = _read(d.parent / "factory.json", {})
     if plan.get("scenes"):

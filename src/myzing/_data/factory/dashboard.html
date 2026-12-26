@@ -1091,7 +1091,7 @@ function captionBlock(c) {
   if (!words.length) return el("p", { class: "hint", text: "Caption words appear after cutting." });
   block.append(el("p", { class: "hint", text: "Click a word to fix it. Timing stays the same." }),
     el("div", { class: "tabs caption-words", role: "group", "aria-label": "Caption words" },
-      words.map((w, i) => el("button", { class: "button ghost small", type: "button", id: "w-" + c.clip + "-" + i,
+      words.map((w, i) => w.w && el("button", { class: "button ghost small", type: "button", id: "w-" + c.clip + "-" + i,
         "aria-pressed": String(!!selected && selected.index === i),
         "aria-label": "Fix " + w.w + " at " + w.os.toFixed(2) + " seconds",
         onclick: () => {

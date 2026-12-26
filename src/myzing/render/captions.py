@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 from myzing.schemas import CaptionSpec
+from myzing.word_joins import BROKEN, held, readable
 
 from .validation import output_preset
 
@@ -63,6 +65,7 @@ def _ass_text(text: str) -> str:
 
 
 def _display_text(text: str, all_caps: bool) -> str:
+    text = readable(text)   # a project saved before transcripts dropped characters that failed to decode
     return text.upper() if all_caps else text
 
 
@@ -117,15 +120,25 @@ def generate_ass(
         **common,
     )
 
-    for caption in captions:
+    shown: list[CaptionSpec] = []
+    for caption in captions:                             # one that was only a broken character leaves the one before it up
+        said = [w.text for w in caption.words] if caption.word_timed else [caption.text]
+        if any(readable(text).strip() for text in said) or not any(BROKEN in text for text in said):
+            shown.append(caption)
+        elif shown:
+            shown[-1] = replace(shown[-1], end=held(shown[-1].end, caption.start, caption.end))
+    for caption in shown:
         x, y = caption_anchor(caption.position, width, height)
         position_tag = rf"\an5\pos({x},{y})"
         if caption.word_timed:
-            for index, word in enumerate(caption.words):
+            # a word with nothing to print holds the one before it on screen
+            printed = [(word, text) for word in caption.words
+                       if (text := _ass_text(_display_text(word.text, caption.all_caps)))]
+            for index, (word, text) in enumerate(printed):
                 duration_ms = max(1, _milliseconds(word.end - word.start))
                 visible_end = (
-                    caption.words[index + 1].start
-                    if index + 1 < len(caption.words)
+                    printed[index + 1][0].start
+                    if index + 1 < len(printed)
                     else caption.end
                 )
                 karaoke_cs = max(1, round(duration_ms / 10))
@@ -138,7 +151,6 @@ def generate_ass(
                     + rf"\t({pop_ms},{settle_ms},\fscx100\fscy100)"
                     + rf"\kf{karaoke_cs}"
                 )
-                text = _ass_text(_display_text(word.text, caption.all_caps))
                 subs.events.append(
                     pysubs2.SSAEvent(
                         start=_milliseconds(word.start),
@@ -149,6 +161,8 @@ def generate_ass(
                 )
         else:
             text = _ass_text(_display_text(caption.text, caption.all_caps))
+            if not text:
+                continue
             subs.events.append(
                 pysubs2.SSAEvent(
                     start=_milliseconds(caption.start),

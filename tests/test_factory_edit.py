@@ -470,3 +470,35 @@ def test_render_subprocess_errors_are_clean(ready, monkeypatch, capsys, stderr, 
     assert command.run(["edit", str(d.parent), d.name, *args]) == 2
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == f"zing factory: {detail[-500:]}\n"
+
+
+def test_a_project_saved_with_broken_characters_shows_none_anywhere(ready, monkeypatch):
+    """Every page, report and edit reads the cleaned text; the files stay as they were until an edit saves them."""
+    from myzing.factory import approval, review
+    from myzing.factory.receipt import added
+    d, _, _ = ready
+    bad = "\ufffd"
+    words = [{"w": "We", "os": 0, "oe": .5}, {"w": bad, "os": .5, "oe": .7}, {"w": f"bu{bad}ilt", "os": 1, "oe": 1.5}, {"w": "rockets.", "os": 2, "oe": 8}]
+    planned = {**pipeline._read(d / "plan.json"), "hook": f"A {bad} rocket", "fact_check": [f"said {bad} so"],
+               "shots": [{"from": 0, "layout": "solo"}, {"from": 3, "layout": "graphic", "graphic": {"kind": "quote", "text": f"five {bad} *six*"}}]}
+    for name, value in {"words.json": {"duration": 8.2, "words": words}, "plan.json": planned, "plan-raw.json": {**planned, "visual_requests": []},
+                        "post.json": {"x": f"copy {bad}"}, "context.json": {"flags": [{"why": f"why {bad}"}], "text": {"before": f"b {bad}"}},
+                        "receipt.json": {"items": [{"what": f"was {bad}"}]}, "brief_check.json": {"errors": [f"no {bad}"], "flags": []}}.items():
+        pipeline._write(d / name, value)
+    pipeline._write(d.parent / "moments.json", {"scouted": True, "moments": [{"start": 100, "end": 130, "hook": f"M {bad} hook", "why": bad, "snapped": True}]})
+    pipeline._write(d.parent / "transcript.json", [{"s": 0, "e": 1, "text": f"line {bad}"}, {"s": 1, "e": 2, "text": bad}])
+    (d / "clip.mp4").write_bytes(b"")
+    before = {p.name: p.read_bytes() for p in d.glob("*.json")}
+    studio = serve.Studio(d.parent)
+    state = studio.state()
+    pages = [review.build(d.parent).read_text(encoding="utf-8"), approval.build(d.parent).read_text(encoding="utf-8")]
+    for shown in (state, studio.transcript(), added(d), pages, edit._result(d)):
+        text = json.dumps(shown, ensure_ascii=False)
+        assert bad not in text and "\\ufffd" not in text
+    assert "M hook" in pages[0] and "A rocket" in pages[1]
+    assert {p.name: p.read_bytes() for p in d.glob("*.json")} == before
+    clip = state["clips"][0]
+    assert [w["w"] for w in clip["words"]] == ["We", "", "built", "rockets."]          # the editor's indexes still point at the file
+    assert studio.word({"clip": "clip01", "index": 2, "old": "built", "new": "made"})
+    studio.jobs.get_nowait()[1]()
+    assert [w["w"] for w in pipeline._read(d / "words.json")["words"]] == ["We", "", "made", "rockets."]

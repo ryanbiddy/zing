@@ -1,8 +1,9 @@
 """What the shot plan adds to a clip, measured from its local files."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
+
+from myzing.word_joins import load_saved, readable_words
 
 from . import scenes
 from .render import clip_timeline, theme
@@ -11,7 +12,7 @@ KINDS = ("picture", "graphic", "quote", "name tag", "title")
 
 
 def _read(path: Path, default):
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+    return load_saved(path, path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
 def _text(parts) -> str:
@@ -61,6 +62,7 @@ def added(clipdir: Path, *, pack=None, scene_rows=None, scene_tag=None) -> dict:
     d = Path(clipdir)
     plan = _read(d / "plan.json", {"shots": []})
     words = _read(d / "words.json", {"words": [], "duration": 0})
+    words = {**words, "words": readable_words(words["words"])}      # as render draws them, so quotes point at the same words
     cfg = _read(d.parent / "factory.json", {})
     if pack is None:
         pack = theme(cfg["pack"]) if cfg.get("pack") else {}

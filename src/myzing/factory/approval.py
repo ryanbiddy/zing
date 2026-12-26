@@ -26,7 +26,7 @@ def build(project: Path, out: Path | None = None) -> Path:
             continue
         plan, words, context = _load(d / "plan.json"), _load(d / "words.json"), _load(d / "context.json")
         hook = plan.get("hook", m.get("hook", "")).replace("*", "")
-        transcript = " ".join(w["w"] for w in words.get("words", []))
+        transcript = " ".join(w["w"] for w in words.get("words", []) if w["w"])
         try:
             path = quote(Path(os.path.relpath(video, out.parent)).as_posix())
         except ValueError:

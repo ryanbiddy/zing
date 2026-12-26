@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from myzing.study.proc import MEDIA_DEMUXERS
+from myzing.word_joins import load_saved, readable_words
 from . import campaign, color, cutout, depth, scenes, tools, upscale, volume
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
@@ -474,10 +475,9 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         raise FactoryError(f"style pack {pack if isinstance(pack, str) else pack.get('name', 'trial')!r} failed checks\n"
                            + "\n".join(errors))
     from PIL import Image
-    plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
+    plan, words = saved_clip(d)
     if speaker_only:                                   # style checks compare captions over the speaker only
         plan = {**plan, "shots": [{"from": 0, "layout": "solo"}], "visuals": {}, "hook_until": 0}
-    words = json.loads((d / "words.json").read_text(encoding="utf-8"))
     cam = json.loads((d / "cams.json").read_text(encoding="utf-8"))
     brief = campaign.read(d.parent)
     if theme.get("look"):
@@ -614,13 +614,18 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             "W": W, "H": H, "aspect": shape, "theme": theme, **assets}
 
 
+def saved_clip(d: Path) -> tuple[dict, dict]:
+    """The clip's plan and spoken words as they are drawn."""
+    plan, words = (load_saved(p, p.read_text(encoding="utf-8")) for p in (d / "plan.json", d / "words.json"))
+    return plan, {**words, "words": readable_words(words["words"])}
+
+
 def check_brief(d: Path, data: dict | None = None, *, stop: bool = True) -> dict | None:
     if not (d.parent / "brief.json").is_file():
         (d / "brief_check.json").unlink(missing_ok=True)
         return None
     brief = campaign.read(d.parent)
-    plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
-    words = json.loads((d / "words.json").read_text(encoding="utf-8"))
+    plan, words = saved_clip(d)
     duration = data["duration"] if data is not None else timeline(plan, words)[0]
     overlay = data.get("disclosure") if data is not None else campaign.disclosure(brief)
     result = campaign.check(d, brief, duration, plan["hook"], words["words"], overlay)
