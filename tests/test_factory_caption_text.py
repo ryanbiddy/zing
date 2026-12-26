@@ -263,7 +263,7 @@ def test_a_caption_does_not_leave_the_words_for_a_face(look):
 def test_a_gap_above_the_words_is_found_when_the_clip_has_a_photo_card(look):
     shots = [{"from": 0, "to": 5, "idx": 0, "layout": "solo"}, {"from": 5, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
     value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": [.36, .3, .64, .84]}], shots,
-                 visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "domain": "nasa.gov"}})
+                 visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "credit": "Screenshot: nasa.gov"}})
     rows = [r for r in scene(value, ROWS) if r["t"] < 4]
     assert rows and not any(over(r["box"], b) for r in rows for b in r["words"])
 
@@ -309,7 +309,7 @@ def test_random_scenes_keep_captions_off_words_when_a_row_is_free(look, shape):
             return {"from": a, "to": b, "mode": "wide", "faces": 0, "text": True, "text_box": [left, top, left+rng.uniform(.2, .45), min(.98, top+rng.uniform(.1, .5))]}
         cut, card = rng.uniform(1, 4), rng.random() < .4
         shots = [{"from": 0, "to": 4.5, "idx": 0, "layout": "solo"}, {"from": 4.5, "to": 8, "idx": 1, "layout": "split" if card else "solo", "visual": "v1"}]
-        value = clip(look, shape, [cam(0, cut), cam(cut, 8)], shots, visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "domain": "nasa.gov"}})
+        value = clip(look, shape, [cam(0, cut), cam(cut, 8)], shots, visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "credit": "Screenshot: nasa.gov"}})
         rows = scene(value, ROWS)
         assert rows
         for key, seen in places(rows).items():

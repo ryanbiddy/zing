@@ -1113,18 +1113,18 @@ function cardBox(v, room=captionTop()) {   // a picture framed over the dimmed s
   const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : room-CREDIT_ROOM*s-y);
   return {x:90*SW/1080, y, w:900*SW/1080, h};
 }
-function creditText(v, flat) {   // a look pack's line under or on a picture
-  const domain = v.domain || '', line = (flat && domain ? 'Source: ' : '')+(domain || v.credit || '');
-  return domain && v.credit && !v.credit.toLowerCase().includes(domain.toLowerCase()) ? `${line} · ${v.credit}` : line;
-}
 function pictureCredit(v, shot, t) {   // the credit of a picture that fills the frame: on one line at its foot, or under the captions when
-  const news = STYLE === 'newsroom', s = lookScale(), b = geometry('split').top, text = creditText(v);   // the frame is tall, where the foot is under the app's own buttons
+  const news = STYLE === 'newsroom', s = lookScale(), b = geometry('split').top, text = v.credit;   // the frame is tall, where the foot is under the app's own buttons
   if (!text) return null;
   const font = news ? 'IBM Plex Sans' : 'ZingCaption', weight = news ? 400 : 700, room = Math.min(b.w, SW)-60*s, ink = textWidth(text, 29*s, font, weight);
   const w = Math.min(ink, room), size = 29*s*Math.min(1, room/Math.max(1, ink)), y = b.y+b.h-48*s;
   if (!rides(shot)) return {text, font, weight, size, w, x:b.x+b.w-30*s-w, y};
   const line = bandSpec().size, foot = 16*s+(POP ? popPlace(t)+popSpec().lead*(popState(t).page && !tightBox() ? popState(t).page.length : 2) : captionBand(t)+(news || tightBox() ? line*2.6 : line*.28));
   return {text, font, weight, size, w, x:(SW-w)/2, y:Math.min(y, foot)};
+}
+function plainCredit(v) {   // without a look: one line that fits between the frame's 18 px margins and its own padding
+  const ink = Math.max(1, textWidth(v.credit, 18, 'Inter', 600)), size = Math.min(18, 18*(SW-60)/ink);
+  return {size, w:ink*size/18+24};
 }
 // a visual on the top half credits at its top edge: its bottom edge is the caption seam
 const plainCreditTop = G => G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75)   // in front, the speaker has the foot
@@ -1172,7 +1172,7 @@ function inTheWay(t, shot, G) {
   const credit = up && !flat && STYLE && !rides(shot) && pictureCredit(v, shot, t);
   if (credit) rest.push([credit.x-12*k, credit.y-12*k, credit.x+credit.w+12*k, credit.y+44*k]);
   if (up && !STYLE && v.credit) {
-    const w = once(`credit ${shot.visual}`, () => textWidth(v.credit, 18, 'Inter', 600)+24), y = plainCreditTop(G);
+    const w = once(`credit ${shot.visual}`, () => plainCredit(v).w), y = plainCreditTop(G);
     rest.push([SW-18-w-12*k, y-8*k, SW, y+32+8*k]);
   }
   const notice = D.disclosure;
@@ -1732,7 +1732,7 @@ async function seekLook(t) {
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
     const credit = $('credit');
-    credit.textContent = creditText(v, flat);
+    credit.textContent = v.credit || '';   // as the plan holds it: nothing in it is looked for, moved or left out
     credit.style.font = `700 ${36*s}px ZingCaption`; credit.style.color = 'rgba(255,255,255,.85)'; credit.style.textShadow = 'none';
     credit.style.left = b.x+'px'; credit.style.right = 'auto'; credit.style.top = b.y+b.h+46*s-36*s*.76+'px';
     const line = textWidth(credit.textContent, 36*s, 'ZingCaption', 700);
@@ -1818,8 +1818,10 @@ window.seek = async function(t) {
     await Promise.all([setImg($('topImg'), vsrc), setImg($('topBlur'), vsrc)]);
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
     fitVisual($('topImg'), v, BW, BH, ...visualMove(v, shot, t));
-    $('credit').textContent = v.credit || '';
-    $('credit').style.top = plainCreditTop(G)+'px';
+    const credit = $('credit');
+    credit.textContent = v.credit || ''; credit.style.whiteSpace = 'nowrap';
+    if (v.credit) credit.style.fontSize = plainCredit(v).size+'px';
+    credit.style.top = plainCreditTop(G)+'px';
   }
   if (G.gfx) {
     const half = ASPECT==='9x16' && G.gfx.h < SH9*.75, s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
