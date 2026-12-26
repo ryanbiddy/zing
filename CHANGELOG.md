@@ -46,6 +46,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Open YouTube sign-in without a pause of 30 seconds or more on some Macs.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).
+- Keep the saved video, frames and transcript when a second study of the same
+  source fails, is stopped or runs out of disk space. The second study works in
+  its own folder and replaces the first only once it is complete.
 
 - Make a sourced concept explainer with `zing lesson`. Check the plan before drawing, voice each line, and measure the rendered scenes before exporting the video. Four lesson MCP tools support background builds and status (#607).
 

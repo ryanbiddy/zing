@@ -160,9 +160,10 @@ REGISTERED_SKIPS = {
     ),
     "Windows sharing violation on rename": (
         "only Windows refuses to rename a file another process has open, so only "
-        "there does project-lock release retry; POSIX renames never hit it. "
+        "there does project-lock release retry, or a second study refuse to replace "
+        "a saved video that is open elsewhere; POSIX renames never hit it. "
         "windows-latest CI executes this case. PRODUCT SURFACE: none needed — a "
-        "platform detail of lock cleanup, not a user-visible capability."
+        "platform detail; the study's own error names the open file."
     ),
     "Windows status-reader sharing": (
         "Windows can briefly refuse replacement while a Studio status reader has the "
