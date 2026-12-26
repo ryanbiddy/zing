@@ -78,8 +78,13 @@ def test_captions_clear_words_that_already_fit_the_frame(look, box):
 
 def test_captions_come_back_after_the_post():
     home = run(clip("desk", "9x16", [{"from": 0, "to": 8, **FACE}]), TIMES)
-    states = run(clip("desk", "9x16", [{"from": 0, "to": 3, **FACE}, {"from": 3, "to": 5, **POST}, {"from": 5, "to": 8, **FACE}]), TIMES)
-    assert all(a["caption"] == b["caption"] for a, b in zip(home, states) if not 3 <= a["t"] < 5)
+    value = clip("desk", "9x16", [{"from": 0, "to": 3, **FACE}, {"from": 3, "to": 5, **POST}, {"from": 5, "to": 8, **FACE}])
+    states = run(value, TIMES)
+    starts = scene(value, "prepareBand(); console.log(JSON.stringify(groups.map(g => W[g[0]].os)));")
+    phrase = [max((s for s in starts if s <= t), default=0) for t in TIMES]   # a phrase that meets the post keeps one row over the cut
+    away = {p for p, t in zip(phrase, TIMES) if not 3 <= t < 5} - {p for p, t in zip(phrase, TIMES) if 2.6 <= t < 5}
+    assert len(away) >= 2 and max(away) > 5
+    assert all(a["caption"] == b["caption"] for p, a, b in zip(phrase, home, states) if p in away)
 
 
 @pytest.mark.parametrize("box", [[.36, .12, .64, .72], [.36, .3, .64, .8], [.38, .125, .62, .8]])
@@ -212,3 +217,153 @@ def test_a_logo_under_the_captions_sits_below_the_credit():
       console.log(JSON.stringify([parseFloat($('credit').style.top)+29*1.2, parseFloat($('logo').style.top)]));
     """)
     assert logo >= credit
+
+
+# What the third review found, each as its own case, then a search over random scenes.
+
+ROWS = r"""
+  const out = [];
+  for (let f=0; f<D.duration*30; f++) { const t = f/30, shot = shotAt(t); if (shot.layout === 'graphic') continue;
+    let box, key;
+    if (STYLE) { const b = captionBlock(t), pad = 28*lookScale(); if (!b) continue;
+      box = [b[0]+pad, b[1]+pad, b[2]-pad, b[3]-pad]; key = POP ? popState(t).page[0].from : bandCue(t).from; }
+    else { const now = captionState(t); if (!now.show || !now.visible) continue;
+      const cap = $('cap'), {cy, centered} = captionPlace(now.gi, now.G, shot, t), h = cap.offsetHeight, w = cap.firstChild.offsetWidth, mid = cy+(centered ? 0 : h/2);
+      box = [(SW-w)/2, mid-h/2, (SW+w)/2, mid+h/2]; key = now.gi; }
+    const way = inTheWay(t, shot, geometry(shot.layout));
+    out.push({t, key, box, words:way.words, faces:way.faces, solid:[...way.rest, ...(way.card ? [way.card] : [])], cam:D.cams.indexOf(camAt(t)), shot:shot.idx, H:SH9}); }
+  console.log(JSON.stringify(out));
+"""
+
+
+def over(a, b, slack=2):
+    return a[0] < b[2]-slack and a[2] > b[0]+slack and a[1] < b[3]-slack and a[3] > b[1]+slack
+
+
+def places(rows):
+    """The rows each phrase was drawn at, and the cameras it was drawn over."""
+    got = {}
+    for r in rows:
+        got.setdefault(r["key"], []).append((round(r["box"][1]), r["cam"], r["shot"]))
+    return got
+
+
+@pytest.mark.parametrize("look", ["desk", "pop"])
+def test_a_caption_does_not_leave_the_words_for_a_face(look):
+    """The words fill the usual row, and the nearest free row below or above them is somebody's face."""
+    value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": [.36, .5, .64, .84], "faces": 1}])
+    value["titleFaces"] = [[[.4, .3, .6, .49]]]*240
+    rows = scene(value, ROWS)
+    assert rows
+    for r in rows:
+        assert not any(over(r["box"], b) for b in r["words"]+r["faces"]), r
+
+
+@pytest.mark.parametrize("look", ["desk", "story", "editorial", "pop"])
+def test_a_gap_above_the_words_is_found_when_the_clip_has_a_photo_card(look):
+    shots = [{"from": 0, "to": 5, "idx": 0, "layout": "solo"}, {"from": 5, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    value = clip(look, "9x16", [{"from": 0, "to": 8, **POST, "text_box": [.36, .3, .64, .84]}], shots,
+                 visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "credit": "Screenshot: nasa.gov"}})
+    rows = [r for r in scene(value, ROWS) if r["t"] < 4]
+    assert rows and not any(over(r["box"], b) for r in rows for b in r["words"])
+
+
+@pytest.mark.parametrize("look", ["desk", "pop", "zing"])
+def test_a_phrase_keeps_one_row_over_a_cut(look):
+    cams = [{"from": 0, "to": .6, **FACE}, {"from": .6, "to": 8, **POST, "text_box": [.36, .55, .64, .75]}]
+    seen = list(places(scene(clip(look, "9x16", cams), ROWS)).values())
+    assert len({cam for _, cam, _ in seen[0]}) == 2                # the first phrase is up over the cut
+    for phrase in seen:
+        assert len({y for y, _, _ in phrase}) == 1, phrase
+
+
+def test_a_phrase_moves_only_at_a_cut_and_only_when_no_row_would_do():
+    """Words over the lower half, then words over the upper half: no row is clear of both, each half has one."""
+    cams = [{"from": 0, "to": 2, **POST, "text_box": [.36, .45, .64, .9]}, {"from": 2, "to": 8, **POST, "text_box": [.36, .05, .64, .52]}]
+    rows = scene(clip("desk", "9x16", cams), ROWS)
+    assert not any(over(r["box"], b) for r in rows for b in r["words"])
+    for seen in places(rows).values():
+        for (y, cam, _), (y2, cam2, _) in zip(seen, seen[1:]):
+            assert y == y2 or cam != cam2
+
+
+@pytest.mark.parametrize("look", ["desk", "pop"])
+def test_an_older_clip_that_only_knows_there_are_words_is_still_drawn(look):
+    old = {k: v for k, v in POST.items() if k != "text_box"}
+    rows = scene(clip(look, "9x16", [{"from": 0, "to": 8, **old}]), ROWS)
+    assert rows and all(150 <= r["box"][1] and r["box"][3] <= 1600 for r in rows)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("look", ["desk", "story", "editorial", "pop"])
+def test_random_scenes_keep_captions_off_words_when_a_row_is_free(look, shape):
+    """No caption on words, a card or a stranger's face while a row clear of all of them exists for the whole phrase."""
+    import random
+    for seed in range(8):
+        rng = random.Random(f"{look}{shape}{seed}")
+
+        def cam(a, b):
+            if rng.random() < .3:
+                return {"from": a, "to": b, "mode": "face", "cx": rng.uniform(.3, .7), "cy": rng.uniform(.2, .45), "fh": rng.uniform(.1, .25)}
+            top, left = rng.uniform(.05, .7), rng.uniform(.02, .5)
+            return {"from": a, "to": b, "mode": "wide", "faces": 0, "text": True, "text_box": [left, top, left+rng.uniform(.2, .45), min(.98, top+rng.uniform(.1, .5))]}
+        cut, card = rng.uniform(1, 4), rng.random() < .4
+        shots = [{"from": 0, "to": 4.5, "idx": 0, "layout": "solo"}, {"from": 4.5, "to": 8, "idx": 1, "layout": "split" if card else "solo", "visual": "v1"}]
+        value = clip(look, shape, [cam(0, cut), cam(cut, 8)], shots, visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "card": True, "credit": "Screenshot: nasa.gov"}})
+        rows = scene(value, ROWS)
+        assert rows
+        for key, seen in places(rows).items():
+            for (y, c, s), (y2, c2, s2) in zip(seen, seen[1:]):
+                assert y == y2 or (c, s) != (c2, s2), (seed, key)
+        for key in places(rows):
+            mine = [r for r in rows if r["key"] == key]
+            hits = [r for r in mine if any(over(r["box"], b) for b in r["words"]+r["solid"])]
+            if not hits:
+                continue
+            H, tall = mine[0]["H"], mine[0]["box"][3]-mine[0]["box"][1]
+            low, high = (150, 1575) if shape == "9x16" else (40*H/1920, H-24*H/1920)
+            pad = 45*H/1920                               # the room its lines take over the ink, and a little air
+            for y in range(int(low+pad), int(high-tall-pad), 5):
+                box = [mine[0]["box"][0], y-pad, mine[0]["box"][2], y+tall+pad]
+                assert any(over(box, b, 0) for r in mine for b in r["words"]+r["solid"]+r["faces"]), (seed, key, y, hits[0])
+
+
+LAYOUT_ROWS = """
+  const out = [];
+  for (let f=0; f<D.frames; f++) { const t = f/30, now = captionState(t); if (!now.visible) continue;
+    await window.seek(t); const cap = $('cap'), centered = ASPECT === '9x16' || CAP.y != null, h = cap.offsetHeight, top = parseFloat(cap.style.top)-(centered ? h/2 : 0);
+    const way = inTheWay(t, now.shot, now.G), x0 = (SW-cap.firstChild.offsetWidth)/2, x1 = SW-x0;
+    out.push({gi:now.gi, t, top, h, layout:now.layout, words:way.words.filter(b => b[2] > x0 && b[0] < x1).map(b => [b[1], b[3]])}); }
+  console.log(JSON.stringify(out));
+"""
+
+
+def tops_of(states):
+    got = {}
+    for s in states:
+        got.setdefault(s["gi"], []).append(round(s["top"], 1))
+    return got
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("pack", ["zing", "launch", "swiss", "documentary"])
+@pytest.mark.parametrize("first,second", [([.15, .62, .85, .96], [.15, .02, .85, .38]), ([.15, .02, .85, .38], [.15, .62, .85, .96]),
+                                          ([.2, .4, .8, .6], [.2, .4, .8, .6]), ([.2, .7, .8, .85], None), (None, [.2, .5, .8, .75])])
+def test_stepping_off_words_never_adds_a_jump_at_a_layout_change(pack, shape, first, second):
+    def made(a, b):
+        value = clip(pack, shape, [{"from": 0, "to": 2, **POST, "text_box": a}, {"from": 2, "to": 6, **POST, "text_box": b}],
+                     [{"from": 0, "to": 2, "idx": 0, "layout": "solo"}, {"from": 2, "to": 6, "idx": 1, "layout": "split", "visual": "v1"}],
+                     visuals={"v1": {"src": "v.jpg", "w": 1600, "h": 900, "credit": "A. Person / National Archive"}})
+        value.update(duration=6, frames=180, words=[{"w": w, "os": o, "oe": o+.3} for w, o in (("Hello", 1.0), ("there", 1.5), ("now", 2.0))])
+        for cam in value["cams"]:
+            if cam["text_box"] is None:
+                del cam["text_box"], cam["text"]
+        return scene(value, LAYOUT_ROWS)
+    plain, states = tops_of(made(None, None)), made(first, second)
+    assert states
+    for gi, tops in tops_of(states).items():
+        usual = plain[gi]
+        jumps, before = (sum(abs(a-b) > .5 for a, b in zip(row, row[1:])) for row in (tops, usual))
+        assert jumps <= before, (tops, usual)
+    for s in states:
+        assert all(s["top"]+s["h"] <= top or s["top"] >= foot for top, foot in s["words"]), s

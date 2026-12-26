@@ -166,6 +166,7 @@ def test_resume_tracks_attachment_replacement_and_records_each_shape(clip, still
     assert pipeline._read(clip / "post.json")["instagram"] == "Home"
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_tag_is_on_by_default_and_a_real_render_writes_the_receipt(clip, still, monkeypatch):
     pipeline._write(clip.parent / "factory.json", {"pack": "reenact"})
     pipeline._write(clip / "post.json", {k: "Home" for k in postcopy.FIELDS})

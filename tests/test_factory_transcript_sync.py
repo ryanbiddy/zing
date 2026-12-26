@@ -164,7 +164,9 @@ def test_word_json_is_shifted_with_its_segments(tmp_path, episode, monkeypatch, 
     assert pipeline._read(root / "words.json")[0]["w"] == ("word77" if offset == -77 else "word0")
     assert pipeline._read(root / "transcript.json")[0]["s"] == max(0, offset)
     assert pipeline.status(root)["settings"]["transcript_offset"] == offset
-    assert len(said) == 1 and ("ahead of" if offset < 0 else "behind") in said[0]
+    assert ("ahead of" if offset < 0 else "behind") in said[0]
+    # Shifted 77 s earlier, the transcript ends 77 s before this stand-in video does, and that gap can't be scanned.
+    assert len(said[1:]) == (offset == -77) and all("could not check for sound" in line for line in said[1:])
 
 
 @pytest.mark.parametrize("offsets,wrong", [((323,) * 5, (0, 1, 2, 3, 4)), ((10, 30, 50, 70, 90), ()),

@@ -13,6 +13,8 @@ These notes cover changes from PRs #401 through #611, newest first.
 
 ### Changes since #452
 
+- Bring factory clips to -14 LUFS, the level social video usually plays at, with peaks held
+  below -1 dBTP. A quiet episode made quiet clips. Exported sound gets the same level.
 - Try a font download again when the server has an error or the connection
   drops. If it still fails, `zing fonts fetch` names the font and the address.
 - Make factory clips, covers and contact sheets in folders with `%` in the name.
@@ -24,6 +26,9 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Keep NASA photos marked as someone else's copyright off story cards, and keep
   Library of Congress photos with no known restrictions.
 - Let covers and scene images save again after a killed run.
+- Say where an episode has sound but no words in its transcript. A line spoken
+  over loud music used to be dropped with no sign. The times are in the
+  terminal, `zing factory status` and the dashboard.
 - Run `--judge claude` in a new empty folder, so settings that came with a project are not loaded.
 - Refuse a lesson build that would overwrite the supplied take.
 - Keep the receipt, error or next question when a lesson or factory job
@@ -40,8 +45,12 @@ These notes cover changes from PRs #401 through #611, newest first.
 - Print the whole photo credit in the look packs. A photo licensed "CC BY-SA 4.0" showed only
   "4.0", without the photographer's name.
 - Create missing output folders when generating release notes.
+- Open YouTube sign-in without a pause of 30 seconds or more on some Macs.
 - Update the HyperFrames sidecar's ws dependency to 8.23.1 (#609) and filelock
   to 4.3.0 (#608).
+- Keep the saved video, frames and transcript when a second study of the same
+  source fails, is stopped or runs out of disk space. The second study works in
+  its own folder and replaces the first only once it is complete.
 
 - Make a sourced concept explainer with `zing lesson`. Check the plan before drawing, voice each line, and measure the rendered scenes before exporting the video. Four lesson MCP tools support background builds and status (#607).
 

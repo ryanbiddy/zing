@@ -117,14 +117,17 @@ def test_a_long_credit_fits_the_frame_in_packs_without_a_look(shape, width):
                      visuals={"v1": {"src": "a.jpg", "w": 1200, "h": 1600, "credit": ""}})
     got = scene(data, """
       const sizes = [];
-      for (const credit of CREDITS) { D.visuals.v1.credit = credit; await window.seek(4);
-        const style = $('credit').style; sizes.push([$('credit').textContent, style.whiteSpace, parseFloat(style.fontSize)]); }
+      for (const credit of CREDITS) { D.visuals.v1.credit = credit; measured.clear(); await window.seek(4);
+        const style = $('credit').style, y = plainCreditTop(captionState(4).G), kept = inTheWay(4, D.shots[0], captionState(4).G).rest.find(b => b[1] < y && b[3] > y+32);
+        sizes.push([$('credit').textContent, style.whiteSpace, parseFloat(style.fontSize), SW-kept[0]]); }
       console.log(JSON.stringify(sizes));
     """.replace("CREDITS", json.dumps([PHOTO, "Screenshot: " + "n" * 250])))
-    assert got[0] == [PHOTO, "nowrap", 18]
-    text, wrap, size = got[1]
+    assert got[0][:3] == [PHOTO, "nowrap", 18]
+    text, wrap, size, _ = got[1]
     assert text == "Screenshot: " + "n" * 250 and wrap == "nowrap"
     assert len(text) * size * .5 + 24 <= width - 36 + .01         # the stand-in canvas makes every letter half its size wide
+    for text, _, size, kept in got:                               # captions and titles are kept off the line as it is drawn
+        assert abs(kept - (18 + 24 + 12 + len(text) * size * .5)) < .01
 
 
 def test_a_long_site_wraps_on_the_review_page(project, browser_tools, tmp_path):  # noqa: F811
