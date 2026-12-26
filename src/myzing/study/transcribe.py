@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from myzing.schemas import Word
-from myzing.word_joins import joins_previous
+from myzing.word_joins import BROKEN, held, joins_previous
 
 from . import formats
 
@@ -229,8 +229,11 @@ def _collect_words(segments) -> list[Word]:
     for segment in segments:
         first = len(words)
         for w in segment.words or []:
-            text = w.word.strip()
+            raw = w.word.replace(BROKEN, "")
+            text = raw.strip()
             if not text:
+                if BROKEN in w.word and words:   # its time was still speech, whichever segment it opens
+                    words[-1].end = held(words[-1].end, round(float(w.start), 3), round(float(w.end), 3))
                 continue
             word = Word(
                 text=text,
@@ -238,7 +241,7 @@ def _collect_words(segments) -> list[Word]:
                 end=round(float(w.end), 3),
                 confidence=round(float(w.probability), 3),
             )
-            if len(words) > first and joins_previous(w.word, raw=True):
+            if len(words) > first and joins_previous(raw, raw=True):
                 previous = words[-1]
                 previous.text += word.text
                 previous.end = word.end

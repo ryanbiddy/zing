@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from myzing.storage import _replace, _write_atomic
+from myzing.word_joins import load_saved, readable_words
 
 from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals, wordless
 from .judge import Judge, NeedsAnswer
@@ -56,7 +57,7 @@ def _read(path: Path, default=None):
             if attempt == 19:
                 raise
             time.sleep(0.002)
-    data = json.loads(text)
+    data = load_saved(path, text)
     if path.name == "status.json" and not isinstance(data, dict):
         raise ValueError("Expected a JSON object in status.json")
     return data
@@ -558,7 +559,7 @@ def _context(d: Path, judge: Judge, say=print, m: dict | None = None) -> None:
 
 def _arms(d: Path, moment: dict, cfg: dict, post: dict) -> dict:
     planned, words = _read(d / "plan.json", {}), _read(d / "words.json", {})
-    duration = render.timeline(planned, words)[0]
+    duration = render.timeline(planned, {**words, "words": readable_words(words.get("words", []))})[0]
     graphics = sum(s.get("layout") == "graphic" for s in planned.get("shots", []))
     arms = {"archetype": moment.get("archetype") if moment.get("archetype") in scout.ARCHETYPES else "other",
             "title_pattern": post.get("title_pattern"), "title_propensity": post.get("title_propensity"),

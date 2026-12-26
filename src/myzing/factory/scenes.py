@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from myzing.match.process import run_lock
+from myzing.word_joins import load_saved
 
 STYLE = "cinematic still, shallow depth of field, moody, 9:16, the subject fills the frame from top to bottom"
 FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
@@ -76,7 +77,7 @@ def requests(plan: dict, words: list[dict], theme: dict) -> list[dict]:
 
 
 def _read(path, default):
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+    return load_saved(path, path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
 def _signature(request):
