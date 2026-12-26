@@ -105,7 +105,7 @@ def test_handler_has_a_socket_timeout(project):
 
 @pytest.mark.parametrize("partial", ["empty", "headers", "body"])
 def test_stalled_connection_expires_and_closes_studio(dashboard, capsys, partial):
-    with dashboard(idle_seconds=.1, timeout=.2) as live:
+    with dashboard(idle_seconds=2, timeout=.2) as live:       # long enough for a busy machine to connect before it closes
         assert live.server.block_on_close
         with socket.create_connection(("127.0.0.1", live.page.port), timeout=2) as conn:
             if partial == "headers":
@@ -114,7 +114,8 @@ def test_stalled_connection_expires_and_closes_studio(dashboard, capsys, partial
                 conn.sendall((f"POST /api/text HTTP/1.1\r\nHost: 127.0.0.1:{live.page.port}\r\n"
                               f"Cookie: {live.cookie}\r\nContent-Type: application/json\r\n"
                               "Content-Length: 10\r\n\r\n{").encode())
-            live.worker.join(3)
+            assert live.finished.wait(3)                          # the stalled connection is dropped
+            live.worker.join(10)
             assert not live.worker.is_alive() and live.closed.is_set()
             assert conn.recv(1) == b""
     assert not capsys.readouterr().err

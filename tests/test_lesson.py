@@ -285,6 +285,7 @@ def test_mcp_job(tmp_path, monkeypatch):
     assert mcp_server.h_lesson_check(str(tmp_path), True)["valid"]
     assert mcp_server.h_lesson_build(str(tmp_path), lines_dir=str(lines))["status"] == "started"
     assert entered.wait(10)
+    worker = jobs._JOBS[str(tmp_path.resolve())]
     assert mcp_server.h_lesson_status(str(tmp_path))["running"]
     assert mcp_server.h_lesson_build(str(tmp_path), lines_dir=str(lines))["status"] == "already_running"
     release.set()
@@ -294,6 +295,8 @@ def test_mcp_job(tmp_path, monkeypatch):
             break
         time.sleep(0.03)
     assert result["state"] == "done" and result["receipt"] == "lesson-receipt.json"
+    worker.join(10)                       # it saves "done" just before it leaves the list of running builds
+    assert not worker.is_alive()
     save(tmp_path, "lesson-status", {"state": "running", "pid": -1})
     assert jobs.status(tmp_path)["state"] == "interrupted"
 

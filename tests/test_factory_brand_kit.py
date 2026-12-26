@@ -269,9 +269,13 @@ def browser_tools(monkeypatch):
 
 @pytest.mark.parametrize("bad", ["font", "logo"])
 def test_real_capture_rejects_corrupt_assets(tmp_path, browser_tools, bad):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg not installed")
     folder = kit()
     (folder / (FONT["file"] if bad == "font" else "mark #1.png")).write_bytes(b"corrupt")
     d = clip(tmp_path)
+    tools.run(tools.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
+              "-t", .4, "-c:a", "aac", d / "cut.mp4", capture_output=True)      # its sound is measured before the browser draws
     with pytest.raises(FactoryError, match="Brand Sans" if bad == "font" else "mark #1.png"):
         render.render(d, pack="acme", parallax=False, front=False, sharpen=False)
     assert not list(d.glob("out*/*.jpg")) and not list(d.glob("clip*.mp4"))
