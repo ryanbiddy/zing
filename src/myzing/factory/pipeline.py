@@ -156,7 +156,8 @@ def init(project: Path, media: Path, *, transcript: Path | None = None, offset: 
                                        {"status": "skipped", "method": "disabled"} if settings.get("no_sync_check") else
                                        {"status": "pending"})
     project.mkdir(parents=True, exist_ok=True)
-    src = {"media": str(media), "name": name or media.stem, "url": url, "date": date, "tag": tag}
+    src = {"media": str(media), "name": name or media.stem, "url": url, "date": date, "tag": tag,
+           **({"named": True} if name and name.strip() == media.stem.strip() else {})}   # given, though the file is called the same
     _write(project / "source.json", src)
     if rules is not None:
         _write(project / "brief.json", rules)

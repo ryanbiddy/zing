@@ -235,7 +235,7 @@ def test_confirmation_uses_factory_new_and_dashboard(inputs, monkeypatch, capsys
     assert not calls and not pages
     capsys.readouterr()
     assert command.run(["--answers", str(file), "--yes", "--json", *(["--no-open"] if no_open is True else [])]) == 0
-    assert calls == [(inputs.project, inputs.media, {"transcript": inputs.transcript, "name": "episode",
+    assert calls == [(inputs.project, inputs.media, {"transcript": inputs.transcript,
                      "rights": "unknown", "moments": 3, "shapes": ["9x16"]})]
     assert pages[0][0] == inputs.project and pages[0][1]["port"] == 0
     assert pages[0][1]["judge"] == "host" and pages[0][1]["idle_seconds"] == 3600

@@ -167,6 +167,8 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <img id="logo">
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
+// Without a short tag, the project's own name says where the clip is from. It is kept whole: each place shapes it once for its own room.
+const SOURCE = (D.sourceTag || (/[^\s.…]/.test(D.sourceName || '') ? D.sourceName : '')).trim(), SOURCE_NAME = D.sourceTag ? '' : SOURCE;
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
@@ -539,11 +541,13 @@ if (PANEL) { const st = document.documentElement.style, set = (k, v) => v != nul
   if (PANEL.font) set('--panel-font', JSON.stringify(PANEL.font)); if (PANEL.weight) set('--panel-weight', PANEL.weight);
   if (PANEL.upper === false) set('--panel-case', 'none');
   const el = $('panel'); el.style.display = 'flex'; el.style.top = STAGE_H + 'px';
-  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || D.sourceTag || '');
+  const brand = PANEL.brand === false ? '' : (PANEL.brand_text || SOURCE);
   el.querySelector('.brand').textContent = brand; el.querySelector('.brand').style.display = brand ? '' : 'none';
   el.querySelector('.head').innerHTML = D.hookHtml; }
 let panelFit = false;
 function fitPanel() {            // after fonts load: the largest headline that fits the strip
+  const brand = $('panel').querySelector('.brand');
+  if (SOURCE_NAME && !PANEL.brand_text) brand.textContent = oneLine(brand.textContent, SW-264, text => textWidth(text, 28, 'Inter', 800));   // a rule on each side
   const head = $('panel').querySelector('.head'), room = (SH9 - STAGE_H) * (PANEL.brand === false ? .82 : .64);
   let size = Math.round((SH9 - STAGE_H) * .3);
   do { head.style.fontSize = size + 'px'; size -= 2; } while ((head.scrollHeight > room || head.scrollWidth > head.clientWidth + 1) && size > 22);
@@ -794,6 +798,52 @@ function textWidth(text, size, family='ZingCaption', weight=700, italic=false) {
   const ctx = document.createElement('canvas').getContext('2d');
   ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${JSON.stringify(family)}`;
   return ctx.measureText(text).width;
+}
+const letters = text => Array.from(new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(text), g => g.segment);   // whole characters, never half an emoji
+function oneLine(text, room, measure, cut=false) {   // cut at a word, or inside a first word that is too long by itself
+  if (!cut && measure(text) <= room) return text;
+  const marks = letters(text.slice(0, 2000));   // far more than a line of any frame holds
+  let end = 1, over = marks.length+(cut ? 1 : 0);
+  while (over-end > 1) { const at = (end+over) >> 1; if (measure(marks.slice(0, at).join('').trimEnd()+'…') <= room) end = at; else over = at; }
+  const kept = marks.slice(0, end).join(''), whole = end >= marks.length || /^\s/.test(marks[end]) ? kept : kept.replace(/\s+\S*$/, '');
+  const bare = text => text.replace(/[\s,;:·|–—.…-]+$/, '');
+  return (bare(whole) || bare(kept) || kept.replace(/[\s…]+$/, ''))+'…';   // a first word of only marks says nothing: cut inside the next
+}
+function nameLines(text, size, width, height, family) {   // a whole name in the lines there is room for: smaller when it is long, cut only at its very end
+  const least = Math.min(.7, 28*lookScale()/size);   // one smallest size for every look: 28 on a 1080 card
+  const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700), words = text.split(/\s+/), name = words.join(' ');
+  const flow = (z, most) => {   // at spaces, and between characters in a run wider than the line; stops one line past the room
+    const lines = [], put = (s, at) => lines.push({s, at});
+    let at = 0;
+    for (const word of words) {
+      const last = lines[lines.length-1], joined = last ? last.s+' '+word : word;
+      if (last && measure(joined, z) <= width) last.s = joined;
+      else if (measure(word, z) <= width) put(word, at);
+      else {
+        let from = at; put('', at);
+        for (const c of letters(word)) {
+          const line = lines[lines.length-1];
+          if (line.s && measure(line.s+c, z) > width) { if (lines.length > most) return lines; put(c, from); } else line.s += c;
+          from += c.length;
+        }
+      }
+      if (lines.length > most) return lines;
+      at += word.length+1;
+    }
+    return lines;
+  };
+  // a long word is made smaller before it is broken, when smaller is enough; scripts without spaces just break
+  const whole = words.filter(w => w.length < 400 && !/[\u2e80-\uffff]/.test(w) && measure(w, size*least) <= width);
+  for (let part=1; ; part=Math.max(least, part-.05)) {
+    if (part > least && whole.some(w => measure(w, size*part) > width)) continue;
+    const z = size*part, most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead))), lines = flow(z, most);
+    if (lines.length <= most) {
+      const even = wrapped(name, z, width, family, 700, false, lines.length, lines.length);
+      return {size:z, lead:z*lead, lines:even.length ? even : lines.map(l => l.s)};
+    }
+    if (part > least) continue;
+    return {size:z, lead:z*lead, lines:[...lines.slice(0, most-1).map(l => l.s), oneLine(name.slice(lines[most-1].at), width, v => measure(v, z), true)]};
+  }
 }
 function bandSpec() {
   const wide = ASPECT === '16x9', scale = wide ? SH9/1080 : Math.min(SW/1080, SH9/1920);
@@ -1260,15 +1310,17 @@ function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, S
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
 function sourceLine(room, size, family, whole=false) {   // the line that names the source: smaller when long, then cut at a word
-  const text = (D.sourceTag || '').toUpperCase(), wide = (s, z) => textWidth(s, z, family, 700)+s.length*3*lookScale();
+  const text = SOURCE.toUpperCase(), wide = (s, z) => textWidth(s, z, family, 700)+s.length*3*lookScale();
   if (!text) return null;
   let z = size;
   while (z > size*.7 && wide(text, z) > room) z = Math.max(size*.7, z-1);
   if (wide(text, z) <= room) return {text, size:z, width:wide(text, z)};
   if (whole) return null;
   let cut = text;
-  while (cut && wide(cut+'…', z) > room) cut = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut.slice(0, -1);
-  cut = cut.replace(/[\s,;:·–-]+$/, '')+'…';
+  if (D.sourceTag) {   // a tag is cut as it always was
+    while (cut && wide(cut+'…', z) > room) cut = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut.slice(0, -1);
+    cut = cut.replace(/[\s,;:·–-]+$/, '')+'…';
+  } else cut = oneLine(text, room, s => wide(s, z));   // the look's capitals, one line
   return {text:cut, size:z, width:wide(cut, z)};
 }
 function headlineShape(shrink=1, narrow=1, ground=false) {   // ground: a dark plate of its own
@@ -1350,10 +1402,17 @@ function drawTakeaway(g, end=false) {
   let ink = '', y = wide ? 540*sy : 640*sy, x = desk ? SW/2 : 72*sx;
   if (end) {
     const show = (D.sourceTag || '').split('·')[0].trim().replace(/\s+podcast$/i,'');
+    const foot = ASPECT === '9x16' ? 1440*SH9/1920 : SH9-40*s;
+    const named = (x, y, size, width, bottom, color, anchor='start', extra='') => {
+      const face = news ? 'IBM Plex Sans' : 'ZingCaption', lay = nameLines(SOURCE_NAME, size, width, bottom-y, face);
+      return lay.lines.map((l,i) => svgText(l,x,y+i*lay.lead,lay.size,face,700,color,anchor,extra)).join('');
+    };
     if (news) {
       ink += `<rect x="${strip.x}" y="${strip.y}" width="${strip.w}" height="${strip.h}" fill="#111111"/>`;
       if (show) ink += svgText('FULL EPISODE',72*sx,strip.y+270*sy,37*s,family,700,'#FFD23F')
         + svgText(`${show} podcast`,72*sx,strip.y+350*sy,80*s,family,700);
+      else if (SOURCE_NAME) ink += svgText('FULL EPISODE',72*sx,strip.y+(wide ? 270 : 190)*sy,37*s,family,700,'#FFD23F')
+        + named(72*sx,strip.y+(wide ? 350 : 270)*sy,72*s,936*sx,strip.y+strip.h-30*s,'#FFFFFF');
       else { const lay = balanced(headlineText(),80*s,936*sx,family,700);
         ink += lay.lines.map((l,i) => svgText(l,72*sx,strip.y+(270+i*90)*sy,lay.size,family,700)).join(''); }
     } else {
@@ -1364,11 +1423,15 @@ function drawTakeaway(g, end=false) {
         ink += `<rect x="${(SW-width)/2}" y="${top}" width="${width}" height="${lay.size*.728+(lay.lines.length-1)*lead+44*s}" fill="${plateFill}"/>`;
         ink += lay.lines.map((l,i) => svgText(l,(SW-width)/2+30*s,top+22*s+lay.size*.728+i*lead,lay.size,family,800,plateInk)).join('');
         if (show) ink += svgText(`Full episode: ${show} podcast`,SW/2,SH9*1060/1920,44*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".75"');
+        if (SOURCE_NAME) { const at = Math.max(SH9*1060/1920, top+lay.size*.728+(lay.lines.length-1)*lead+110*s);
+          ink += svgText('Full episode:',SW/2,at,36*s,'ZingCaption',700,'#FFFFFF','middle','opacity=".6"') + named(SW/2,at+58*s,44*s,820*sx,foot,'#FFFFFF','middle','opacity=".85"'); }
       } else {
         if (show) ink += svgText(`FULL EPISODE · ${show.toUpperCase()} PODCAST`,96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
+        if (SOURCE_NAME) ink += svgText('FULL EPISODE',96*sx,SH9*700/1920,36*s,'ZingCaption',700,'#0B0B0B','start','opacity=".78"');
         ink += `<rect x="${96*sx}" y="${SH9*740/1920}" width="${6*s}" height="${120*s}" fill="#FFD23F"/>`;
         const lay = balanced(headlineText(),108*s,860*sx,family,400);
         ink += lay.lines.map((l,i) => svgText(l,128*sx,SH9*820/1920+i*lay.size*1.02,lay.size,family,400,'#0B0B0B')).join('');
+        if (SOURCE_NAME) ink += named(128*sx,SH9*820/1920+(lay.lines.length-1)*lay.size*1.02+100*s,40*s,820*sx,foot,'#0B0B0B','start','opacity=".78"');
       }
     }
   } else if (['list','funnel','title'].includes(g.kind)) {
@@ -1796,7 +1859,7 @@ window.seek = async function(t) {
   } else cap.style.opacity = 0;
   $('prog').style.width = (100*clamp(t/D.duration))+'%';
   $('prog').style.display = TH0.progress === false ? 'none' : '';
-  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || '';
+  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || SOURCE && once('srctag', () => oneLine(SOURCE, SW*.55, text => textWidth(text, 22, 'Inter', 700)));
   $('srctag').style.display = $('srctag').textContent ? '' : 'none';
   $('srctag').style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
   const disclosure = $('disclosure'), notice = D.disclosure;

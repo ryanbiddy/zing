@@ -174,7 +174,7 @@ def create(a, plan):
         if root.exists() and any(p.name not in allowed for p in root.iterdir()):
             raise ValueError("This folder holds other work. Choose a fresh project folder.")
         pipeline.init(root, media, transcript=None if a["transcript"] == "none" else Path(a["transcript"]),
-                      name=media.stem, rights="unknown", moments=a["clips"], shapes=a["shapes"],
+                      rights="unknown", moments=a["clips"], shapes=a["shapes"],
                       **({"uoink_ref": a["episode"]} if a["episode"].startswith("uoink:") else {}))
     result = {"version": 1, "ok": True, "status": "ready", "path": "g", "project": str(root), "reused": reused,
               "next_actions": [f'zing factory status "{root}"'],

@@ -472,6 +472,7 @@ function element() { return {style: {setProperty() {}}, dataset: {}, textContent
   classList: {toggle() {}, add() {}}, decode: async () => {}, firstChild: {style: {}},
   querySelectorAll: () => []}; }
 const document = {documentElement: element(), body: element(), fonts: {load: async () => {}},
+  createElement: () => ({getContext: () => ({measureText: s => ({width: s.length*11})})}),
   getElementById: id => nodes[id] ||= element()};
 const context = {window: {DATA: data}, document};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1], context);
@@ -508,6 +509,7 @@ function element() { return {style: {setProperty() {}}, dataset: {}, offsetHeigh
   classList: {toggle() {}, add() {}}, decode: async () => {}, firstChild: {style: {}},
   querySelectorAll: () => []}; }
 const document = {documentElement: element(), body: element(), fonts: {load: async () => {}},
+  createElement: () => ({getContext: () => ({measureText: s => ({width: s.length*11})})}),
   getElementById: id => nodes[id] ||= element()};
 const context = {window: {DATA: data}, document};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1], context);
