@@ -43,6 +43,9 @@ def test_a_picture_without_a_credit(tmp_path, credit):
     ("https://www.example.com/a", "example.com"), ("//example.com/a", "example.com"), ("example.com/a", "example.com"),
     ("https://user@www.example.com:8443/a", "example.com"), ("https://EXAMPLE.com.", "example.com"), ("https://münchen.de/bild", "münchen.de"),
     ("https://例子.中国/照片", "例子.中国"), ("https://example.xn--p1ai/a", "example.xn--p1ai"),
+    ("https://हिन्दी.भारत/a", "हिन्दी.भारत"), ("https://my_site.example.org", "my_site.example.org"),
+    ("https://bad host.org/p", ""), ("https://bad\u00a0host.org/p", ""), ("https://example.org:bogus/path", ""), ("https://example.org:99999", ""),
+    ("https://exa%20mple.org", ""), ("https://example..org", ""), ("https://<b>.org", ""), (["https://example.org"], ""),
     ("photo 12", ""), ("https://[broken", ""), ("https://", ""), (12, ""), (None, "")])
 @pytest.mark.parametrize("key", ["source_url", "url"])
 def test_the_pictures_own_address_names_its_site(tmp_path, address, site, key):
@@ -128,3 +131,30 @@ def test_only_the_label_zing_wrote_for_a_page_is_replaced_by_its_site(clip):  # 
     plan["visuals"]["v1"]["credit"] = "Chart by A. Person"                # the owner rewrote it
     file.write_text(json.dumps(plan), encoding="utf-8")
     assert drawn(clip, card=True) == "Chart by A. Person"
+
+
+@pytest.mark.parametrize("damage", [
+    {"source": []}, {"source": None}, {"source": "newsreel"}, {"source_url": 123}, {"source_url": ["https://www.example.org"]},
+    {"source_url": "https://bad host.org"}, {"source_url": "https://wrong.org/a"}, {"source_url": "https://wrong.org/a", "credit_text": "Screenshot: wrong.org"},
+    {"source": "ogimage"}, {"path": 5}])
+def test_a_search_record_that_does_not_fit_the_credit_changes_nothing(clip, damage):  # noqa: F811
+    captured(clip, "screenshot", "https://www.example.org/a")
+    file = clip / "visuals" / "manifest.json"
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    manifest["v1"][0] |= damage
+    file.write_text(json.dumps(manifest), encoding="utf-8")
+    assert drawn(clip, card=True) == "Screenshot: example.org"
+
+
+@pytest.mark.parametrize("text", ["", "[]", "5", '{"v1": 5}', '{"v1": [5, null, {}]}', '{"v1": {"path": "a"}}'])
+def test_a_damaged_search_record_never_stops_a_render(clip, text):  # noqa: F811
+    captured(clip, "screenshot", "https://www.example.org/a")
+    (clip / "visuals" / "manifest.json").write_text(text, encoding="utf-8")
+    assert drawn(clip, card=True) == "Screenshot: example.org"
+
+
+def test_the_label_an_earlier_version_wrote_in_capitals_is_known(tmp_path):
+    (tmp_path / "visuals").mkdir()
+    (tmp_path / "visuals" / "manifest.json").write_text(json.dumps(
+        {"v1": [{"path": "a.jpg", "source": "screenshot", "source_url": "https://Example.org/a"}]}), encoding="utf-8")
+    assert credit_line(tmp_path, "v1", {"path": tmp_path / "visuals" / "a.jpg", "credit": "Screenshot: Example.org"}) == ("example.org",) * 2

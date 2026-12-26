@@ -480,10 +480,15 @@ def h8(s: str) -> str:
 
 
 def host_of(url: str) -> str:
+    """The host of an address without "www.", or "" when it is not a whole address."""
     try:
-        return (urllib.parse.urlsplit(url or "").hostname or "").rstrip(".").removeprefix("www.")
-    except ValueError:                                   # not an address
+        parts = urllib.parse.urlsplit(url if isinstance(url, str) else "")
+        host, _ = (parts.hostname or "").rstrip("."), parts.port     # reading the port checks it
+    except ValueError:
         return ""
+    # Any script may name a site, so only spaces and ASCII marks that no host has are refused.
+    bad = ".." in host or any(c.isspace() or c.isascii() and not (c.isalnum() or c in "-._:") for c in host)
+    return "" if bad else host.removeprefix("www.")
 
 
 def _int(v) -> int:
@@ -1453,9 +1458,11 @@ def credit_line(clipdir: Path, vid: str, value: dict) -> tuple[str, str]:
     the search record of a page Zing captured, or from the picture's own address in the plan."""
     credit = str(value.get("credit") or "")
     record = story_record(clipdir, vid, value)
-    if record.get("source") in WEB_CAPTURES and credit == str(record.get("credit_text") or "")[:80]:    # as pick wrote it
+    kind = record.get("source")
+    if isinstance(kind, str) and kind in WEB_CAPTURES:
         site = host_of(record.get("source_url") or record.get("file_url"))
-        return site, site or credit
+        if site and credit.lower() == f"{WEB_CAPTURES[kind]}: {site}"[:80].lower():
+            return site, site                            # still the label Zing wrote for this page
     address = str(value.get("source_url") or value.get("url") or "").strip()
     site = host_of(address if "//" in address else f"//{address}")
     if "." not in site:
