@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from myzing.study.proc import MEDIA_DEMUXERS
 from myzing.word_joins import load_saved, readable_words
@@ -400,6 +402,58 @@ def picture_face(path: Path) -> list[float] | None:
     return None
 
 
+def detect_faces(files: list[Path]) -> list[list[list[float]]] | None:
+    """Every face in each picture as [left, top, right, bottom] fractions, or None when faces cannot be looked for."""
+    from myzing.layout.detector import LayoutError, YuNetDetector, model_path, verified_model
+    if not files or not verified_model(model_path()):
+        return None
+    try:
+        import cv2
+        detector, out = YuNetDetector(download=False), []
+        for path in files:
+            img = cv2.imread(str(path))
+            if img is None:
+                out.append([])
+                continue
+            size = 960 / max(img.shape[:2])
+            if size < 1:
+                img = cv2.resize(img, None, fx=size, fy=size, interpolation=cv2.INTER_AREA)
+            out.append([[round(v, 4) for v in (f.box.x, f.box.y, f.box.right, f.box.bottom)]
+                        for f in detector.detect(img) if f.box.height >= .03])
+        return out
+    except (ImportError, OSError, ValueError, LayoutError):
+        return None
+
+
+def title_faces(d: Path, until: float, frames: int, duration: float = 0, stop=None) -> list[list[list[float]]] | None:
+    """The faces in every frame the title is on screen, so the scene can keep it off all of them.
+
+    A title that may stay for the whole clip gives its duration too. Looking goes on past `until`, up to the first frame
+    where `stop(seconds, face)` says it cannot stay, so a shorter list than the clip means it leaves at `until`.
+    """
+    def look(first, last):
+        return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(first + 1, last + 1)])
+    count, whole = (min(frames, math.ceil(max(0, s) * 30 - 1e-6)) for s in (until, duration))
+    faces = look(0, count)
+    while faces and stop and len(faces) < whole and not any(stop(i / 30, face) for i, seen in enumerate(faces) for face in seen):
+        more = look(len(faces), min(whole, len(faces) + 150))
+        if more is None:
+            break
+        faces += more
+    return faces
+
+
+def under_strip(size: list[int], shots: list[dict]):
+    """Whether a face surely reaches under newsroom's wide headline strip (at least 168 of 1080 pixels high)."""
+    scale = min(1920 / size[0], 1080 / size[1])
+    edge = (168 - (1080 - size[1] * scale) / 2) / (size[1] * scale)
+
+    def hit(t, face):
+        shot = next((s for s in shots if s["from"] <= t < s["to"]), None)
+        return bool(shot) and shot["layout"] == "solo" and face[1] < edge
+    return hit
+
+
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
                front: bool | None = None, sharpen: bool | None = None, *, color_look: str | None = None,
                color_strength: float | None = None, color_exposure: float | None = None,
@@ -523,11 +577,31 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             match = re.search(r"(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", url, re.I)
             visuals[vid].update(card=bool(card), domain=match[1] if match else "")
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
+    title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
+    stays = title_until > 0 and theme.get("look") == "newsroom"
+    if stays and shape != "16x9":
+        title_until, stays = 0, False                  # its headline has a strip of its own, away from the picture
+    faces = title_faces(d, min(title_until, duration), cam["frames"], *((duration, under_strip(cam["size"], shots)) if stays else ())
+                        ) if title_until > 0 else None
+    if stays:
+        title_until = duration                         # over the picture, that strip can stay for the whole clip
+    for vid in {s.get("visual") for s in shots if s["from"] < title_until} & set(visuals):
+        v = visuals[vid]                               # the title stays off faces in the pictures shown with it too
+        if "dir" in v:                                 # a clip: one list per frame it can show by then
+            pictures = [d / "vis" / vid / f"{i:05d}.jpg" for i in range(1, v["frames"] + 1)]
+            if not v.get("move"):
+                pictures = pictures[:math.ceil(title_until * 30)]
+        else:
+            pictures = [Path(url2pathname(urlsplit(v["src"]).path))]
+        seen = detect_faces(pictures)
+        if seen and any(seen):
+            v["faces"] = seen
     source = d.parent / "source.json"
     W, H = SHAPES[shape]
     return {"fps": 30, **({"scale": 2} if uhd else {}),
             "words": words["words"], "frames": cam["frames"], "framesDir": Path(footage["frames_dir"]).as_uri(),
             "color": footage["color"],
+            **({"titleFaces": faces} if faces else {}),
             "srcSize": cam["size"], "cams": cam["cams"], "burnTop": cam.get("burn_top"), "shots": shots, "quotes": moments,
             **({"overlays": cam["overlays"]} if cam.get("overlays") else {}),
             **({"mattesDir": lifted["dir"].resolve().as_uri()} if lifted else {}),
