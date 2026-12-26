@@ -17,7 +17,7 @@ from pathlib import Path
 
 from myzing.storage import _replace, _write_atomic
 
-from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals
+from . import campaign, color, context, cut, jev, jobs, network, pick, plan, postcopy, render, review, scenes, scout, source, transcript_sync, visuals, wordless
 from .judge import Judge, NeedsAnswer
 from .tools import FactoryError
 
@@ -294,6 +294,42 @@ def _sync_transcript(project: Path, media: Path, cfg: dict, segments: list[dict]
     return segments
 
 
+def _wordless_record(project: Path) -> dict:
+    """The saved scan, or {} when it is missing or damaged: a file that only adds a warning never stops anything."""
+    try:
+        record = _read(project / "wordless.json")
+        wordless.message(record)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+    return record
+
+
+def _wordless(project: Path, media: Path, segments: list[dict], say) -> None:
+    """Say once where there is sound but no words. The scan is saved, so status and the dashboard keep showing it."""
+    saved = _wordless_record(project)
+    if "stretches" in saved and saved.get("transcript") == wordless.key(segments):      # a failed scan is tried again
+        return
+    record = wordless.check(media, segments)
+    _write(project / "wordless.json", record)
+    if warning := wordless.message(record):
+        say(warning)
+
+
+def _warnings(project: Path) -> list[str]:
+    record = _wordless_record(project)
+    warning = wordless.message(record)
+    return [warning] if warning and record.get("transcript") == wordless.key(_saved_lines(project)) else []
+
+
+def _saved_lines(project: Path) -> list:
+    """transcript.json for the check above; a damaged one has no lines."""
+    try:
+        rows = _read(project / "transcript.json")
+    except (OSError, ValueError):
+        return []
+    return rows if isinstance(rows, list) else []
+
+
 def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None) -> list[dict]:
     path = project / "moments.json"
     brief = campaign.read(project)
@@ -303,6 +339,10 @@ def _moments(project: Path, judge: Judge, media: Path, cfg: dict, say, stop=None
     if not data.get("scouted"):
         segments = _transcript(project, media, say, cfg.get("vocab"))     # also what clips are picked from by hand
         segments = _sync_transcript(project, media, cfg, segments, say)
+        _wordless(project, media, segments, say)
+    elif _wordless_record(project).get("error"):          # the scan failed last time; older projects have no record
+        if lines := _saved_lines(project):
+            _wordless(project, media, lines, say)
     if not data.get("scouted") and cfg["moments"]:
         _checkpoint(stop)
         n = cfg["moments"]
@@ -753,7 +793,7 @@ def status(project: Path, judge: Judge | None = None) -> dict:
               "start": m["start"], "end": m["end"]} for m in data.get("bench", [])]
     return {"project": str(project), **(_read(project / "status.json") or {"state": "new"}), "settings": cfg,
             "source": src, "rights": cfg.get("rights", "unknown"),
-            "pending": judge.pending(), "clips": clips, "bench": bench, "usage": judge.usage(),
+            "warnings": _warnings(project), "pending": judge.pending(), "clips": clips, "bench": bench, "usage": judge.usage(),
             "network": network.summary(project),
             **({"rank": _read(project / "rank.json")} if (project / "rank.json").is_file() else {}),
             "review": str(project / "index.html") if (project / "index.html").is_file() else None}
