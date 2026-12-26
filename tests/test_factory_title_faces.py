@@ -191,7 +191,7 @@ def test_a_card_moves_down_only_for_the_title_that_was_placed_above_it():
       await window.seek(4);
       console.log(JSON.stringify([headlineLayout(), parseFloat($('top').style.top), parseFloat($('top').style.height)]));
     """)
-    assert head["bottom"] <= top or head["top"] >= top + height
+    assert head["bottom"] <= top or head["top"] >= top + height or head["until"] <= 3   # or it has left before the card comes
 
 
 @pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
@@ -350,7 +350,7 @@ def test_title_fits_a_gap_narrower_than_the_search_grid():
 @pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
 def test_title_card_credit_and_caption_all_have_their_own_place(look, shape):
     value = clip(WIDE_THEN_CLOSE, shape, look, title="Moon", sourceTag="Houston",
-                 visuals={"v1": {"src": "visual.jpg", "w": 1600, "h": 900, "card": True, "domain": "nasa.gov"}})
+                 visuals={"v1": {"src": "visual.jpg", "w": 1600, "h": 900, "card": True, "credit": "Screenshot: nasa.gov"}})
     value["shots"] = [{"from": 0, "to": 3.5, "idx": 0, "layout": "solo"}, {"from": 3.5, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
     for title, card, caption, shown in scene(value, """
       const out = [];

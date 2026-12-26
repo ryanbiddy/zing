@@ -498,6 +498,9 @@ def cand(source: str, media_type: str, **kw) -> dict:
 
 
 # ----------------------------------------------------------------------------- rights
+CAPTURES = ("screenshot", "scroll", "ogimage", "ogvideo", "exa")       # taken from a web page; the credit names its site
+
+
 def rights_for(c: dict) -> tuple[str, str]:
     """('cleared'|'attribution'|'editorial'|'unknown', exact credit line)."""
     src, lic = c["source"], c.get("license") or ""
@@ -511,7 +514,7 @@ def rights_for(c: dict) -> tuple[str, str]:
     elif src == "nasa" and re.search(r"copyright|©|all rights reserved|used with permission",
                                    " ".join(strip_html(c.get(k)) for k in ("desc", "title", "creator")), re.I):
         r = "unknown"
-    elif src in ("screenshot", "scroll", "ogimage", "ogvideo", "exa"):
+    elif src in CAPTURES:
         what = {"screenshot": "Screenshot", "scroll": "Screen recording", "ogimage": "Image",
                 "ogvideo": "Video", "exa": "Image"}[src]
         return "editorial", f"{what}: {host_of(c.get('source_url') or c.get('file_url') or '')}"

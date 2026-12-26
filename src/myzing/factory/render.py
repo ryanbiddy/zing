@@ -573,9 +573,7 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
         if v.get("page", vid in pages and v.get("fit") == "contain"):
             visuals[vid]["page"] = True
         if theme.get("look"):
-            url = v.get("source_url") or v.get("url") or credit
-            match = re.search(r"(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", url, re.I)
-            visuals[vid].update(card=bool(card), domain=match[1] if match else "")
+            visuals[vid]["card"] = bool(card)
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
     stays = title_until > 0 and theme.get("look") == "newsroom"

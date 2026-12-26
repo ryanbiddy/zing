@@ -827,7 +827,8 @@ example `zing factory export talk/clip01 --shape 9x16 --pack editorial`. `desk` 
   Funnel and title cards use 64 px.
   All three have 72 px outer margins. Their hold is capped at one second beyond the read time,
   which is the greater of 1.2 seconds or 0.35 seconds per word plus 0.5 seconds.
-- Screenshots and low-resolution photos become a flat card with "Source: domain" under it.
+- Screenshots and low-resolution photos become a flat card with the picture's credit under it,
+  such as "Screenshot: example.org". Every credit is shown exactly as the plan has it.
   Sharp photos and footage go full-bleed. Cutaways never start in the first 3 seconds.
   While the desk or editorial headline is visible, flat cards leave 24 px below it.
 - The clip ends on a 1.8 second end card with the audio faded out.
