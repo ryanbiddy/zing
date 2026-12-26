@@ -535,6 +535,7 @@
   <div id="sample-note" class="sample-note" hidden>
     Showing sample data. Open this page from <code>zing factory serve</code> to see the live project.
   </div>
+  <div id="warnings" class="pending-list note warn" style="flex-direction: column" hidden></div>
   <div id="pending" class="pending-list note warn" hidden></div>
 
   <div class="section-head">
@@ -857,6 +858,10 @@ function render() {
     s.show ? el("span", {}, "Show ", el("strong", { text: s.show })) : null,
     s.transcript_offset ? el("span", { text: "Transcript shifted " + (s.transcript_offset > 0 ? "+" : "") + s.transcript_offset + " s" }) : null
   ].filter(Boolean));
+
+  const warnings = p.warnings || [];
+  $("#warnings").hidden = !warnings.length;
+  $("#warnings").replaceChildren(...warnings.map(text => el("p", { text })));
 
   const pending = p.pending || [];
   const w = $("#waiting");
