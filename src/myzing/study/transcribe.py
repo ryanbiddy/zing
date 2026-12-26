@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from myzing.schemas import Word
-from myzing.word_joins import BROKEN, joins_previous
+from myzing.word_joins import BROKEN, held, joins_previous
 
 from . import formats
 
@@ -233,7 +233,7 @@ def _collect_words(segments) -> list[Word]:
             text = raw.strip()
             if not text:
                 if BROKEN in w.word and len(words) > first:   # its time was still speech
-                    words[-1].end = max(words[-1].end, round(float(w.end), 3))
+                    words[-1].end = held(words[-1].end, round(float(w.start), 3), round(float(w.end), 3))
                 continue
             word = Word(
                 text=text,

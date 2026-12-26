@@ -11,7 +11,7 @@ import wave
 from pathlib import Path
 
 from myzing.study.proc import MEDIA_DEMUXERS
-from myzing.word_joins import joins_previous, readable
+from myzing.word_joins import held, joins_previous, readable
 
 from .tools import ffmpeg, run
 
@@ -39,10 +39,13 @@ def parse_captions(text: str, offset: float = 0.0) -> list[dict]:
         if len(stamps) < 2:
             continue
         body = " ".join(re.sub(r"<[^>]+>|\{[^}]+\}", "", ln) for ln in lines[timing + 1:]).strip()
-        body = readable(re.sub(r"\s+", " ", body))
-        if not body:
-            continue
+        clean = readable(re.sub(r"\s+", " ", body))
         s, e = _seconds(stamps[0]) + offset, _seconds(stamps[1]) + offset
+        if not clean:
+            if body and out:                         # only a broken character: its time was still speech
+                out[-1]["e"] = round(held(out[-1]["e"], s, e), 2)
+            continue
+        body = clean
         if out and body.startswith(out[-1]["text"]) and s - out[-1]["e"] < 0.5:  # rolling auto-captions
             out[-1].update(e=round(e, 2), text=body)
             continue
@@ -83,7 +86,7 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
                          "e": round(float(x["e"] if "e" in x else x["end"]) + offset, 3)}
                     if not w["w"]:                   # its time was still speech
                         if words:
-                            words[-1]["e"] = max(words[-1]["e"], w["e"])
+                            words[-1]["e"] = held(words[-1]["e"], w["s"], w["e"])
                         continue
                     if words and joins_previous(w["w"]):
                         words[-1]["w"] += w["w"]
@@ -91,8 +94,14 @@ def load_transcript(path: Path, offset: float = 0.0) -> tuple[list[dict], list[d
                     else:
                         words.append(w)
                 return segments_from_words(words), words
-            return [{"s": float(x["s"]) + offset, "e": float(x["e"]) + offset, "text": readable(x["text"])}
-                    for x in data if readable(x["text"])], None
+            out = []
+            for x in data:
+                s, e, line = float(x["s"]) + offset, float(x["e"]) + offset, readable(x["text"])
+                if line:
+                    out.append({"s": s, "e": e, "text": line})
+                elif x["text"] and out:
+                    out[-1]["e"] = held(out[-1]["e"], s, e)
+            return out, None
         except (ValueError, TypeError, KeyError, OverflowError):
             raise ValueError(f"{path.name} is not a transcript Zing can read. Use .srt, .vtt, or JSON words or segments.") from None
     segments = parse_captions(text, offset)

@@ -120,6 +120,7 @@ def test_imported_transcripts_drop_broken_characters(tmp_path, name, text):
     (tmp_path / name).write_text(text, encoding="utf-8")
     segments, words = source.load_transcript(tmp_path / name)
     assert [s["text"] for s in segments] == ["remember."]
+    assert segments[0]["e"] == (2.2 if words else 3)                  # its time was still speech
     assert words is None or words == [{"w": "remember.", "s": 1, "e": 2.2}]
 
 
@@ -149,3 +150,27 @@ def test_a_saved_plan_shows_no_broken_character(tmp_path):
     got = render.scene_data(d, "9x16", "desk", parallax=False, front=False, sharpen=False)
     assert "\ufffd" not in json.dumps(got, ensure_ascii=False)
     assert "five *six* seven" in [s["graphic"].get("text") for s in got["shots"] if s.get("graphic")]
+
+
+@pytest.mark.parametrize("junk,end", [((1.2, 1.3), 1.5), ((1.5, 1.7), 1.7), ((1.9, 2.2), 2.2), ((3, 3.4), 1.5)])
+def test_a_dropped_word_gives_its_time_only_to_the_word_it_follows(junk, end):
+    """It may end before that word does, right after it, or after a pause."""
+    from myzing.word_joins import readable_words
+    words = [{"w": "remember.", "os": 1, "oe": 1.5}, {"w": "\ufffd", "os": junk[0], "oe": junk[1]}, {"w": "Go.", "os": 5, "oe": 6}]
+    assert readable_words(words) == [{"w": "remember.", "os": 1, "oe": end}, words[2]]
+    assert words[0]["oe"] == 1.5                                      # the saved words are not changed
+    assert readable_words(words[:2])[-1]["oe"] == max(1.5, junk[1])   # at the very end the clip keeps its length
+
+
+def test_imported_cues_keep_the_pause_before_a_broken_character(tmp_path):
+    rows = [{"s": 1, "e": 2, "text": "remember."}, {"s": 2, "e": 3, "text": "\ufffd"}, {"s": 6, "e": 7, "text": "\ufffd"}, {"s": 8, "e": 9, "text": "world"}]
+    (tmp_path / "t.json").write_text(json.dumps(rows), encoding="utf-8")
+    assert source.load_transcript(tmp_path / "t.json")[0] == [{"s": 1, "e": 3, "text": "remember."}, rows[3]]
+
+
+def test_only_saved_text_is_cleaned_and_only_when_it_has_to_be(tmp_path):
+    from myzing.word_joins import load_saved
+    broken = {"a": "one \ufffd two", "path": "odd\ufffd.jpg", "source": "/odd\ufffd.mp4"}
+    for text in (json.dumps(broken), json.dumps(broken, ensure_ascii=False)):
+        assert load_saved(tmp_path / "words.json", text) == {**broken, "a": "one two"}
+        assert load_saved(tmp_path / "source.json", text) == broken

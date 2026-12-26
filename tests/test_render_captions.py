@@ -112,3 +112,12 @@ def test_a_saved_caption_prints_no_broken_character(tmp_path: Path) -> None:
     events = pysubs2.load(output, encoding="utf-8").events
     assert [(e.plaintext, e.start, e.end) for e in events[:2]] == [("AB", 0, 600), ("C", 600, 2000)]     # no blank between
     assert "\ufffd" not in output.read_text(encoding="utf-8") and len(events[-1].plaintext.splitlines()) == 2
+
+
+@pytest.mark.parametrize("word_timed", [False, True])
+def test_a_caption_that_was_only_a_broken_character_leaves_no_blank(tmp_path: Path, word_timed: bool) -> None:
+    output = tmp_path / "captions.ass"
+    generate_ass([CaptionSpec(text=text, start=start, end=end, position="lower", word_timed=word_timed, words=[Word(text, start, end)])
+                  for text, start, end in [("remember.", 0, 1), ("\ufffd", 1, 1.2), ("world", 1.2, 2), ("\ufffd", 4, 5)]], 1080, 1920, output)
+    events = pysubs2.load(output, encoding="utf-8").events
+    assert [(e.plaintext, e.start, e.end) for e in events] == [("REMEMBER.", 0, 1200), ("WORLD", 1200, 2000)]

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 from myzing.schemas import CaptionSpec
-from myzing.word_joins import readable
+from myzing.word_joins import BROKEN, held, readable
 
 from .validation import output_preset
 
@@ -119,7 +120,14 @@ def generate_ass(
         **common,
     )
 
-    for caption in captions:
+    shown: list[CaptionSpec] = []
+    for caption in captions:                             # one that was only a broken character leaves the one before it up
+        said = [w.text for w in caption.words] if caption.word_timed else [caption.text]
+        if any(readable(text).strip() for text in said) or not any(BROKEN in text for text in said):
+            shown.append(caption)
+        elif shown:
+            shown[-1] = replace(shown[-1], end=held(shown[-1].end, caption.start, caption.end))
+    for caption in shown:
         x, y = caption_anchor(caption.position, width, height)
         position_tag = rf"\an5\pos({x},{y})"
         if caption.word_timed:

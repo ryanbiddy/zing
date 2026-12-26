@@ -5,6 +5,7 @@ import html
 import json
 from pathlib import Path
 
+from myzing.word_joins import load_saved
 from .campaign import RIGHTS
 from .postcopy import FIELDS
 from .render import SHAPES, suffix
@@ -12,7 +13,7 @@ from .network import summary
 
 
 def _load(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return load_saved(path, path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
 def build(project: Path, pack: str | None = None) -> Path:

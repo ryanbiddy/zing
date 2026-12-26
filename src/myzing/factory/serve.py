@@ -169,7 +169,7 @@ class Studio:
 
     def transcript(self) -> dict:
         segments = _read(self.project / "transcript.json") or []
-        return {"segments": [{"s": s["s"], "e": s["e"], "text": s["text"]} for s in segments]}
+        return {"segments": [{"s": s["s"], "e": s["e"], "text": s["text"]} for s in segments if s["text"]]}
 
     def rate(self, body: dict) -> dict:
         with self.lock, jobs.claim(self.project):
