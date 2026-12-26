@@ -24,6 +24,7 @@ def offline(monkeypatch, zing_workspace):
 
 @pytest.mark.parametrize("shape,pack", [("9x16", "zing"), ("4x5", "swiss")])
 @pytest.mark.parametrize("changed", ["theme", "fonts", "logo"])
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_failed_encode_retries_after_capture(project, monkeypatch, shape, pack, changed):
     d = prepared(project)
     cfg = pipeline._read(project / "factory.json")

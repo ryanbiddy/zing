@@ -272,3 +272,12 @@ def _transcript_sync_without_local_models(request, monkeypatch):
     if request.node.path.name not in {"test_factory_transcript_sync.py", "test_factory_sync_fixes.py"}:
         from myzing.factory import transcript_sync
         monkeypatch.setattr(transcript_sync, "model", lambda: None)
+
+
+@pytest.fixture
+def sound_left_as_is(monkeypatch):
+    """For factory renders whose FFmpeg is a stand-in: there is no sound to measure.
+    tests/test_factory_volume.py covers the real thing."""
+    from myzing.factory import volume
+
+    monkeypatch.setattr(volume, "level", lambda source, chain, duration: chain)

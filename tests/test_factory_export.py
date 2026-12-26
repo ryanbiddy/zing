@@ -149,6 +149,7 @@ def test_backdrop_correction_keeps_front_holes_and_grain(tmp_path):
     assert 0 < overlay[0, 2, 3] < 255
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_export_writes_files_codecs_cues_and_comparison(tmp_path, monkeypatch, capsys):
     d = clip(tmp_path)
     data = scene(d)
