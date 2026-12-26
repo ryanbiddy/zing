@@ -810,6 +810,7 @@ function oneLine(text, room, measure, cut=false) {   // cut at a word, or inside
   return (bare(whole) || bare(kept) || kept.replace(/[\s…]+$/, ''))+'…';   // a first word of only marks says nothing: cut inside the next
 }
 function nameLines(text, size, width, height, family) {   // a whole name in the lines there is room for: smaller when it is long, cut only at its very end
+  const least = Math.min(.7, 28*lookScale()/size);   // one smallest size for every look: 28 on a 1080 card
   const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700), words = text.split(/\s+/), name = words.join(' ');
   const flow = (z, most) => {   // at spaces, and between characters in a run wider than the line; stops one line past the room
     const lines = [], put = (s, at) => lines.push({s, at});
@@ -832,15 +833,15 @@ function nameLines(text, size, width, height, family) {   // a whole name in the
     return lines;
   };
   // a long word is made smaller before it is broken, when smaller is enough; scripts without spaces just break
-  const whole = words.filter(w => w.length < 400 && !/[\u2e80-\uffff]/.test(w) && measure(w, size*.7) <= width);
-  for (let part=1; ; part=Math.max(.7, part-.05)) {
-    if (part > .7 && whole.some(w => measure(w, size*part) > width)) continue;
+  const whole = words.filter(w => w.length < 400 && !/[\u2e80-\uffff]/.test(w) && measure(w, size*least) <= width);
+  for (let part=1; ; part=Math.max(least, part-.05)) {
+    if (part > least && whole.some(w => measure(w, size*part) > width)) continue;
     const z = size*part, most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead))), lines = flow(z, most);
     if (lines.length <= most) {
       const even = wrapped(name, z, width, family, 700, false, lines.length, lines.length);
       return {size:z, lead:z*lead, lines:even.length ? even : lines.map(l => l.s)};
     }
-    if (part > .7) continue;
+    if (part > least) continue;
     return {size:z, lead:z*lead, lines:[...lines.slice(0, most-1).map(l => l.s), oneLine(name.slice(lines[most-1].at), width, v => measure(v, z), true)]};
   }
 }

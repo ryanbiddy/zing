@@ -17,7 +17,9 @@ NAME = "NASA, Houston We Have a Podcast, Ep. 136"
 
 LONG = ("Building a company that lasts: a very long conversation about hiring, money, patience, luck and the "
         "years nobody sees, recorded live in San Francisco with friends")
-FITS = ["Antidisestablishmentarianism explained slowly", "\u6211\u4eec\u5982\u4f55\u5728\u706b\u661f\u4e0a\u5efa\u7acb\u7b2c\u4e00\u5ea7\u57ce\u5e02\u4ee5\u53ca\u4e3a\u4ec0\u4e48\u8fd9\u5f88\u91cd\u8981", LONG, NAME]
+LONGER = ("The Psychology of Money: How to Build Wealth, Avoid Common Mistakes, and Make Better Financial Decisions "
+          "with Morgan Housel, Author of Same as Ever | The Personal Finance Podcast, Episode 487")
+FITS = ["Antidisestablishmentarianism explained slowly", "\u6211\u4eec\u5982\u4f55\u5728\u706b\u661f\u4e0a\u5efa\u7acb\u7b2c\u4e00\u5ea7\u57ce\u5e02\u4ee5\u53ca\u4e3a\u4ec0\u4e48\u8fd9\u5f88\u91cd\u8981", LONG, NAME, LONGER]
 
 
 def glyph(c):
