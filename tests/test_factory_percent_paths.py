@@ -50,6 +50,7 @@ def test_render_reads_captured_frames_inside_a_percent_folder(folder, monkeypatc
         render.render(folder)
 
 
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_export_reads_captured_layers_inside_a_percent_folder(folder, monkeypatch):
     def run(*argv, **kwargs):
         got, = patterns(argv)

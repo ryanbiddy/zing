@@ -7,8 +7,9 @@ import pytest
 from PIL import Image
 
 from myzing.audio.loudness import recommend_gain
+from myzing.audio.models import Loudness
 from myzing.factory import export, render, volume
-from myzing.factory.tools import ffmpeg
+from myzing.factory.tools import FactoryError, ffmpeg
 
 pytestmark = pytest.mark.ffmpeg
 CHAIN = "apad,afade=t=out:st=7.70:d=0.3"
@@ -60,6 +61,45 @@ def test_peaks_over_the_limit_come_down_at_the_right_level_too(tmp_path):
     assert abs(start.integrated_lufs - volume.TARGET) <= volume.CLOSE and start.true_peak_dbtp > 0
     got = encoded(tmp_path, source, volume.level(source, CHAIN, 8))
     assert abs(got.integrated_lufs - volume.TARGET) <= 1 and got.true_peak_dbtp <= -1
+
+
+def test_peaks_leave_room_for_what_aac_adds(tmp_path, monkeypatch):
+    """At the right level and just over the ceiling is not good enough: encoding can push it past -1."""
+    for peak, same in ((volume.PEAK, True), (volume.PEAK + .1, False)):
+        monkeypatch.setattr(volume, "measure", lambda *a: Loudness(volume.TARGET, 3.0, peak))
+        assert (volume.level(tmp_path / "cut.mp4", CHAIN, 8) == CHAIN) is same
+
+
+@pytest.mark.parametrize("duration", [.1, .25, .35, .45, .8])
+def test_a_very_short_clip_does_not_fail(tmp_path, duration):
+    source = sound(tmp_path / "cut.mp4", TALK, -6)
+    chain = render.audio_filter({"duration": duration})
+    encoded(tmp_path, source, volume.level(source, chain, duration))
+
+
+@pytest.mark.parametrize("damage", ["no sound", "not a video"])
+@pytest.mark.parametrize("make", ["render", "export"])
+def test_sound_that_cannot_be_measured_stops_before_anything_is_written(tmp_path, monkeypatch, make, damage):
+    d = tmp_path / "clip01"
+    d.mkdir()
+    if damage == "no sound":
+        subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=s=64x64:d=1", str(d / "cut.mp4")], check=True)
+    else:
+        (d / "cut.mp4").write_bytes(b"damaged")
+    (d / "clip.mp4").write_bytes(b"finished earlier")
+    before = sorted(p.name for p in d.iterdir())
+    monkeypatch.setattr(render, "scene_data", lambda *a, **k: {"duration": 8, "fps": 1, "W": 64, "H": 64, "shots": [], "words": []})
+    monkeypatch.setattr(render, "check_brief", lambda *a: None)
+    monkeypatch.setattr(render, "capture", lambda *a, **k: pytest.fail("drew frames first"))
+    with pytest.raises(FactoryError, match=r"could not measure the sound of clip01/cut.mp4(.|\n)*(matches no streams|Invalid data)"):
+        render.render(d) if make == "render" else export.export(d)
+    assert [n for n in sorted(p.name for p in d.iterdir()) if n != "out"] == before and (d / "clip.mp4").read_bytes() == b"finished earlier"
+
+
+def test_a_report_ffmpeg_cuts_short_is_a_factory_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(volume, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, b"", b"no summary here"))
+    with pytest.raises(FactoryError, match="could not measure the sound"):
+        volume.level(tmp_path / "cut.mp4", CHAIN, 8)
 
 
 def test_silence_is_left_alone(tmp_path):

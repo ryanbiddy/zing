@@ -117,12 +117,13 @@ def export(clipdir: Path, shape: str = "9x16", pack: str = "desk", *, out: Path 
         "color_temperature": color_temperature, "color_tint": color_tint,
     }.items() if v is not None}
     data = render.scene_data(d, shape, pack, **color_overrides)
-    out.mkdir(parents=True, exist_ok=True)
     fps, scale = data["fps"], data.get("scale", 1)
     width, height = data["W"] * scale, data["H"] * scale
     frames = int(data["duration"] * fps + .5)
     duration = frames / fps
     samples = [min(frames - 1, int(frames * p)) for p in (.1, .5, .9)]
+    sound = volume.level(d / "cut.mp4", render.audio_filter(data), duration)
+    out.mkdir(parents=True, exist_ok=True)
     try:
         with TemporaryDirectory(prefix=".export-", dir=out) as scratch:
             work = Path(scratch)
@@ -134,7 +135,7 @@ def export(clipdir: Path, shape: str = "9x16", pack: str = "desk", *, out: Path 
                 run(ffmpeg(), "-v", "error", "-y", "-framerate", fps, "-i", numbered(images, "%05d.png"), "-frames:v", frames,
                     "-an", *codec, out / file)
             run(ffmpeg(), "-v", "error", "-y", "-i", d / "cut.mp4", "-map", "0:a:0", "-vn", "-af",
-                volume.level(d / "cut.mp4", render.audio_filter(data), duration), "-t", duration,
+                sound, "-t", duration,
                 "-ar", 48000, "-ac", 2, "-c:a", "pcm_s24le", out / "audio.wav")
             reference = work / "reference"
             render.capture(data, work / "reference.json", reference, samples=samples)

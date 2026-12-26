@@ -609,7 +609,7 @@ def audio_filter(data: dict) -> str:
     if "audioUntil" in data:
         end = data["audioUntil"]
         return f"atrim=end={end:.3f},afade=t=out:st={max(0, end - .15):.3f}:d=0.15,apad"
-    return f"apad,afade=t=out:st={data['duration'] - .3:.2f}:d=0.3"
+    return f"apad,afade=t=out:st={max(0, data['duration'] - .3):.2f}:d=0.3"
 
 
 def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out: Path | None = None,
@@ -636,9 +636,9 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     frames.mkdir(exist_ok=True)
     for f in frames.glob("*.jpg"):
         f.unlink()
-    capture(data, data_file, frames)
     duration = data["duration"]
-    sound = volume.level(d / "cut.mp4", audio_filter(data), duration)
+    sound = volume.level(d / "cut.mp4", audio_filter(data), duration)      # first: it is quick, and drawing is not
+    capture(data, data_file, frames)
     uhd = data.get("scale", 1) == 2
     part = out.with_name(f"_{out.stem}.part{out.suffix}")
     try:
@@ -647,7 +647,7 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
             "-c:v", "libx264", "-crf", 20, "-preset", "medium" if uhd else "slow",
             *(["-profile:v", "high", "-level:v", "5.1", "-maxrate", "40M", "-bufsize", "80M",
                "-vf", "scale=in_range=pc:out_range=tv", "-color_range", "tv"] if uhd else ["-maxrate", "12M", "-bufsize", "24M"]),
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", 48000,
             "-movflags", "+faststart", part)
         part.replace(out)
     finally:
