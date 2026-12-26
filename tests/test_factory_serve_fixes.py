@@ -114,6 +114,7 @@ def test_stalled_connection_expires_and_closes_studio(dashboard, capsys, partial
                 conn.sendall((f"POST /api/text HTTP/1.1\r\nHost: 127.0.0.1:{live.page.port}\r\n"
                               f"Cookie: {live.cookie}\r\nContent-Type: application/json\r\n"
                               "Content-Length: 10\r\n\r\n{").encode())
+            assert live.finished.wait(3)                          # the stalled connection is dropped
             live.worker.join(10)
             assert not live.worker.is_alive() and live.closed.is_set()
             assert conn.recv(1) == b""
