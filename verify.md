@@ -88,8 +88,8 @@ ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws/breakdowns/*/
 ```
 
 Then two re-studies that must fail. Each has to exit 1 and still leave the
-same hash and the same `12.000000`. **Both lose the video today**, see
-"Known failing".
+same hash and the same `12.000000`, the same `breakdown.json` and `frames`,
+and no `.study-*` folder.
 
 ```bash
 # a) the source goes bad but keeps its name, size and first megabyte
@@ -109,6 +109,13 @@ sha256sum "$T"/ws2/breakdowns/*/media.mp4
 uv run --frozen zing study "$U" --kept-media "$T/kept.mp4" --workspace "$T/ws2" --local-models-only; echo "exit $?"
 sha256sum "$T"/ws2/breakdowns/*/media.mp4
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$T"/ws2/breakdowns/*/media.mp4
+```
+
+If you changed `src/myzing/study/staging.py`, also break every file call in
+every case. CI breaks one in eight. It takes about 15 minutes on one worker:
+
+```bash
+ZING_EVERY_FAULT=1 uv run --frozen pytest -q tests/test_study_publish_faults.py
 ```
 
 ### A long source, to the last word
@@ -224,35 +231,6 @@ Then check the video, not the log:
 Checked at `a2861a02` on 2026-12-24, and the renders at `8636bf66` on
 2026-12-25. Do not hide these, and do not count them as passes. Remove an entry
 only when the step above passes.
-
-### Failing: a failed re-study loses the cached video
-
-Both sub-cases of "Cached video survives a re-study", on the plain CLI with no
-network. The first study and the unchanged re-study both gave hash
-`c5330831...` and `12.000000`.
-
-a) Source corrupted after its first megabyte. The cached copy is overwritten
-with the bad bytes (hash becomes `61b9c133...`):
-
-```text
-zing study: ffprobe failed on media.mp4:
-[mov,mp4,m4a,3gp,3g2,mj2 @ ...] moov atom not found
-<T>\ws\breakdowns\talk-ca1aa41d\media.mp4: Invalid data found when processing input
-exit 1
-```
-
-b) Kept copy emptied. The cached copy is deleted. The folder holds only
-`breakdown.json`, `breakdown.md` and `frames`:
-
-```text
-zing study: could not resolve host video.example.invalid
-exit 1
-sha256sum: '<T>/ws2/breakdowns/*/media.mp4': No such file or directory
-```
-
-In both, the earlier `breakdown.json` is still there, so the study looks
-intact until something asks for the video. A second model reran these steps
-and saw the same hashes and exit codes.
 
 ### Failing: a line spoken over the outro music is not in the transcript
 
