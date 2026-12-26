@@ -20,8 +20,10 @@ SPIKES = f"'{TONES}*(0.25+0.75*lt(mod(t,1),0.02))*{GAPS}'"
 
 
 def sound(path, expression, gain):
+    # .mkv keeps the samples as they are: AAC changes peaks over full scale, by an amount that differs between FFmpeg versions
+    codec = ["pcm_f32le"] if path.suffix == ".mkv" else ["aac", "-b:a", "192k"]
     subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc={expression}:s=48000:d=8",
-                    "-af", f"volume={gain}dB", "-c:a", "aac", "-b:a", "192k", str(path)], check=True)
+                    "-af", f"volume={gain}dB", "-c:a", *codec, str(path)], check=True)
     return path
 
 
@@ -55,8 +57,8 @@ def test_a_clip_at_the_right_level_is_left_alone(tmp_path):
 
 
 def test_peaks_over_the_limit_come_down_at_the_right_level_too(tmp_path):
-    source = sound(tmp_path / "cut.mp4", SPIKES, 0)
-    source = sound(tmp_path / "right.mp4", SPIKES, volume.TARGET - volume.measure(source, CHAIN, 8).integrated_lufs + .8)
+    source = sound(tmp_path / "cut.mkv", SPIKES, 0)
+    source = sound(tmp_path / "right.mkv", SPIKES, volume.TARGET - volume.measure(source, CHAIN, 8).integrated_lufs)
     start = volume.measure(source, CHAIN, 8)
     assert abs(start.integrated_lufs - volume.TARGET) <= volume.CLOSE and start.true_peak_dbtp > 0
     got = encoded(tmp_path, source, volume.level(source, CHAIN, 8))
