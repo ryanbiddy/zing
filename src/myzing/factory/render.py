@@ -385,7 +385,7 @@ def source_label(path: Path) -> dict:
     """What says on screen where the clip is from: the short tag, or the name the project was given."""
     source = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     tag, name = str(source.get("tag") or "").strip(), str(source.get("name") or "").strip()
-    if tag or name == PureWindowsPath(str(source.get("media") or "")).stem:   # an unnamed project is called after its file
+    if tag or not source.get("named") and name == PureWindowsPath(str(source.get("media") or "")).stem:   # an unnamed project is called after its file
         name = ""
     return {"sourceTag": tag, **({"sourceName": name} if name else {})}
 

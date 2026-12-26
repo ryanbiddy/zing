@@ -55,6 +55,7 @@ def texts(markup):
     ({"media": "/a/ep136.mp4", "name": NAME, "tag": "@NASA"}, {"sourceTag": "@NASA"}),
     ({"media": "/a/ep136.mp4", "name": "ep136", "tag": ""}, {"sourceTag": ""}),         # only a file name: say nothing
     ({"media": "C:\\a\\ep136.mp4", "name": "ep136"}, {"sourceTag": ""}),
+    ({"media": "/a/The Daily.mp4", "name": "The Daily", "tag": "", "named": True}, {"sourceTag": "", "sourceName": "The Daily"}),
     (None, {"sourceTag": ""}),
 ])
 def test_scene_data_names_the_source(tmp_path, source, label):
@@ -205,3 +206,12 @@ def test_a_name_of_only_dots_says_nothing(look, name):
       console.log(JSON.stringify(seen));"""
     assert measured(data(theme=render.theme(look), sourceName=name, shots=CARD), code) == \
         measured(data(theme=render.theme(look), shots=CARD), code)
+
+
+@pytest.mark.parametrize("name,label", [(None, {"sourceTag": ""}), ("The Daily", {"sourceTag": "", "sourceName": "The Daily"}),
+                                        ("Another show", {"sourceTag": "", "sourceName": "Another show"})])
+def test_a_given_name_shows_even_when_the_file_is_called_the_same(tmp_path, name, label):
+    media = tmp_path / "The Daily.mp4"
+    media.write_bytes(b"x")
+    pipeline.init(tmp_path / "p", media, name=name)
+    assert render.source_label(tmp_path / "p/source.json") == label
