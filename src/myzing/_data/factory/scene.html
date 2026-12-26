@@ -806,7 +806,8 @@ function oneLine(text, room, measure, cut=false) {   // cut at a word, or inside
   let end = 1, over = marks.length+(cut ? 1 : 0);
   while (over-end > 1) { const at = (end+over) >> 1; if (measure(marks.slice(0, at).join('').trimEnd()+'…') <= room) end = at; else over = at; }
   const kept = marks.slice(0, end).join(''), whole = end >= marks.length || /^\s/.test(marks[end]) ? kept : kept.replace(/\s+\S*$/, '');
-  return (whole.replace(/[\s,;:·|–—.…-]+$/, '') || whole.trimEnd())+'…';
+  const bare = text => text.replace(/[\s,;:·|–—.…-]+$/, '');
+  return (bare(whole) || bare(kept) || kept.replace(/[\s…]+$/, ''))+'…';   // a first word of only marks says nothing: cut inside the next
 }
 function nameLines(text, size, width, height, family) {   // a whole name in the lines there is room for: smaller when it is long, cut only at its very end
   const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700), words = text.split(/\s+/), name = words.join(' ');

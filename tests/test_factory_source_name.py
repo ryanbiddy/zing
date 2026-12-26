@@ -177,10 +177,12 @@ def test_a_cut_never_splits_a_character_or_leaves_nothing(name, letter):
         assert kept and kept == letter*(len(kept)//len(letter)), ascii(text[-12:])
 
 
-def test_a_name_that_already_has_an_ellipsis_gets_no_second_one():
-    got = measured(data(theme=render.theme("zing"), sourceName="Wait\u2026 " + "W"*50),
+@pytest.mark.parametrize("name,want", [("Wait\u2026 " + "W"*50, "Wait\u2026"), ("\u2026 " + "W"*50, "\u2026 W+\u2026"),
+                                       ("- " + "W"*50, "- W+\u2026"), ("\u2026"*80, "\u2026")])
+def test_a_name_that_already_has_an_ellipsis_gets_no_second_one(name, want):
+    got = measured(data(theme=render.theme("zing"), sourceName=name),
                    "await window.seek(1); console.log(JSON.stringify($('srctag').textContent));")
-    assert got == "Wait\u2026"
+    assert re.fullmatch(want, got), got
 
 
 @pytest.mark.parametrize("name", ["W"*10000, "word "*2000, "\u7a7a"*10000], ids=["one word", "words", "chinese"])
