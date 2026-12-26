@@ -178,7 +178,7 @@ def test_a_cut_never_splits_a_character_or_leaves_nothing(name, letter):
 
 
 @pytest.mark.parametrize("name,want", [("Wait\u2026 " + "W"*50, "Wait\u2026"), ("\u2026 " + "W"*50, "\u2026 W+\u2026"),
-                                       ("- " + "W"*50, "- W+\u2026"), ("\u2026"*80, "\u2026")])
+                                       ("- " + "W"*50, "- W+\u2026")])
 def test_a_name_that_already_has_an_ellipsis_gets_no_second_one(name, want):
     got = measured(data(theme=render.theme("zing"), sourceName=name),
                    "await window.seek(1); console.log(JSON.stringify($('srctag').textContent));")
@@ -195,3 +195,13 @@ def test_a_huge_name_costs_little_to_shape(name):
       await window.seek(1); await window.seek(3); console.log(JSON.stringify(read));
     """)
     assert read < 1000*len(name), read      # measuring again for every letter dropped costs over 5,000 times the name
+
+
+@pytest.mark.parametrize("name", ["\u2026", "\u2026\u2026", "\u2026"*80, "...", " . "])
+@pytest.mark.parametrize("look", ["zing", "headline", "editorial", "desk", "newsroom"])
+def test_a_name_of_only_dots_says_nothing(look, name):
+    code = """const seen = []; for (const t of [1, 3]) { await window.seek(t);
+      seen.push($('srctag').textContent, $('panel').querySelector('.brand').textContent, $('kicker').innerHTML, $('gfxIn').innerHTML); }
+      console.log(JSON.stringify(seen));"""
+    assert measured(data(theme=render.theme(look), sourceName=name, shots=CARD), code) == \
+        measured(data(theme=render.theme(look), shots=CARD), code)

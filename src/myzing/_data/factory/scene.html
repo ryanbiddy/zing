@@ -168,7 +168,7 @@ html[data-scenes] #hook,html[data-scenes] #kicker,html[data-scenes] #pill,html[d
 <script>
 const D = window.DATA, FPS = D.fps, W = D.words;
 // Without a short tag, the project's own name says where the clip is from. It is kept whole: each place shapes it once for its own room.
-const SOURCE = (D.sourceTag || D.sourceName || '').trim(), SOURCE_NAME = D.sourceTag ? '' : SOURCE;
+const SOURCE = (D.sourceTag || (/[^\s.…]/.test(D.sourceName || '') ? D.sourceName : '')).trim(), SOURCE_NAME = D.sourceTag ? '' : SOURCE;
 const TH0 = D.theme || {}, CAP_DEFAULT = TH0.cap_bg == null;
 const GLOW = TH0.captions === 'pop' && TH0.cap_glow === true;
 if (D.scenes) document.documentElement.dataset.scenes = 'true';
