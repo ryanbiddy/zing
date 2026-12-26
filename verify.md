@@ -43,7 +43,7 @@ The FFmpeg gate (real FFmpeg, real OCR, skips count as failures) is in
 [docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md):
 
 ```bash
-ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 467
+ZING_REQUIRE_OCR=1 ZING_REQUIRE_FFMPEG=1 uv run --frozen pytest -q -m ffmpeg --expected-ffmpeg-tests 490
 ```
 
 On the test machine the full suite took 34 minutes (10777 passed, 48 skipped)

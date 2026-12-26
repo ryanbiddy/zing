@@ -91,6 +91,7 @@ def test_mcp_uhd_is_optional_and_tool_count_stays_44():
 @pytest.mark.parametrize("uhd", [None, False, True])
 @pytest.mark.parametrize("shape,size", [("9x16", (2160, 3840)), ("16x9", (3840, 2160)),
                                         ("1x1", (2160, 2160)), ("4x5", (2160, 2700))])
+@pytest.mark.usefixtures("sound_left_as_is")
 def test_sidecar_gets_scale_without_changing_layout_or_names(tmp_path, monkeypatch, uhd, shape, size):
     d = clip(tmp_path)
     pipeline._write(tmp_path / "factory.json", {} if uhd is None else {"uhd": uhd})
