@@ -147,3 +147,49 @@ def test_a_headline_panel_keeps_the_name_between_its_rules(name):
                         "await window.seek(1); console.log(JSON.stringify([$('panel').querySelector('.brand').textContent, SW]));")
     assert brand.count("…") <= 1 and sum(map(glyph, brand))*28 <= W-264
     assert name.lower().startswith(brand.rstrip("…").lower())
+
+
+CARD = [{"from": 0, "to": 2, "layout": "solo"},
+        {"from": 2, "to": 4, "layout": "graphic", "graphic": {"kind": "endcard", "name": "A guest"}}]
+
+
+def test_a_tag_and_a_brand_text_are_never_shaped():
+    code = "await window.seek(1); console.log(JSON.stringify($('panel').querySelector('.brand').textContent));"
+    assert measured(data(theme=render.theme("headline"), sourceTag="W"*50, sourceName=NAME), code) == "W"*50
+    own = render.theme("headline")
+    own["panel"] = {**own["panel"], "brand_text": "M"*50}
+    assert measured(data(theme=own, sourceName=NAME), code) == "M"*50
+
+
+@pytest.mark.parametrize("name,letter", [
+    ("\U0001f469\u200d\U0001f4bb"*400, "\U0001f469\u200d\U0001f4bb"), ("e\u0301"*2000, "e\u0301"),
+    ("\U0001f1fa\U0001f1f8"*900, "\U0001f1fa\U0001f1f8"), ("-"*100, "-")],
+    ids=["emoji", "accent", "flag", "dashes"])
+def test_a_cut_never_splits_a_character_or_leaves_nothing(name, letter):
+    tag, brand = (measured(data(theme=render.theme(look), sourceName=name), f"await window.seek(1); console.log(JSON.stringify({where}));")
+                  for look, where in (("zing", "$('srctag').textContent"), ("headline", "$('panel').querySelector('.brand').textContent")))
+    card = measured(data(theme=render.theme("desk"), sourceName=name, shots=CARD),
+                    "await window.seek(3); console.log(JSON.stringify($('gfxIn').innerHTML));")
+    rows = [html.unescape(t) for t in re.findall(r"<text[^>]*>([^<]*)<", card)]
+    rows = rows[next(i for i, t in enumerate(rows) if t.startswith("Full episode"))+1:]
+    for text in [tag, brand, *rows]:
+        kept = text.rstrip("\u2026")
+        assert kept and kept == letter*(len(kept)//len(letter)), ascii(text[-12:])
+
+
+def test_a_name_that_already_has_an_ellipsis_gets_no_second_one():
+    got = measured(data(theme=render.theme("zing"), sourceName="Wait\u2026 " + "W"*50),
+                   "await window.seek(1); console.log(JSON.stringify($('srctag').textContent));")
+    assert got == "Wait\u2026"
+
+
+@pytest.mark.parametrize("name", ["W"*10000, "word "*2000, "\u7a7a"*10000], ids=["one word", "words", "chinese"])
+def test_a_huge_name_costs_little_to_shape(name):
+    read = measured(data(theme=render.theme("editorial"), sourceName=name, shots=CARD), """
+      let read = 0; const before = document.createElement;
+      document.createElement = name => { const el = before(name); if (name !== 'canvas') return el;
+        const ctx = el.getContext(); return {getContext:() => ({set font(v) {ctx.font = v;}, get font() {return ctx.font;},
+          measureText(s) {read += s.length; return ctx.measureText(s);}})}; };
+      await window.seek(1); await window.seek(3); console.log(JSON.stringify(read));
+    """)
+    assert read < 1000*len(name), read      # measuring again for every letter dropped costs over 5,000 times the name

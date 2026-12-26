@@ -547,7 +547,7 @@ if (PANEL) { const st = document.documentElement.style, set = (k, v) => v != nul
 let panelFit = false;
 function fitPanel() {            // after fonts load: the largest headline that fits the strip
   const brand = $('panel').querySelector('.brand');
-  if (brand.textContent) brand.textContent = oneLine(brand.textContent, SW-264, text => textWidth(text, 28, 'Inter', 800));   // a rule on each side
+  if (SOURCE_NAME && !PANEL.brand_text) brand.textContent = oneLine(brand.textContent, SW-264, text => textWidth(text, 28, 'Inter', 800));   // a rule on each side
   const head = $('panel').querySelector('.head'), room = (SH9 - STAGE_H) * (PANEL.brand === false ? .82 : .64);
   let size = Math.round((SH9 - STAGE_H) * .3);
   do { head.style.fontSize = size + 'px'; size -= 2; } while ((head.scrollHeight > room || head.scrollWidth > head.clientWidth + 1) && size > 22);
@@ -799,39 +799,48 @@ function textWidth(text, size, family='ZingCaption', weight=700, italic=false) {
   ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${JSON.stringify(family)}`;
   return ctx.measureText(text).width;
 }
-function oneLine(text, room, measure) {   // cut at a word, or inside a first word that is too long by itself
-  if (measure(text) <= room) return text;
-  const chars = [...text];
-  let end = chars.length;
-  while (end > 1 && measure(chars.slice(0, end).join('').trimEnd()+'…') > room) end--;
-  const cut = chars.slice(0, end).join(''), whole = /\s/.test(chars[end]) ? cut : cut.replace(/\s+\S*$/, '');
-  return whole.replace(/[\s,;:·|–—-]+$/, '')+'…';
+const letters = text => Array.from(new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(text), g => g.segment);   // whole characters, never half an emoji
+function oneLine(text, room, measure, cut=false) {   // cut at a word, or inside a first word that is too long by itself
+  if (!cut && measure(text) <= room) return text;
+  const marks = letters(text.slice(0, 2000));   // far more than a line of any frame holds
+  let end = 1, over = marks.length+(cut ? 1 : 0);
+  while (over-end > 1) { const at = (end+over) >> 1; if (measure(marks.slice(0, at).join('').trimEnd()+'…') <= room) end = at; else over = at; }
+  const kept = marks.slice(0, end).join(''), whole = end >= marks.length || /^\s/.test(marks[end]) ? kept : kept.replace(/\s+\S*$/, '');
+  return (whole.replace(/[\s,;:·|–—.…-]+$/, '') || whole.trimEnd())+'…';
 }
 function nameLines(text, size, width, height, family) {   // a whole name in the lines there is room for: smaller when it is long, cut only at its very end
-  const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700);
-  const flow = z => {   // at spaces, and between characters in a run wider than the line
-    const lines = [''];
-    for (const word of text.split(/\s+/)) {
-      const joined = lines[lines.length-1] ? lines[lines.length-1]+' '+word : word;
-      if (measure(joined, z) <= width) { lines[lines.length-1] = joined; continue; }
-      if (lines[lines.length-1]) lines.push('');
-      if (measure(word, z) <= width) { lines[lines.length-1] = word; continue; }
-      for (const c of word) { if (lines[lines.length-1] && measure(lines[lines.length-1]+c, z) > width) lines.push(''); lines[lines.length-1] += c; }
+  const lead = 1.25, measure = (s, z) => textWidth(s, z, family, 700), words = text.split(/\s+/), name = words.join(' ');
+  const flow = (z, most) => {   // at spaces, and between characters in a run wider than the line; stops one line past the room
+    const lines = [], put = (s, at) => lines.push({s, at});
+    let at = 0;
+    for (const word of words) {
+      const last = lines[lines.length-1], joined = last ? last.s+' '+word : word;
+      if (last && measure(joined, z) <= width) last.s = joined;
+      else if (measure(word, z) <= width) put(word, at);
+      else {
+        let from = at; put('', at);
+        for (const c of letters(word)) {
+          const line = lines[lines.length-1];
+          if (line.s && measure(line.s+c, z) > width) { if (lines.length > most) return lines; put(c, from); } else line.s += c;
+          from += c.length;
+        }
+      }
+      if (lines.length > most) return lines;
+      at += word.length+1;
     }
     return lines;
   };
   // a long word is made smaller before it is broken, when smaller is enough; scripts without spaces just break
-  const whole = text.split(/\s+/).filter(w => !/[\u2e80-\uffff]/.test(w) && measure(w, size*.7) <= width);
+  const whole = words.filter(w => w.length < 400 && !/[\u2e80-\uffff]/.test(w) && measure(w, size*.7) <= width);
   for (let part=1; ; part=Math.max(.7, part-.05)) {
     if (part > .7 && whole.some(w => measure(w, size*part) > width)) continue;
-    const z = size*part, lines = flow(z), most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead)));
+    const z = size*part, most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead))), lines = flow(z, most);
     if (lines.length <= most) {
-      const even = wrapped(text, z, width, family, 700, false, lines.length, lines.length);
-      return {size:z, lead:z*lead, lines:even.length ? even : lines};
+      const even = wrapped(name, z, width, family, 700, false, lines.length, lines.length);
+      return {size:z, lead:z*lead, lines:even.length ? even : lines.map(l => l.s)};
     }
     if (part > .7) continue;
-    const last = lines.slice(most-1).reduce((a, b) => a+(text.includes(a+b) ? '' : ' ')+b);
-    return {size:z, lead:z*lead, lines:[...lines.slice(0, most-1), oneLine(last, width-1, v => v === last ? Infinity : measure(v, z))]};
+    return {size:z, lead:z*lead, lines:[...lines.slice(0, most-1).map(l => l.s), oneLine(name.slice(lines[most-1].at), width, v => measure(v, z), true)]};
   }
 }
 function bandSpec() {
@@ -1844,7 +1853,7 @@ window.seek = async function(t) {
   } else cap.style.opacity = 0;
   $('prog').style.width = (100*clamp(t/D.duration))+'%';
   $('prog').style.display = TH0.progress === false ? 'none' : '';
-  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || once('srctag', () => oneLine(SOURCE, SW*.55, text => textWidth(text, 22, 'Inter', 700)));
+  $('srctag').textContent = PANEL && PANEL.brand !== false ? '' : D.sourceTag || SOURCE && once('srctag', () => oneLine(SOURCE, SW*.55, text => textWidth(text, 22, 'Inter', 700)));
   $('srctag').style.display = $('srctag').textContent ? '' : 'none';
   $('srctag').style.top = (ASPECT === '9x16' ? 20 : 18) + 'px';
   const disclosure = $('disclosure'), notice = D.disclosure;
