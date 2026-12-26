@@ -820,7 +820,10 @@ function nameLines(text, size, width, height, family) {   // a whole name in the
     }
     return lines;
   };
+  // a long word is made smaller before it is broken, when smaller is enough; scripts without spaces just break
+  const whole = text.split(/\s+/).filter(w => !/[\u2e80-\uffff]/.test(w) && measure(w, size*.7) <= width);
   for (let part=1; ; part=Math.max(.7, part-.05)) {
+    if (part > .7 && whole.some(w => measure(w, size*part) > width)) continue;
     const z = size*part, lines = flow(z), most = Math.max(1, 1+Math.floor((height-z*.3)/(z*lead)));
     if (lines.length <= most) {
       const even = wrapped(text, z, width, family, 700, false, lines.length, lines.length);

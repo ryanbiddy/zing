@@ -124,6 +124,8 @@ def test_the_whole_name_is_on_the_end_card_and_every_line_stays_inside(look, sha
     shown = "".join(row[4] for row in rows).replace(" ", "")
     if name in FITS or not shown.endswith("\u2026"):
         assert shown == name.replace(" ", "")
+        if name == FITS[0]:                  # a long word is drawn smaller, not broken in two
+            assert " ".join(row[4] for row in rows) == name
     else:                                    # too long even at its smallest: cut once, at the very end
         assert shown.count("\u2026") == 1 and name.replace(" ", "").startswith(shown[:-1]) and len(shown) > 40
 
