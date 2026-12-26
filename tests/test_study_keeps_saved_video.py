@@ -518,3 +518,187 @@ def test_two_studies_in_the_same_second_are_never_mixed_up(tools, tmp_path, monk
 
 def test_first_study_is_written_in_place(tools, source):
     assert ingest.ingest(str(source)).staged.root is None
+
+
+def leftover(slug: str, pid: int, host: str = "", backup: bytes = b"the only copy") -> Path:
+    """A study that stopped with the saved video already moved out."""
+    folder = storage.breakdown_dir(slug)
+    root = folder / f".study-{host or staging._HOST}-{pid}-abcd"
+    record = (folder / "breakdown.json").read_bytes()
+    for name, data in {"0/breakdown.json": b"{}", "saved/0/breakdown.json": record, "saved/0/media.mp4": backup}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    items = [["0", "breakdown.json", len(record), False], ["0", "media.mp4", len(backup), False]]
+    (root / staging.JOURNAL).write_text(json.dumps(items), encoding="utf-8")
+    (folder / "media.mp4").unlink()
+    return root
+
+
+@pytest.fixture
+def unread(monkeypatch):
+    """Make the next reads of a journal fail; returns how many are still to fail."""
+    left, real, clock = [0], Path.read_bytes, [0.0]
+
+    def read(path):
+        if path.name == staging.JOURNAL and left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "in use")
+        return real(path)
+
+    def sleep(seconds):
+        clock[0] += seconds
+    monkeypatch.setattr(Path, "read_bytes", read)
+    monkeypatch.setattr(staging.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(staging.time, "sleep", sleep)
+    return left
+
+
+@pytest.fixture
+def ended():
+    """The number of a program that is not running any more."""
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    return child.pid
+
+
+@pytest.mark.parametrize("state", ["never readable", "a folder"])
+def test_journal_that_cannot_be_read_is_set_aside_with_its_backup(tools, source, unread, ended, state):
+    slug, _ = studied(source)
+    root, folder = leftover(slug, ended), storage.breakdown_dir(slug)
+    aside, text = root.with_name(root.name + "-unreadable"), (root / staging.JOURNAL).read_bytes()
+    if state == "a folder":
+        (root / staging.JOURNAL).unlink()
+        (root / staging.JOURNAL).mkdir()
+    else:
+        unread[0] = 10**6
+    staging.recover(folder)
+    assert not root.exists() and (aside / "saved/0/media.mp4").read_bytes() == b"the only copy"
+
+    unread[0] = 0                               # readable again: it must not undo the study that finishes next
+    if state == "a folder":
+        (aside / staging.JOURNAL).rmdir()
+        (aside / staging.JOURNAL).write_bytes(text)
+    second_version(source)
+    api.study(str(source))
+    done = snapshot(slug)
+    staging.recover(folder)
+    assert snapshot(slug) == done and done["media.mp4"].endswith(b"other-version")
+    assert (aside / "saved/0/media.mp4").read_bytes() == b"the only copy"
+
+
+def test_journal_that_is_busy_for_a_moment_is_used(tools, source, unread, ended):
+    slug, before = studied(source)
+    root = leftover(slug, ended, backup=before["media.mp4"])
+    unread[0] = 2
+    staging.recover(storage.breakdown_dir(slug))
+    assert snapshot(slug) == before and not root.exists()
+
+
+@pytest.mark.parametrize("owner", ["running", "another computer", "ended, but the folder is held open"])
+def test_unreadable_journal_that_may_still_be_in_use_stops_the_study(tools, source, unread, ended, monkeypatch, owner):
+    slug, _ = studied(source)
+    child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        root = leftover(slug, child.pid if owner == "running" else ended,
+                        ("0000" if staging._HOST != "0000" else "1111") if owner == "another computer" else "")
+        if owner.startswith("ended"):
+            real = os.replace
+
+            def held(src, dst):
+                if Path(src) == root:
+                    raise PermissionError(13, "open in another program")
+                return real(src, dst)
+            monkeypatch.setattr(os, "replace", held)
+        as_it_was = snapshot(slug)
+        unread[0] = 10**6
+        with pytest.raises(OSError) as stopped:
+            api.study(str(source))
+        assert str(root) in str(stopped.value) and "move" in str(stopped.value)
+        unread[0] = 0
+        assert snapshot(slug) == as_it_was
+    finally:
+        child.communicate(b"\n")
+
+
+def test_journal_that_another_program_just_removed_is_left_to_it(tools, source, monkeypatch, ended):
+    slug, _ = studied(source)
+    root, real = leftover(slug, ended), Path.read_bytes
+
+    def gone(path):
+        if path.name == staging.JOURNAL:
+            raise FileNotFoundError(2, "gone")
+        return real(path)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_bytes", gone)
+        staging.recover(storage.breakdown_dir(slug))
+    assert (root / "saved/0/media.mp4").read_bytes() == b"the only copy"
+
+
+def test_backup_that_cannot_be_looked_at_stops_the_study_and_is_not_set_aside(tools, source, monkeypatch, ended):
+    slug, before = studied(source)
+    root, real = leftover(slug, ended, backup=before["media.mp4"]), os.lstat
+
+    def denied(path, *args, **kwargs):
+        if Path(path) == root / "saved/0/media.mp4":
+            raise PermissionError(13, "denied")
+        return real(path, *args, **kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(os, "lstat", denied)
+        with pytest.raises(PermissionError, match="denied"):
+            api.study(str(source))
+    assert (root / staging.JOURNAL).is_file()
+    staging.recover(storage.breakdown_dir(slug))
+    assert snapshot(slug) == before
+
+
+@pytest.mark.parametrize("ending", ["webm", "ts", "mpg"])
+def test_rejected_copy_that_cannot_be_deleted_does_not_keep_the_old_video(tools, tmp_path, monkeypatch, ending):
+    kept = tmp_path / f"kept.{ending}"
+    kept.write_bytes(b"good video")
+    api.study(URL, kept_media=kept)
+    before, real = snapshot("tiktok-777"), Path.unlink
+    kept.write_bytes(BAD)
+
+    def stuck(path, *args, **kwargs):
+        if path.name == f"media.{ending}":
+            raise PermissionError(13, "open in another program")
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", stuck)
+    with monkeypatch.context() as m:
+        m.setattr(api.report, "render_markdown", lambda b: (_ for _ in ()).throw(RuntimeError("late")))
+        with pytest.raises(RuntimeError):
+            api.study(URL, kept_media=kept)
+    assert snapshot("tiktok-777") == before
+    b = api.study(URL, kept_media=kept)
+    assert [k for k in snapshot("tiktok-777") if k.startswith("media.") and k != "media.info.json"] == ["media.mp4"]
+    assert b.meta.media_path == "media.mp4" and storage.find_media("tiktok-777").read_bytes() == b"fake-video"
+
+
+def published(slug: str, chosen: str, prepare) -> dict:
+    staged = staging.Staged(storage.breakdown_dir(slug))
+    work = staged.folder(storage.breakdown_dir(slug))
+    prepare(work)
+    staged.chose(work / chosen)
+    try:
+        staged.publish(storage.load_breakdown(slug))
+    finally:
+        staged.discard()
+    return snapshot(slug)
+
+
+def test_chosen_video_that_is_the_saved_one_stays_beside_a_rejected_copy(tools, source):
+    slug, before = studied(source)
+
+    def prepare(work):
+        staging.take(storage.breakdown_dir(slug) / "media.mp4", work)
+        (work / "media.webm").write_bytes(BAD)
+    after = published(slug, "media.mp4", prepare)
+    assert after["media.mp4"] == before["media.mp4"] and "media.webm" not in after
+
+
+def test_saved_video_whose_name_differs_only_in_capitals(tools, source):
+    slug, _ = studied(source)
+    folder = storage.breakdown_dir(slug)
+    (folder / "media.mp4").rename(folder / "media.MP4")
+    after = published(slug, "media.mp4", lambda work: (work / "media.mp4").write_bytes(b"new video"))
+    assert [v for k, v in after.items() if k.lower() == "media.mp4"] == [b"new video"]

@@ -92,6 +92,8 @@ SCENES = {
     "no frames before": ({"media.mp4": OLD}, {"media.mp4": NEW, "frames/a.jpg": b"new a", "media.info.json": b"{}"}),
     "trimmed link": ({"media.mp4": OLD, "+media.webm": OLD}, {"media.mp4": NEW, "+media.mp4": NEW}),
     "read-only": ({"media.mp4": OLD, "frames/a.jpg": b"old a"}, {"media.mp4": NEW, "frames/a.jpg": b"new a"}),
+    "rejected copy left behind": ({"media.webm": OLD, "caption-geometry.json": b"{}"},
+                                  {"media.mp4": NEW, "caption-geometry.json": b"{}", "-media.webm": BROKEN}),
 }
 
 
@@ -102,7 +104,7 @@ class Scene:
         self.original = self.saved.with_name(SLUG + "-reference-source")
 
     def split(self, files):
-        return ({k: v for k, v in files.items() if k[0] != "+"}, {k[1:]: v for k, v in files.items() if k[0] == "+"})
+        return ({k: v for k, v in files.items() if k[0] not in "+-"}, {k[1:]: v for k, v in files.items() if k[0] == "+"})
 
     def reset(self) -> None:
         for folder in (self.saved, self.original):
@@ -123,7 +125,11 @@ class Scene:
     def second(self) -> staging.Staged:
         staged = staging.Staged(self.saved)
         mine, original = self.split(self.after)
-        write(staged.folder(self.saved), {**mine, "breakdown.md": b"new text"})
+        rejected = {k[1:]: v for k, v in self.after.items() if k[0] == "-"}
+        # The saved caption-geometry.json is not among the new files: a study only takes away what it replaces.
+        write(staged.folder(self.saved), {**mine, "breakdown.md": b"new text"} | rejected)
+        if rejected:
+            (staged.root / "0" / "caption-geometry.json").unlink()
         staged.chose(staged.root / "0" / "media.mp4")
         if original:
             write(staged.folder(self.original), original)

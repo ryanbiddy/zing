@@ -28,11 +28,15 @@ from myzing import storage
 
 JOURNAL = "journal.json"
 RECORD = "breakdown.json"
-BUSY_S = 5.0                    # how long another live program gets to finish moving its files
+BUSY_S = 5.0                    # how long another program gets to finish moving its files, or to let go of a journal
 _HOST = sha256(socket.gethostname().encode()).hexdigest()[:4]
 _NAME = re.compile(r"\.study-([0-9a-f]{4})-(\d+)-[0-9a-f]{4}")
 _RUNNING: set[Path] = set()     # this process's own work folders
 _LOCK = threading.Lock()        # held to publish, recover, and change _RUNNING; no callback runs under it
+
+
+class _Unreadable(OSError):
+    """The journal is there, but cannot be read."""
 
 
 class Staged:
@@ -116,15 +120,15 @@ class Staged:
             folders = _files(work)
             for folder, names in folders.items():
                 written = []
-                for name in names:
-                    if not folder and _is_video(name) and name != video:
-                        continue                                # a rejected copy that could not be deleted
+                # A rejected copy that could not be deleted neither moves in nor keeps a saved file of its name.
+                kept = [n for n in names if folder or not _is_video(n) or n == video]
+                for name in kept:
                     here, there = os.lstat(work / folder / name), _look(saved / folder / name)
                     written.append(there)
                     if there is None or not os.path.samestat(here, there):
                         items.append((key, (PurePosixPath(folder) / name).as_posix(), there and there.st_size, False))
                 for name in _names(saved / folder):
-                    if name not in names and (folder or (video and _is_video(name))):
+                    if name not in kept and (folder or (video and _is_video(name))):
                         there = _look(saved / folder / name)
                         # On a drive that ignores case this can be a file just written.
                         if there and not any(w and os.path.samestat(w, there) for w in written):
@@ -171,6 +175,9 @@ def _recover(saved: Path) -> None:
         if match is None:
             continue
         host, pid = match[1], int(match[2])
+
+        def ended() -> bool:
+            return host == _HOST and root not in _RUNNING and (pid == os.getpid() or not _pid_alive(pid))
         try:
             unfinished = _look(root / JOURNAL) is not None
         except NotADirectoryError:
@@ -183,16 +190,36 @@ def _recover(saved: Path) -> None:
                 if _look(root / JOURNAL) is None:
                     break
             else:
-                _settle(saved, root)
-        elif host == _HOST and root not in _RUNNING and (pid == os.getpid() or not _pid_alive(pid)):
+                try:
+                    _settle(saved, root)
+                except _Unreadable as error:
+                    _set_aside(root, ended(), error)
+        elif ended():
             _remove(root)
+
+
+def _set_aside(root: Path, ended: bool, error: OSError) -> None:
+    """Rename a leftover folder whose journal cannot be read, so no recovery
+    ever reads or deletes it: it can hold the only copy of a video, and its
+    journal could later undo a newer study. Not while its owner may be alive."""
+    if ended:
+        with suppress(OSError):
+            storage._replace(root, root.with_name(root.name + "-unreadable"))
+            return
+    raise OSError(f"an earlier study of this source did not finish, and its list of files cannot be read: {root}\n"
+                  "Close any other program that is studying it and try again. If that does not help, move that folder "
+                  "somewhere else. It can hold a copy of the saved video.") from error
 
 
 def _settle(saved: Path, root: Path) -> None:
     """Undo an unfinished publish, or tidy up after a finished one. Can be
     stopped and repeated anywhere: backups are never moved."""
     if _look(root / JOURNAL) is not None:
-        items = _read_journal(root)
+        try:
+            text = _open_journal(root)
+        except FileNotFoundError:
+            return                                              # another program just settled it
+        items = _read_journal(root, text)
         if items is None:
             return                                              # damaged: touch nothing
         if _look(root / "0" / RECORD) is not None:              # still waiting, so it was never saved
@@ -221,9 +248,21 @@ def _undo(saved: Path, root: Path, items: list) -> None:
             os.chmod(target, stat.S_IMODE(kept.st_mode))
 
 
-def _read_journal(root: Path) -> list | None:
+def _open_journal(root: Path) -> bytes:
+    deadline = time.monotonic() + BUSY_S
+    while True:
+        try:
+            return (root / JOURNAL).read_bytes()
+        except FileNotFoundError:
+            raise
+        except OSError as error:                                # held by another program, no permission, or a folder
+            if time.monotonic() >= deadline:
+                raise _Unreadable(f"could not read {root / JOURNAL}: {error}") from error
+        time.sleep(0.05)
+
+
+def _read_journal(root: Path, text: bytes) -> list | None:
     """The journal's items, or None if it or its backups are not whole."""
-    text = (root / JOURNAL).read_bytes()
     try:
         items = [tuple(item) for item in json.loads(text)]
         seen = set()
