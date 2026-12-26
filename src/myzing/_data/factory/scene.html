@@ -1315,7 +1315,11 @@ function sourceLine(room, size, family, whole=false) {   // the line that names 
   while (z > size*.7 && wide(text, z) > room) z = Math.max(size*.7, z-1);
   if (wide(text, z) <= room) return {text, size:z, width:wide(text, z)};
   if (whole) return null;
-  const cut = oneLine(text, room, s => wide(s, z));
+  let cut = text;
+  if (D.sourceTag) {   // a tag is cut as it always was
+    while (cut && wide(cut+'…', z) > room) cut = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut.slice(0, -1);
+    cut = cut.replace(/[\s,;:·–-]+$/, '')+'…';
+  } else cut = oneLine(text, room, s => wide(s, z));   // the look's capitals, one line
   return {text:cut, size:z, width:wide(cut, z)};
 }
 function headlineShape(shrink=1, narrow=1, ground=false) {   // ground: a dark plate of its own

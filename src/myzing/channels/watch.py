@@ -315,7 +315,7 @@ def _start(slug: str, src: dict, item: dict, root: Path, now: datetime, stop=Non
             item["state"] = f"skipped, {reason}"
             return False
     settings = registry.project_settings(slug, src["id"], **batch._settings(media, {
-        "name": None if item["title"] == media.stem else item["title"],   # an untitled item is listed under its file's name
+        "name": None if item["title"].strip() == media.stem.strip() else item["title"],   # an untitled item is listed under its file's name
         "url": item["url"], "date": item["published"][:10]}))
     if settings["rights"] == "unknown":
         item["state"] = "found, needs rights"

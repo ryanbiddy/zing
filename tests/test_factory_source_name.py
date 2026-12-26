@@ -210,8 +210,17 @@ def test_a_name_of_only_dots_says_nothing(look, name):
 
 @pytest.mark.parametrize("name,label", [(None, {"sourceTag": ""}), ("The Daily", {"sourceTag": "", "sourceName": "The Daily"}),
                                         ("Another show", {"sourceTag": "", "sourceName": "Another show"})])
-def test_a_given_name_shows_even_when_the_file_is_called_the_same(tmp_path, name, label):
-    media = tmp_path / "The Daily.mp4"
+@pytest.mark.parametrize("file", ["The Daily.mp4", " The Daily.mp4"])
+def test_a_given_name_shows_even_when_the_file_is_called_the_same(tmp_path, name, label, file):
+    media = tmp_path / file
     media.write_bytes(b"x")
-    pipeline.init(tmp_path / "p", media, name=name)
-    assert render.source_label(tmp_path / "p/source.json") == label
+    for i, given in enumerate([name, name and f" {name} "]):
+        pipeline.init(tmp_path / f"p{i}", media, name=given)
+        assert render.source_label(tmp_path / f"p{i}/source.json") == label
+
+
+@pytest.mark.parametrize("tag,line", [("NASA. " + "W"*50, "NASA.\u2026"), ("@NASA", "@NASA"), ("NASA, " + "W"*50, "NASA\u2026")])
+def test_a_long_tag_is_cut_on_the_source_line_as_before(tag, line):
+    got = measured(data(theme=render.theme("editorial"), sourceTag=tag, sourceName=NAME),
+                   "await window.seek(1); console.log(JSON.stringify($('kicker').innerHTML));")
+    assert line in [row[4] for row in drawn(got)]
