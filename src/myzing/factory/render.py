@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from myzing.study.proc import MEDIA_DEMUXERS
-from . import campaign, color, cutout, depth, scenes, tools, upscale
+from . import campaign, color, cutout, depth, scenes, tools, upscale, volume
 from .plan import headline_until, is_story_shot, renderable_shot
 from .tools import FactoryError, data_path, ffmpeg, ffprobe, node_sidecar, numbered, run, sidecar_env
 
@@ -433,10 +433,33 @@ def detect_faces(files: list[Path]) -> list[list[list[float]]] | None:
         return None
 
 
-def title_faces(d: Path, until: float, frames: int) -> list[list[list[float]]] | None:
-    """The faces in every frame the title is on screen, so the scene can keep it off all of them."""
-    count = min(frames, math.ceil(max(0, until) * 30 - 1e-6))
-    return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(1, count + 1)])
+def title_faces(d: Path, until: float, frames: int, duration: float = 0, stop=None) -> list[list[list[float]]] | None:
+    """The faces in every frame the title is on screen, so the scene can keep it off all of them.
+
+    A title that may stay for the whole clip gives its duration too. Looking goes on past `until`, up to the first frame
+    where `stop(seconds, face)` says it cannot stay, so a shorter list than the clip means it leaves at `until`.
+    """
+    def look(first, last):
+        return detect_faces([d / "frames" / f"{i:05d}.jpg" for i in range(first + 1, last + 1)])
+    count, whole = (min(frames, math.ceil(max(0, s) * 30 - 1e-6)) for s in (until, duration))
+    faces = look(0, count)
+    while faces and stop and len(faces) < whole and not any(stop(i / 30, face) for i, seen in enumerate(faces) for face in seen):
+        more = look(len(faces), min(whole, len(faces) + 150))
+        if more is None:
+            break
+        faces += more
+    return faces
+
+
+def under_strip(size: list[int], shots: list[dict]):
+    """Whether a face surely reaches under newsroom's wide headline strip (at least 168 of 1080 pixels high)."""
+    scale = min(1920 / size[0], 1080 / size[1])
+    edge = (168 - (1080 - size[1] * scale) / 2) / (size[1] * scale)
+
+    def hit(t, face):
+        shot = next((s for s in shots if s["from"] <= t < s["to"]), None)
+        return bool(shot) and shot["layout"] == "solo" and face[1] < edge
+    return hit
 
 
 def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False, parallax: bool | None = None,
@@ -564,9 +587,13 @@ def scene_data(d: Path, shape: str, pack: str | dict, speaker_only: bool = False
             visuals[vid].update(card=bool(card), domain=match[1] if match else "")
     hook = plan["hook"].replace("&", "&amp;").replace("<", "&lt;")
     title_until = headline_until(plan, words["words"], theme.get("look")) if hook and not theme.get("panel") and not story else 0
-    if theme.get("look") == "newsroom":
-        title_until = 0                                # its headline has a strip of its own
-    faces = title_faces(d, min(title_until, duration), cam["frames"]) if title_until > 0 else None
+    stays = title_until > 0 and theme.get("look") == "newsroom"
+    if stays and shape != "16x9":
+        title_until, stays = 0, False                  # its headline has a strip of its own, away from the picture
+    faces = title_faces(d, min(title_until, duration), cam["frames"], *((duration, under_strip(cam["size"], shots)) if stays else ())
+                        ) if title_until > 0 else None
+    if stays:
+        title_until = duration                         # over the picture, that strip can stay for the whole clip
     for vid in {s.get("visual") for s in shots if s["from"] < title_until} & set(visuals):
         v = visuals[vid]                               # the title stays off faces in the pictures shown with it too
         if "dir" in v:                                 # a clip: one list per frame it can show by then
@@ -665,7 +692,7 @@ def audio_filter(data: dict) -> str:
     if "audioUntil" in data:
         end = data["audioUntil"]
         return f"atrim=end={end:.3f},afade=t=out:st={max(0, end - .15):.3f}:d=0.15,apad"
-    return f"apad,afade=t=out:st={data['duration'] - .3:.2f}:d=0.3"
+    return f"apad,afade=t=out:st={max(0, data['duration'] - .3):.2f}:d=0.3"
 
 
 def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out: Path | None = None,
@@ -692,17 +719,18 @@ def render(clipdir: Path, shape: str = "9x16", pack: str | dict = "desk", *, out
     frames.mkdir(exist_ok=True)
     for f in frames.glob("*.jpg"):
         f.unlink()
-    capture(data, data_file, frames)
     duration = data["duration"]
+    sound = volume.level(d / "cut.mp4", audio_filter(data), duration)      # first: it is quick, and drawing is not
+    capture(data, data_file, frames)
     uhd = data.get("scale", 1) == 2
     part = out.with_name(f"_{out.stem}.part{out.suffix}")
     try:
         run(ffmpeg(), "-v", "error", "-y", "-framerate", 30, "-i", numbered(frames, "%05d.jpg"), "-i", d / "cut.mp4",
-            "-map", "0:v", "-map", "1:a", "-af", audio_filter(data), "-t", duration,
+            "-map", "0:v", "-map", "1:a", "-af", sound, "-t", duration,
             "-c:v", "libx264", "-crf", 20, "-preset", "medium" if uhd else "slow",
             *(["-profile:v", "high", "-level:v", "5.1", "-maxrate", "40M", "-bufsize", "80M",
                "-vf", "scale=in_range=pc:out_range=tv", "-color_range", "tv"] if uhd else ["-maxrate", "12M", "-bufsize", "24M"]),
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", 48000,
             "-movflags", "+faststart", part)
         part.replace(out)
     finally:

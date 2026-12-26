@@ -249,3 +249,232 @@ def test_scene_data_reads_the_faces_of_every_title_frame(tmp_path, monkeypatch):
     assert len(render.title_faces(tmp_path, 9, 100)) == 100
     monkeypatch.setattr(detector, "verified_model", lambda path: False)
     assert render.title_faces(tmp_path, 2.0, 100) is None
+
+
+# What the third review found, each as its own case, then a search over random scenes.
+
+STRIP = """
+  const head = headlineLayout(), out = [];
+  for (const t of [0, 2, 5, 5.6, 7.9]) { await window.seek(t);
+    out.push([t, +$('hook').style.opacity, $('kicker').style.display !== 'none', /fill="#000000"/.test($('hook').innerHTML)]); }
+  console.log(JSON.stringify({strip:!!head.strip, shown:head.shown, until:head.until, out,
+    box:[head.x, head.top-head.above, head.x+head.width, head.bottom]}));
+"""
+
+
+def wide_news(faces, **extra):
+    value = clip(dict(src=(1920, 1080), cams=NOBODY["cams"], faces=faces), "16x9", "newsroom", title="Moon", **extra)
+    value["titleFaces"] = [faces(f/30) for f in range(240)]
+    return value
+
+
+def test_wide_newsroom_headline_keeps_its_strip_when_nobody_is_under_it():
+    got = scene(wide_news(lambda t: [[.4, .4, .5, .6]], sourceTag="Houston"), STRIP)
+    assert got["strip"] and all(row[1:] == [1, True, True] for row in got["out"])
+
+
+@pytest.mark.parametrize("since", [0, 7])
+def test_wide_newsroom_headline_leaves_its_strip_for_a_face_at_any_time(since):
+    """The strip stays up for the whole clip, so a face in the seventh second counts as much as one in the first."""
+    face = [.06, .06, .25, .4]
+    got = scene(wide_news(lambda t: [face] if t >= since else [], sourceTag="Houston"), STRIP)
+    assert not got["strip"] and got["shown"] and got["until"] == 5.5
+    if not since:
+        assert not hit(got["box"], [face[0]*1920, face[1]*1080, face[2]*1920, face[3]*1080])
+    assert [row[1:3] for row in got["out"]] == [[1, True]]*3 + [[0, False]]*2   # the source line goes with it
+
+
+def test_wide_newsroom_headline_does_not_trust_frames_nobody_looked_at():
+    value = wide_news(lambda t: [])
+    value["titleFaces"] = value["titleFaces"][:200]
+    assert not scene(value, STRIP)["strip"]
+
+
+def test_a_face_outside_the_picture_does_not_stand_in_for_the_speaker():
+    case = dict(cams=[{"from": 0, "to": 8, "mode": "face", "cx": .5, "cy": .16, "fh": .3}], faces=lambda t: [[.05, .12, .13, .3]])
+    value = clip(case, title="Moon")
+    plate, speaker = scene(value, """
+      await window.seek(1);
+      const h = headlineLayout(), S = geometry('solo').spk, [tx, ty, s] = $('spkImg').style.transform.match(/-?[\\d.]+(?:e-?\\d+)?/g).map(Number), c = D.cams[0], [iw, ih] = D.srcSize;
+      const w = c.fh*.8*ih/iw;
+      console.log(JSON.stringify([[h.x, h.top, h.x+h.width, h.bottom],
+        [S.x+(c.cx-w/2)*iw*s+tx, S.y+(c.cy-c.fh/2)*ih*s+ty, S.x+(c.cx+w/2)*iw*s+tx, S.y+(c.cy+c.fh/2)*ih*s+ty]]));
+    """)
+    assert not hit(plate, speaker)
+
+
+@pytest.mark.parametrize("shape", ["1x1", "4x5", "16x9"])
+def test_hook_pill_has_one_place_over_a_cut(shape):
+    value = clip(NOBODY, shape, "zing", title="Moon", visuals={"v1": {"src": "visual.jpg", "w": 1920, "h": 1080, "faces": [[[.35, .01, .65, .32]]]}})
+    value.update(hookUntil=3, shots=[{"from": 0, "to": 1.5, "idx": 0, "layout": "solo"},
+                                     {"from": 1.5, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}])
+    up = [s for s in scene(value, SEEN) if s["title"]]
+    assert up[-1]["t"] > 2.5 and len({json.dumps(s["title"]) for s in up}) == 1
+
+
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "16x9"])
+@pytest.mark.parametrize("look", ["editorial", "newsroom"])
+def test_a_long_source_line_ends_inside_the_picture(look, shape):
+    value = clip(NOBODY, shape, look, sourceTag="The National Aeronautics and Space Administration and all of its many friends")
+    for x, end, text, W in scene(value, """
+      const out = [];
+      for (const t of [1, 7]) { await window.seek(t); if ($('kicker').style.display === 'none') continue;
+        const m = $('kicker').innerHTML, n = k => parseFloat(m.match(new RegExp(` ${k}="([-\\\\d.]+)"`))[1]), text = m.match(/>([^<]+)<\\/text>/)[1];
+        out.push([n('x'), n('x')+textWidth(text, n('font-size'), 'ZingCaption', 700)+n('letter-spacing')*text.length, text, SW]); }
+      console.log(JSON.stringify(out));
+    """):
+        assert 0 <= x and end <= W-72*W/1080+1
+        assert text.count("…") <= 1 and text.rstrip("…") in value["sourceTag"].upper()
+
+
+def test_title_takes_the_middle_when_only_the_middle_is_free():
+    columns = [[x, y, x+.2, y+.25] for x in (.02, .78) for y in (.05, .38, .7)]
+    case = dict(src=(1080, 1920), cams=[{"from": 0, "to": 8, "mode": "wide", "faces": 6}], faces=lambda t: columns)
+    assert len(check(scene(clip(case, title="Moon"), SEEN))) == 165
+
+
+def test_title_fits_a_gap_narrower_than_the_search_grid():
+    """Two walls leave a gap one pixel wider than the plate, at a place no 8 pixel step lands on."""
+    case = dict(src=(1080, 1920), cams=NOBODY["cams"], faces=lambda t: [])
+    value = clip(case, title="Moon")
+    w = scene(value, "console.log(JSON.stringify(headlineShape(.7).width));")
+    frames = [{"hard": [[0, 0, 403.3, 1920], [403.3+w+1, 0, 1080, 1920]], "soft": []}]*165
+    got = scene(value, f"""
+      const shape = headlineShape(.7), got = findPlace({json.dumps(frames)}, [{{w:shape.width, h:shape.height, cost:0, xs:[72, 1008-shape.width, (1080-shape.width)/2]}}], 300, 150, 1440, 1);
+      console.log(JSON.stringify(got && [got.x, got.n]));
+    """)
+    assert got and 403.3 <= got[0] <= 404.3 and got[1] == 165
+
+
+@pytest.mark.parametrize("look", LOOKS)
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
+def test_title_card_credit_and_caption_all_have_their_own_place(look, shape):
+    value = clip(WIDE_THEN_CLOSE, shape, look, title="Moon", sourceTag="Houston",
+                 visuals={"v1": {"src": "visual.jpg", "w": 1600, "h": 900, "card": True, "domain": "nasa.gov"}})
+    value["shots"] = [{"from": 0, "to": 3.5, "idx": 0, "layout": "solo"}, {"from": 3.5, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    for title, card, caption, shown in scene(value, """
+      const out = [];
+      for (let t=3.5; t<headlineLayout().until; t+=.1) { await window.seek(t);
+        const h = headlineLayout(), T = $('top').style, x = parseFloat(T.left), y = parseFloat(T.top);
+        out.push([[h.x, h.top-h.above, h.x+h.width, h.bottom], [x, y, x+parseFloat(T.width), parseFloat($('credit').style.top)+36*lookScale()], captionBlock(t), +$('hook').style.opacity]); }
+      console.log(JSON.stringify(out));
+    """):
+        assert shown
+        assert not hit(title, card)
+        assert not caption or not hit(title, caption)
+
+
+def test_title_stays_off_the_paid_post_notice():
+    value = clip(NOBODY, "1x1", title="Moon", disclosure={"text": "Paid post", "from": 0, "to": 8})
+    assert min(s["title"][1] for s in check(scene(value, SEEN))) >= 80+60
+
+
+@pytest.mark.parametrize("look", ["desk", "zing"])
+def test_frames_can_be_drawn_in_any_order(look):
+    """Workers each draw their own share of a clip, so no frame may lean on the one before it."""
+    value = clip(WIDE_THEN_CLOSE, "1x1", look, title="Moon", sourceTag="Houston", visuals={"v1": {"src": "visual.jpg", "w": 1920, "h": 1080}})
+    value["shots"] = [{"from": 0, "to": 2, "idx": 0, "layout": "solo", "label": {"name": "A guest", "role": "Astronaut"}},
+                      {"from": 2, "to": 8, "idx": 1, "layout": "split", "visual": "v1"}]
+    code = """
+      const out = {};
+      for (const f of ORDER) { await window.seek(f/30);
+        out[f] = ['hook', 'kicker', 'pill', 'cap', 'label', 'credit'].map(id => $(id).style.display === 'none' || $(id).style.opacity === 0 || id === 'credit' && !$(id).textContent ? null
+          : [$(id).style.opacity, $(id).style.top, $(id).style.left, $(id).innerHTML, $(id).textContent]); }
+      console.log(JSON.stringify(out));
+    """
+    frames = list(range(0, 200, 7))
+    assert scene(value, code.replace("ORDER", json.dumps(frames))) == scene(value, code.replace("ORDER", json.dumps(frames[::-1])))
+
+
+@pytest.mark.parametrize("shape", ["9x16", "1x1", "4x5", "16x9"])
+@pytest.mark.parametrize("look", [*LOOKS, "newsroom", "zing", "swiss"])
+def test_random_scenes_keep_every_title_off_every_face(look, shape):
+    """The title is never on a face, never moves, and is only left out where no place would have held it."""
+    import random
+    for seed in range(6):
+        rng = random.Random(f"{look}{shape}{seed}")
+        people = [(rng.uniform(.02, .75), rng.uniform(.02, .7), rng.uniform(.08, .3), rng.uniform(-.02, .02)) for _ in range(rng.randint(1, 5))]
+        cut = rng.uniform(1, 5)
+
+        def faces(t):
+            seen = people if t < cut else people[:1]
+            return [[min(.9, max(0, x+dx*t)), y, min(1, max(.02, x+dx*t+h*.6)), min(1, y+h)] for x, y, h, dx in seen]
+        W, H = render.SHAPES[shape]
+        case = dict(src=(W, H), cams=[{"from": 0, "to": 8, "mode": "wide", "faces": 3}], faces=faces)
+        value = clip(case, shape, look, title=rng.choice(["Moon", "How astronauts train for the <b>moon</b>"]))
+        value["titleFaces"] = [faces(f/30) for f in range(240)]
+        if look in ("zing", "swiss"):
+            value["hookUntil"] = 3
+        states = scene(value, SEEN)
+        strip = look == "newsroom"
+        if strip and shape != "16x9":
+            continue                                     # its strip is over the picture, not on it
+        up = [s for s in states if s["title"]]
+        for s in up:
+            for face in s["faces"]:
+                assert not hit(s["title"], face), (seed, s["t"], s["title"], face)
+        assert len({json.dumps(s["title"]) for s in up}) <= 1, seed
+        planned, window = scene(value, "console.log(JSON.stringify(STYLE ? [headlineLayout().strip ? 9 : headlineLayout().until, HEADLINE_UNTIL] : [pillPlace().until, D.hookUntil]));")
+        if planned >= window:
+            continue
+        low, high, w, h, left, hold, blocks = scene(value, """
+          const S = STYLE ? headlineShape(.7) : null, tall = ASPECT === '9x16', k = SH9/1920;
+          const w = S ? S.width : 900, h = S ? S.height+S.above : 60;
+          const all = STYLE ? [] : pillFrames(h).frames.map(at => at && at.hard);
+          for (let f=0; STYLE && f<Math.min(HEADLINE_UNTIL, D.duration)*30-1e-6; f++) { const t = f/30, shot = shotAt(t);
+            all.push(forTitle(inTheWay(t, shot, geometry(shot.layout)), captionBlock(t)).hard); }
+          console.log(JSON.stringify([tall ? 150 : 40*lookScale(), tall ? 1440 : SH9-40*lookScale(), w, h, STYLE ? 72*SW/1080 : 90, readTime(headlineText()), all]));
+        """)
+        if not any(blocks):
+            continue
+        need = blocks[:max(round(planned*30)+1, math.ceil(hold*30))]      # what a longer stay would have had to clear
+        for y in range(math.ceil(low), int(high-h), 6):
+            for x in range(math.ceil(left), int(W-left-w), 6):
+                r = [x, y, x+w, y+h]
+                assert any(hit(r, b) for frame in need for b in frame or []), (seed, "a title fits at", r)
+
+
+def test_newsroom_looks_past_the_title_only_until_its_strip_cannot_stay(tmp_path, monkeypatch):
+    looked = []
+
+    def detect(files):
+        looked.extend(files)
+        return [[[.4, .02 if int(p.stem) == 400 else .5, .5, .7]] for p in files]
+
+    monkeypatch.setattr(render, "detect_faces", detect)
+    shots = [{"from": 0, "to": 60, "layout": "solo"}]
+    stop = render.under_strip([1920, 1080], shots)
+    got = render.title_faces(tmp_path, 5.5, 1800, 60, stop)
+    assert 400 <= len(got) == len(looked) < 600
+    assert len(render.title_faces(tmp_path, 5.5, 1800, 60, render.under_strip([1920, 1080], [{**shots[0], "layout": "split"}]))) == 1800
+    assert len(render.title_faces(tmp_path, 5.5, 1800)) == 165
+
+
+def test_title_stays_as_long_as_a_narrow_gap_allows():
+    """The gap is too narrow for the grid and closes at four seconds. The grid alone gives up at two."""
+    case = dict(src=(1080, 1080), cams=NOBODY["cams"], faces=lambda t: [] if t < 2 else
+                [[0, 0, .3211, 1], [.5012, 0, 1, 1]] if t < 4 else [[0, 0, 1, 1]])
+    up = check(scene(clip(case, "1x1", title="Moon"), SEEN))
+    assert len(up) == 120
+
+
+@pytest.mark.parametrize("shape", ["1x1", "4x5"])
+def test_hook_pill_stays_off_a_page_shown_whole(shape):
+    value = clip(NOBODY, shape, "zing", title="Moon", visuals={"v1": {"src": "v.jpg", "w": 1080, "h": 900, "fit": "contain", "page": True, "credit": "NASA"}})
+    value.update(hookUntil=3, shots=[{"from": 0, "to": 8, "idx": 0, "layout": "split", "visual": "v1"}])
+    page = scene(value, "const s = shotAt(1), b = visualBox(geometry(s.layout), s, true); console.log(JSON.stringify([b.y0, b.y1]));")
+    y, end = scene(value, "const at = pillPlace(); console.log(JSON.stringify([[at.y, at.y+$('pill').offsetHeight*at.shrink], at.until]));")
+    assert end in (0, 3) and (not end or y[1] <= page[0] or y[0] >= page[1])
+
+
+def test_hook_pill_stays_off_the_credit_of_a_picture_behind_the_speaker():
+    value = clip(NOBODY, "1x1", "zing", title="Moon", mattesDir="matte", visuals={
+        "v1": {"src": "v.jpg", "w": 1080, "h": 900, "credit": "Photo by the National Aeronautics and Space Administration, Johnson Space Center"}})
+    value.update(hookUntil=3, shots=[{"from": 0, "to": 8, "idx": 0, "layout": "front", "visual": "v1"}])
+    title, credit, end = scene(value, """
+      await window.seek(1);
+      const p = $('pill'), w = p.firstChild.offsetWidth, x = SW/2+(parseFloat(p.style.left) || 0), y = parseFloat($('credit').style.top), at = pillPlace();
+      console.log(JSON.stringify([[x-w/2, parseFloat(p.style.top), x+w/2, parseFloat(p.style.top)+p.offsetHeight],
+        [SW-18-textWidth(D.visuals.v1.credit, 18, 'Inter', 600)-24, y, SW-18, y+32], at.until]));
+    """)
+    assert end == 3 and not hit(title, credit)

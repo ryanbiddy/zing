@@ -37,7 +37,7 @@ class Visuals(Answers):
 
 
 @pytest.fixture
-def built(channel, tmp_path, monkeypatch, request):
+def built(channel, tmp_path, monkeypatch, request, sound_left_as_is):
     pack = getattr(request, "param", "zing")
     project = registry.directory(channel["slug"]) / "projects" / "rendered"
     media = tmp_path / "episode.mp4"

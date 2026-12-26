@@ -1004,53 +1004,92 @@ function drawPop(t, visible=true) {
       return `<text x="${SW/2}" y="${y}" text-anchor="middle" transform="translate(${SW/2} ${cy}) scale(${s}) translate(${-SW/2} ${-cy})" fill="${esc(ink)}" font-family="${esc(family)}" font-size="${fs}" font-weight="${weight}" style="paint-order:stroke fill;stroke:${TH0.cap_stroke || '#000000'};stroke-width:${stroke};stroke-linejoin:round${esc(glow)}">${esc(line.text)}</text>`;
     }).join('')+'</svg>';
 }
-// The title gets one place for the whole time it is up, clear of every face in every one of those frames. It keeps its
-// usual spot when that is free. Otherwise it moves, then shrinks, then leaves early, and with no room at all it is not
-// drawn. Faces, captions and picture cards block a place. Hair and on-screen text only make it worse.
+// A title gets one place for the whole time it is up, clear of everything drawn in every one of those frames. It keeps
+// its usual spot when that is free. Otherwise it moves, then shrinks, then leaves early, and with no room at all it is
+// not drawn. The order is fixed so nothing chases anything else: captions, then picture cards, then titles.
 const boxHit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-function facesAt(t) {   // face boxes in fractions of the source; the camera's own face stands in where none was found
-  const seen = D.titleFaces?.[footageFrame(t)-1], cam = camAt(t);
-  if (seen?.length || !cam || cam.mode !== 'face') return seen || [];
-  const w = cam.fh*.8*D.srcSize[1]/D.srcSize[0];
-  return [[cam.cx-w/2, cam.cy-cam.fh/2, cam.cx+w/2, cam.cy+cam.fh/2]];
+function facesAt(t, visible) {   // face boxes in fractions of the source
+  const seen = (D.titleFaces?.[footageFrame(t)-1] || []).filter(visible), cam = camAt(t);
+  if (cam?.mode !== 'face') return seen;
+  const w = cam.fh*.8*D.srcSize[1]/D.srcSize[0], own = [cam.cx-w/2, cam.cy-cam.fh/2, cam.cx+w/2, cam.cy+cam.fh/2];
+  return seen.some(face => boxHit(face, own)) ? seen : [...seen, own];   // the camera knows whom it frames, whoever else was found
 }
-function cardBox(v, below=0) {   // a picture framed over the dimmed speaker, under the title when that sits above it
-  const s = lookScale(), y = Math.max(330*SH9/1920, below);
+function cardBox(v) {   // a picture framed over the dimmed speaker
+  const s = lookScale(), y = 330*SH9/1920;
   const h = Math.min(Math.min(900*v.h/v.w, 800)*s, tightBox() ? tight.y+tight.h-64*s-y : Infinity);
   return {x:90*SW/1080, y, w:900*SW/1080, h};
 }
-const cardTurn = () => 640*SH9/1920;   // a title starting above this pushes a card down; one below it must clear the card
-function titleBlocks(t, shot, G) {   // what a title may not cover at t (hard), and what it should not (soft)
-  const hard = [], soft = [], cam = camAt(t), k = lookScale();
-  const add = (list, b, r, iw, ih, clip=null) => {
-    const win = clip ? [Math.max(b.x, b.x+clip[0]*r.s+r.tx), Math.max(b.y, b.y+clip[1]*r.s+r.ty),
-      Math.min(b.x+b.w, b.x+clip[2]*r.s+r.tx), Math.min(b.y+b.h, b.y+clip[3]*r.s+r.ty)] : [b.x, b.y, b.x+b.w, b.y+b.h];
-    for (const [l, top, right, bottom] of list) {
-      const face = [b.x+l*iw*r.s+r.tx, b.y+top*ih*r.s+r.ty, b.x+right*iw*r.s+r.tx, b.y+bottom*ih*r.s+r.ty];
-      if (!boxHit(face, win)) continue;
-      const h = face[3]-face[1], pad = 8*k+h*.05;
-      hard.push([face[0]-pad, face[1]-pad, face[2]+pad, face[3]+pad]);
-      soft.push([face[0]-pad, face[1]-h*.35-pad, face[2]+pad, face[1]-pad]);   // the detector's box stops at the brows,
-      soft.push([face[0]-pad, face[3]+pad, face[2]+pad, face[3]+h*.4]);        // and a plate right under a chin reads as a collar
-    }
+function creditText(v, flat) {   // a look pack's line under or on a picture
+  const domain = v.domain || '', line = (flat && domain ? 'Source: ' : '')+(domain || v.credit || '');
+  return domain && v.credit && !v.credit.toLowerCase().includes(domain.toLowerCase()) ? `${line} · ${v.credit}` : line;
+}
+// a visual on the top half credits at its top edge: its bottom edge is the caption seam
+const plainCreditTop = G => G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75)   // in front, the speaker has the foot
+  ? G.top.y+16+(G.front ? 46 : 0) : G.top.y+G.top.h-(ASPECT === '9x16' ? 38 : 34);                 // under the source tag
+const labelled = (shot, t) => STYLE ? !!(shot.label?.name && shot.label.role) && t-shot.from < 3 && t >= HEADLINE_UNTIL
+  : !!shot.label?.name && t-shot.from < 3.4 && !(D.quotes || []).some(q => t >= q.from && t < q.to);
+function drawLabel(shot, G) {   // write who is speaking, and where
+  const lab = $('label'), {name, role} = shot.label;
+  lab.querySelector('.n').textContent = name; lab.querySelector('.r').textContent = role || '';
+  lab.style.display = 'block';
+  if (STYLE) { lab.style.left = 72*SW/1080+'px'; lab.style.top = (STYLE === 'newsroom' ? G.spk.y+G.spk.h-160*lookScale() : 300*SH9/1920)+'px'; return lab; }
+  lab.querySelector('.r').style.display = role ? '' : 'none';
+  lab.style.left = (ASPECT === '1x1' || ASPECT === '4x5' ? 60 : 90)+'px';
+  lab.style.top = (ASPECT === '9x16' ? clamp(G.cap-230, 150, 1416-lab.offsetHeight) : G.cap-190)+'px';
+  return lab;
+}
+const measured = new Map();
+function once(key, make) { if (!measured.has(key)) measured.set(key, make()); return measured.get(key); }
+// What is drawn at t that text may cover or not, in output pixels, clipped to the box it is drawn in.
+// faces, card and rest are never covered by a title. words and near (hair, the space under a chin) only make a place worse.
+function inTheWay(t, shot, G) {
+  const faces = [], near = [], words = [], rest = [], cam = camAt(t), k = lookScale();
+  const put = ([l, top, right, bottom], b, r, iw, ih) => [b.x+l*iw*r.s+r.tx, b.y+top*ih*r.s+r.ty, b.x+right*iw*r.s+r.tx, b.y+bottom*ih*r.s+r.ty];
+  const add = face => {
+    const h = face[3]-face[1], pad = 8*k+h*.05;
+    faces.push([face[0]-pad, face[1]-pad, face[2]+pad, face[3]+pad]);
+    near.push([face[0]-pad, face[1]-h*.35-pad, face[2]+pad, face[1]-pad]);   // the detector's box stops at the brows,
+    near.push([face[0]-pad, face[3]+pad, face[2]+pad, face[3]+h*.4]);        // and a plate right under a chin reads as a collar
   };
   const v = (shot.layout === 'split' || shot.layout === 'front') && D.visuals?.[shot.visual], up = v && G.top && (!STYLE || t >= 3);
   const flat = up && STYLE && STYLE !== 'newsroom' && v.card;
   if (G.spk && !(up && STYLE && !flat)) {
-    const q = (D.quotes || []).find(q => t >= q.from && t < q.to), r = speakerCrop(cam, G.spk, t, quoteLean(q, t));
-    const [iw, ih] = D.srcSize;
-    add(facesAt(t), G.spk, r, iw, ih, r.clip);
-    if (cam?.text_box) { const [l, top, right, bottom] = cam.text_box;
-      soft.push([G.spk.x+l*iw*r.s+r.tx, G.spk.y+top*ih*r.s+r.ty, G.spk.x+right*iw*r.s+r.tx, G.spk.y+bottom*ih*r.s+r.ty]); }
+    const q = (D.quotes || []).find(q => t >= q.from && t < q.to), b = G.spk, r = speakerCrop(cam, b, t, quoteLean(q, t));
+    const [iw, ih] = D.srcSize, clip = r.clip || [0, 0, iw, ih];
+    const win = [Math.max(b.x, b.x+clip[0]*r.s+r.tx), Math.max(b.y, b.y+clip[1]*r.s+r.ty),
+      Math.min(b.x+b.w, b.x+clip[2]*r.s+r.tx), Math.min(b.y+b.h, b.y+clip[3]*r.s+r.ty)];
+    for (const face of facesAt(t, f => boxHit(put(f, b, r, iw, ih), win))) {
+      const at = put(face, b, r, iw, ih);
+      if (boxHit(at, win)) add(at);
+    }
+    if (cam?.text_box || cam?.text) words.push(put(cam.text_box || [0, 0, 1, 1], b, r, iw, ih));   // an older clip only knows that there are some
   }
   const pictured = up && !flat && v.faces?.[v.frames ? visualFrame(v, shot, t)-1 : 0];
   if (pictured?.length) {
-    const b = {...G.top, ...(G.win || {})};
-    add(pictured, b, visualCrop(v, b.w, b.h, ...(STYLE ? [1, .5, .5, false] : visualMove(v, shot, t))), v.w, v.h);
+    const b = {...G.top, ...(G.win || {})}, r = visualCrop(v, b.w, b.h, ...(STYLE ? [1, .5, .5, false] : visualMove(v, shot, t)));
+    for (const face of pictured) { const at = put(face, b, r, v.w, v.h); if (boxHit(at, [b.x, b.y, b.x+b.w, b.y+b.h])) add(at); }
   }
   const card = flat ? cardBox(v) : null;
-  return {hard, soft, card:card && [card.x, card.y-24*k, card.x+card.w, card.y+card.h+80*k]};   // the credit under it too
+  if (up && !flat && STYLE && creditText(v)) {   // the credit on a picture that fills the frame
+    const w = once(`credit ${shot.visual}`, () => textWidth(creditText(v), 29*k, STYLE === 'newsroom' ? 'IBM Plex Sans' : 'ZingCaption', STYLE === 'newsroom' ? 400 : 700));
+    const right = G.top.x+G.top.w-30*k, y = G.top.y+G.top.h-48*k;
+    rest.push([right-w-12*k, y-12*k, right+12*k, y+44*k]);
+  }
+  if (up && !STYLE && v.credit) {
+    const w = once(`credit ${shot.visual}`, () => textWidth(v.credit, 18, 'Inter', 600)+24), y = plainCreditTop(G);
+    rest.push([SW-18-w-12*k, y-8*k, SW, y+32+8*k]);
+  }
+  const notice = D.disclosure;
+  if (STYLE && notice && t >= notice.from && t < notice.to) {   // other packs move the notice out of the title's way
+    const h = once('notice', () => { const el = $('disclosure'); el.style.display = 'block'; el.style.left = '32px'; el.style.width = SW-64+'px';
+      el.firstChild.textContent = notice.text; return el.offsetHeight; });
+    rest.push([0, 0, SW, 80+h+16*k]);
+  }
+  if (labelled(shot, t)) rest.push(once(`label ${shot.from} ${G.cap}`, () => { const lab = drawLabel(shot, G), x = parseFloat(lab.style.left), y = parseFloat(lab.style.top);
+    return [x-12*k, y-12*k, x+(lab.offsetWidth || 0)+12*k, y+(lab.offsetHeight || 0)+36*k]; }));
+  return {faces, near, words, rest, card:card && [card.x, card.y-24*k, card.x+card.w, card.y+card.h+80*k]};   // the credit under it too
 }
+function forTitle(at, ...more) { return {hard:[...at.faces, ...at.rest, ...(at.card ? [at.card] : []), ...more.filter(Boolean)], soft:[...at.near, ...at.words]}; }
 function captionBlock(t) {   // the caption on screen at t, for packs that draw their own
   const pad = 28*lookScale();
   if (POP) {
@@ -1064,74 +1103,132 @@ function captionBlock(t) {   // the caption on screen at t, for packs that draw 
   const {lay, x, width, under, size} = cue, y = captionBand(t), rows = (lay.lines.length-1)*lay.size*1.3;
   return under ? [x-pad, y-pad, x+width+pad, y+size*1.05+rows+pad] : [x-pad, y-rows-size*.8-pad, x+width+pad, y+size*.28+pad];
 }
-// frames: [{f, hard, soft, card}]; blocks: [{w, h, cost, xs}]. Returns the cheapest free place, or the one that stays free longest.
-function findPlace(frames, blocks, home, low, high, hold) {
-  let best = null;
-  const n = frames.length, step = Math.max(4, 8*lookScale()), better = (a, b) => !b || a.n > b.n || a.n === b.n && a.cost < b.cost;
-  for (const block of blocks) {
-    const {w, h} = block, floor = high-h, ys = [clamp(home, low, Math.max(low, floor))];
-    if (floor < low) continue;
-    for (let y=low; y<=floor; y+=step) ys.push(y);
-    ys.push(floor);
-    for (const [side, x] of block.xs.entries()) for (const y of ys) {
-      const r = [x, y, x+w, y+h], base = block.cost + side*.06 + Math.abs(y-home)/SH9;
-      if (best?.n === n && base >= best.cost) continue;
-      let free = 0, worst = 0;
-      for (; free<n; free++) {
-        const at = frames[free];
-        if (at.hard.some(b => boxHit(r, b)) || at.card && y >= cardTurn() && boxHit(r, at.card)) break;
-        for (const b of at.soft) if (boxHit(r, b)) worst = Math.max(worst, (Math.min(r[3], b[3])-Math.max(r[1], b[1]))/Math.min(h, b[3]-b[1]));
-      }
-      const got = {...block, x, y, n:free, cost:base+worst*.8};
-      if (better(got, best)) best = got;
-    }
+// Every corner a w by h block can slide left and up into without touching a box. If it fits anywhere, it fits in one of these.
+function openSpots(boxes, w, h, lo, hi, low, floor) {
+  const sorted = list => [...new Set(list)].sort((a, b) => a-b), X = sorted(boxes.flatMap(b => [b[0], b[2]])), Y = sorted(boxes.flatMap(b => [b[1], b[3]]));
+  const n = X.length+1, sum = new Int32Array(n*(Y.length+1)), xi = new Map(X.map((v, i) => [v, i])), yi = new Map(Y.map((v, i) => [v, i]));
+  for (const b of boxes) {
+    const l = xi.get(b[0])+1, r = xi.get(b[2])+1, top = (yi.get(b[1])+1)*n, bottom = (yi.get(b[3])+1)*n;
+    sum[top+l]++; sum[top+r]--; sum[bottom+l]--; sum[bottom+r]++;
   }
-  return best && (best.n === n || best.n/FPS >= hold) ? best : null;
+  const total = () => { for (let r=n; r<sum.length; r+=n) for (let c=1; c<n; c++) sum[r+c] += sum[r+c-1]+sum[r+c-n]-sum[r+c-n-1]; };
+  total();   // how many boxes lie over each cell between two edges
+  for (let i=0; i<sum.length; i++) sum[i] = sum[i] > 0 ? 1 : 0;
+  total();   // and how many covered cells there are up to each
+  const span = (list, a, b) => { let i = 0, j = list.length-1;
+    while (i+1 < list.length && list[i+1] <= a) i++;
+    while (j-1 >= 0 && list[j-1] >= b) j--;
+    return [i, Math.max(i, j)]; };
+  const within = (edges, a, b) => [a, ...edges.filter(v => v > a && v <= b)], out = [];
+  const xs = within(sorted(boxes.map(b => b[2])), lo, hi).map(x => [x, ...span(X, x, x+w)]);
+  for (const y of within(sorted(boxes.map(b => b[3])), low, floor)) {
+    const [r0, r1] = span(Y, y, y+h);
+    for (const [x, c0, c1] of xs) if (sum[r1*n+c1]-sum[r0*n+c1]-sum[r1*n+c0]+sum[r0*n+c0] <= 0) out.push([x, y]);
+  }
+  return out;
 }
-const pillPlaces = new Map();
-function pillPlace(shot, G) {   // where the hook pill sits for as long as this shot keeps it on screen
-  if (pillPlaces.has(shot.idx ?? shot.from)) return pillPlaces.get(shot.idx ?? shot.from);
-  const pill = $('pill'), span = pill.firstChild, cbox = visualBox(G, shot), left = ASPECT === '9x16' ? 90 : 0, low = ASPECT === '9x16' ? 150 : 40*SH9/1080;
-  const high = ASPECT === '9x16' ? 1440 : STAGE_H-40*SH9/1080, frames = [], k = lookScale();
-  pill.style.left = pill.style.right = '';
-  const usual = h => { let py = G.pill;
-    if (cbox && py + h > cbox.y0 && py < cbox.y1) py = cbox.y0 - h - 32 >= 100 ? Math.round(cbox.y0 - h - 32) : Math.round(cbox.y1 + 32);
-    return ASPECT === '9x16' ? clamp(py, 150 + h*.02, 1440 - h*1.02) : py; };
-  span.style.fontSize = '';
-  const h = pill.offsetHeight, home = usual(h), start = Math.max(0, Math.ceil(shot.from*FPS-1e-6));
-  const measured = new Map(), captions = gi => {   // a caption keeps its place while it is up, so measure it once
-    if (!measured.has(gi)) {
-      const cap = $('cap'), box = cap.firstChild, {cy, centered} = captionPlace(gi, G, shot, W[groups[gi][0]].os), pad = 16*k;
-      const ch = cap.offsetHeight*Math.max(1, CAP_SCALE), cw = Math.min(box.offsetWidth, SW)*Math.max(1, CAP_SCALE), mid = cy+(centered ? 0 : cap.offsetHeight/2);
-      measured.set(gi, [(SW-cw)/2-pad, mid-ch/2-pad, (SW+cw)/2+pad, mid+ch/2+pad]);
-    }
-    return measured.get(gi);
-  };
-  for (let f=start; f<Math.min(D.hookUntil, shot.to, D.duration)*FPS-1e-6; f++) {
-    const t = f/FPS, now = captionState(t);
-    if (now.layout !== shot.layout) { frames.push({hard:[], soft:[]}); continue; }   // a quote moment has no pill
-    const at = titleBlocks(t, shot, G);
-    if (now.show && now.visible) at.hard.push(BAND ? captionBlock(t) || [0,0,0,0] : captions(now.gi));
-    if (cbox) at.hard.push([0, cbox.y0-12, SW, cbox.y1+12]);
-    frames.push(at);
+// frames: {hard, soft} for each frame from the first, null where the title is not up; blocks: [{w, h, cost, xs}], xs in the
+// order they are liked. Returns the cheapest place that is free the whole time, or else the one that stays free longest.
+function findPlace(frames, blocks, home, low, high, hold) {
+  const n = frames.length, cell = Math.max(4, 8*lookScale()), cols = Math.ceil(SW/cell), rows = Math.max(0, Math.ceil((high-low)/cell));
+  const first = new Int32Array(cols*rows).fill(n), up = [0];   // the first frame that covers each cell; how long the title was up by each frame
+  for (const at of frames) up.push(up[up.length-1]+(at ? 1/FPS : 0));
+  for (let f=n-1; f>=0; f--) for (const b of frames[f]?.hard || []) {
+    const c0 = Math.max(0, Math.floor(b[0]/cell)), c1 = Math.min(cols, Math.ceil(b[2]/cell));
+    const r0 = Math.max(0, Math.floor((b[1]-low)/cell)), r1 = Math.min(rows, Math.ceil((b[3]-low)/cell));
+    if (c1 > c0) for (let r=r0; r<r1; r++) first.fill(f, r*cols+c0, r*cols+c1);
   }
-  const blocks = [];
+  let best = null;
+  const price = (block, y, side) => block.cost + side*.06 + Math.abs(y-home)/SH9;
+  const look = (block, x, y, side) => {   // against the real boxes, whatever the grid said
+    const r = [x, y, x+block.w, y+block.h], base = price(block, y, side);
+    if (best?.n === n && base >= best.cost) return;
+    let free = 0, worst = 0;
+    for (; free<n; free++) {
+      const at = frames[free];
+      if (!at) continue;
+      if (at.hard.some(b => boxHit(r, b))) break;
+      for (const b of at.soft) if (boxHit(r, b)) worst = Math.max(worst, (Math.min(r[3], b[3])-Math.max(r[1], b[1]))/Math.min(block.h, b[3]-b[1]));
+    }
+    const cost = base+worst*.8;
+    if (!best || free > best.n || free === best.n && cost < best.cost) best = {...block, x, y, n:free, cost};
+  };
+  const fits = blocks.filter(b => high-b.h >= low && b.w <= SW).map(b => ({...b, floor:high-b.h, lo:Math.min(...b.xs), hi:Math.max(...b.xs)}));
+  const tight = (block, until) => {
+    const boxes = [...new Map(frames.slice(0, until).flatMap(at => at?.hard || []).map(b => [b.join(), b])).values()];
+    for (const [x, y] of openSpots(boxes, block.w, block.h, block.lo, block.hi, low, block.floor).sort((a, b) => Math.abs(a[1]-home)-Math.abs(b[1]-home)))
+      look(block, x, y, block.xs.length);
+  };
+  for (const block of fits) {
+    const {w, h, xs, floor, lo, hi} = block, ys = [clamp(home, low, floor), low, floor], spots = [];
+    for (const [side, x] of xs.entries()) for (const y of ys) look(block, x, y, side);
+    if (best.n === n && best.cost <= block.cost) continue;
+    for (let y=low+cell; y<floor; y+=cell) ys.push(y);
+    const sides = [...xs.entries()], row = new Int32Array(rows);
+    for (let x=lo+cell; x<hi; x+=cell) sides.push([xs.length, x]);   // anywhere else, liked least
+    for (const [side, x] of sides) {
+      const c0 = Math.floor(x/cell), c1 = Math.min(cols, Math.ceil((x+w)/cell));
+      for (let r=0; r<rows; r++) { row[r] = n; for (let c=c0; c<c1; c++) row[r] = Math.min(row[r], first[r*cols+c]); }
+      for (const y of ys) {
+        let free = n;
+        for (let r=Math.floor((y-low)/cell); r<Math.min(rows, Math.ceil((y+h-low)/cell)); r++) free = Math.min(free, row[r]);
+        if (free >= best.n) spots.push([free, price(block, y, side), x, y, side]);
+      }
+    }
+    for (const [free, base, x, y, side] of spots.sort((a, b) => b[0]-a[0] || a[1]-b[1])) {
+      if (free < best.n || free === best.n && base >= best.cost) break;
+      look(block, x, y, side);
+    }
+    if (best.n < n) tight(block, n);   // a gap too narrow for the grid
+  }
+  // it has to leave early: let it stay as long as any corner allows, not just as long as the grid saw
+  for (let least=best?.n ?? n, most=n; least<most;) {
+    const until = Math.ceil((least+most)/2);
+    for (const block of fits) tight(block, until);
+    if (best.n >= until) least = best.n; else most = until-1;
+  }
+  return best && (best.n === n || up[best.n] >= hold-1e-6) ? best : null;
+}
+function pillFrames(h) {   // what is in an h-tall hook pill's way in each frame, and its usual row
+  const frames = [], k = lookScale();
+  let home = null;
+  const caption = (gi, G, shot) => once(`caption ${gi} ${shot.from}`, () => {   // it keeps its place while it is up
+    const cap = $('cap'), box = cap.firstChild, {cy, centered} = captionPlace(gi, G, shot, W[groups[gi][0]].os), pad = 16*k;
+    const ch = cap.offsetHeight*Math.max(1, CAP_SCALE), cw = Math.min(box.offsetWidth, SW)*Math.max(1, CAP_SCALE), mid = cy+(centered ? 0 : cap.offsetHeight/2);
+    return [(SW-cw)/2-pad, mid-ch/2-pad, (SW+cw)/2+pad, mid+ch/2+pad];
+  });
+  for (let f=0; f<Math.min(D.hookUntil, D.duration)*FPS-1e-6; f++) {
+    const t = f/FPS, now = captionState(t), {G, shot} = now, cbox = visualBox(G, shot), whole = cbox || visualBox(G, shot, true);
+    if (G.hook !== 'pill' || now.Q || isStoryShot(shot)) { frames.push(null); continue; }
+    if (home == null) {   // its usual row in the first shot that shows it, above or below a picture shown whole
+      home = G.pill;
+      if (cbox && home+h > cbox.y0 && home < cbox.y1) home = cbox.y0-h-32 >= 100 ? Math.round(cbox.y0-h-32) : Math.round(cbox.y1+32);
+      if (ASPECT === '9x16') home = clamp(home, 150+h*.02, 1440-h*1.02);
+    }
+    frames.push(forTitle(inTheWay(t, shot, G), now.show && now.visible && (BAND ? captionBlock(t) : caption(now.gi, G, shot)),
+      whole && [0, whole.y0-12, SW, whole.y1+12]));
+  }
+  return {frames, home};
+}
+let pillAt;
+function pillPlace() {   // where the hook pill sits for the whole time it is up, whatever shots go by behind it
+  if (pillAt) return pillAt;
+  const pill = $('pill'), span = pill.firstChild, left = ASPECT === '9x16' ? 90 : 0, k = lookScale();
+  const low = ASPECT === '9x16' ? 150 : 40*SH9/1080, high = ASPECT === '9x16' ? 1440 : STAGE_H-40*SH9/1080;
+  pill.style.left = pill.style.right = span.style.fontSize = '';
+  const h = pill.offsetHeight, {frames, home} = pillFrames(h);
+  const stay = {y:home ?? 0, dx:0, left, shrink:1, until:D.hookUntil}, blocks = [];
+  if (home == null) return pillAt = stay;
   for (const shrink of [1, .85, .7]) {
     span.style.fontSize = shrink < 1 ? `calc(var(--pill-size,44px)*${shrink})` : '';
     const w = Math.min(span.offsetWidth, SW-2*left), mid = (SW-w)/2, side = Math.max(left, 40*k);
     blocks.push({shrink, w, h:pill.offsetHeight, cost:(1-shrink)*1.2, xs:[mid, ...(mid > side+8 ? [side, SW-side-w] : [])]});
   }
   span.style.fontSize = '';
-  const stay = {y:home, dx:0, left, shrink:1, until:D.hookUntil};
-  const clear = r => frames.every(at => !at.hard.some(b => boxHit(r, b)));
-  let got = stay;
-  if (!clear([blocks[0].xs[0], home, blocks[0].xs[0]+blocks[0].w, home+h])) {
-    const free = findPlace(frames, blocks, home, low, high, readTime(headlineText()));
-    got = free ? {y:free.y, dx:free.x-(SW-free.w)/2, left, shrink:free.shrink, until:free.n === frames.length ? D.hookUntil : (start+free.n)/FPS}
-      : {...stay, until:0};
-  }
-  pillPlaces.set(shot.idx ?? shot.from, got);
-  return got;
+  const usual = [blocks[0].xs[0], home, blocks[0].xs[0]+blocks[0].w, home+h];
+  if (frames.every(at => !at?.hard.some(b => boxHit(usual, b)))) return pillAt = stay;
+  const free = findPlace(frames, blocks, home, low, high, readTime(headlineText()));
+  return pillAt = free ? {y:free.y, dx:free.x-(SW-free.w)/2, left, shrink:free.shrink, until:free.n === frames.length ? D.hookUntil : free.n/FPS} : {...stay, until:0};
 }
 const readTime = text => Math.max(1.2, .35*text.split(/\s+/).filter(Boolean).length+.5);
 
@@ -1174,71 +1271,88 @@ function svg(lines) { return `<svg xmlns="http://www.w3.org/2000/svg" width="${S
 function lookScale() { return ASPECT === '16x9' ? SH9/1080 : Math.min(SW/1080, SH9/1920); }
 const plateFill = STYLE === 'story' ? esc(TH0.hook_bg || '#B51F2C') : '#FFD23F';
 const plateInk = STYLE === 'story' ? esc(TH0.hook_ink || '#FFFFFF') : '#111111';
-function headlineShape(shrink=1, narrow=1) {
+function sourceLine(room, size, family, whole=false) {   // the line that names the source: smaller when long, then cut at a word
+  const text = (D.sourceTag || '').toUpperCase(), wide = (s, z) => textWidth(s, z, family, 700)+s.length*3*lookScale();
+  if (!text) return null;
+  let z = size;
+  while (z > size*.7 && wide(text, z) > room) z = Math.max(size*.7, z-1);
+  if (wide(text, z) <= room) return {text, size:z, width:wide(text, z)};
+  if (whole) return null;
+  let cut = text;
+  while (cut && wide(cut+'…', z) > room) cut = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut.slice(0, -1);
+  cut = cut.replace(/[\s,;:·–-]+$/, '')+'…';
+  return {text:cut, size:z, width:wide(cut, z)};
+}
+function headlineShape(shrink=1, narrow=1, ground=false) {   // ground: a dark plate of its own
   const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
   const family = news ? 'IBM Plex Sans' : desk ? 'ZingCaption' : 'Instrument Serif', weight = desk ? 800 : news ? 700 : 400;
   const text = desk ? headlineText().toUpperCase() : headlineText(), size = (desk ? 60 : news ? 69 : 83)*s*shrink;
-  const room = (wide ? SW*.72 : 936*SW/1080)-(desk ? 52*s : 0);
-  let lay = balanced(text, size, room, family, weight);
-  if (narrow < 1) { const lines = wrapped(text, lay.size, room*narrow, family, weight, false, 2, 3); if (!lines.length) return null; lay = {lines, size:lay.size}; }
+  const pad = desk || ground ? 26*s : 0, full = (wide ? SW*.72 : 936*SW/1080)-2*pad, room = full*narrow;
+  let lay = balanced(text, size, full, family, weight);
+  if (narrow < 1) { const lines = wrapped(text, lay.size, room, family, weight, false, 2, 3); if (!lines.length) return null; lay = {lines, size:lay.size}; }
   const lead = lay.size*(desk ? 1.1 : news ? .96 : 1.02);
-  const height = (lay.lines.length-1)*lead+(desk ? lay.size*.728+36*s : lay.size*.97);
-  const width = Math.max(...lay.lines.map(l => textWidth(l,lay.size,family,weight)))+(desk ? 52*s : 0);
-  return {news,desk,wide,s,family,weight,lay,lead,height,width};
+  const height = (lay.lines.length-1)*lead+(desk ? lay.size*.728+36*s : lay.size*.97+(ground ? 18*s : 0));
+  // the source line rides over the headline in the packs whose plate does not hold it
+  const tagSize = (news ? 37 : 36)*s, tagFont = news ? 'IBM Plex Sans' : 'ZingCaption';
+  const line = desk ? null : (narrow < 1 && sourceLine(room, tagSize, tagFont, true)) || sourceLine(SW-144*SW/1080-2*pad, tagSize, tagFont);
+  const width = Math.max(line && !news || ground ? line?.width || 0 : 0, ...lay.lines.map(l => textWidth(l,lay.size,family,weight)))+2*pad;
+  return {news,desk,wide,s,family,weight,lay,lead,height,width,pad,ground,line,above:line ? (ground ? 88*s : 70*(wide ? s : SH9/1920)) : 0};
 }
 let headline;
 function headlineLayout() {   // the headline's shape and the one place it keeps, or shown:false when no place is free
   if (headline) return headline;
   const k = SH9/1920, left = 72*SW/1080, usual = headlineShape(), {news,desk,wide,s} = usual;
-  const home = wide ? 64*s : (news || desk ? 300 : 360)*k;
-  const put = (shape, x, top, until, push=true) => ({...shape, x, top, bottom:top+shape.height, until, push, shown:until > 0});   // push: a card moves down for it
-  if (news || D.scenes || !headlineText()) return headline = put(usual, left, home, HEADLINE_UNTIL);   // newsroom keeps a strip of its own for it
-  const frames = [], tag = desk || !D.sourceTag ? 0 : 70*(wide ? s : k);   // editorial's source line rides above its headline
-  for (let f=0; f<Math.min(HEADLINE_UNTIL, D.duration)*FPS-1e-6; f++) {
-    const t = f/FPS, shot = shotAt(t);
-    if (shot.layout === 'graphic') { frames.push({hard:[], soft:[]}); continue; }   // a card hides the title
-    const at = titleBlocks(t, shot, geometry(shot.layout)), cap = captionBlock(t);
-    if (cap) at.hard.push(cap);
-    frames.push(at);
+  const home = wide ? 64*s : (news || desk ? 300 : 360)*k, title = headlineText();
+  const put = (shape, x, top, until, strip=false) => ({...shape, x, top, bottom:top+shape.height, until, strip, shown:until > 0});
+  const strip = put(usual, left, home, HEADLINE_UNTIL, true);   // newsroom keeps a strip of its own for it, for the whole clip
+  if (D.scenes || !title) return headline = put(usual, left, home, HEADLINE_UNTIL);
+  if (news && !wide) return headline = strip;
+  const at = (t, end) => {   // null: no title in this frame
+    const shot = shotAt(t);
+    return shot.layout === 'graphic' ? null : forTitle(inTheWay(t, shot, geometry(shot.layout)), captionBlock(t));   // a card hides the title
+  };
+  const count = until => Math.max(0, Math.ceil(Math.min(until, D.duration)*FPS-1e-6));
+  if (news) {
+    const box = [0, 0, SW, stripFoot(strip)], known = !D.titleFaces || D.titleFaces.length >= Math.min(D.frames, count(D.duration));
+    let clear = known;
+    for (let f=0; clear && f<count(D.duration); f++) clear = !at(f/FPS)?.hard.some(b => boxHit(box, b));
+    if (clear) return headline = strip;
   }
-  const blocks = [], seen = new Set(), line = (D.sourceTag || '').toUpperCase();
-  const tagged = tag ? Math.min(SW-2*left, textWidth(line,36*s,'ZingCaption',700)+3*s*line.length) : 0;
+  const frames = Array.from({length:count(HEADLINE_UNTIL)}, (_, f) => at(f/FPS)), blocks = [], seen = new Set();
   for (const shrink of [1, .85, .7]) for (const narrow of [1, .62, .42]) {
-    const shape = headlineShape(shrink, narrow), id = shape && shape.lay.lines.join('|')+shape.lay.size;
+    const shape = headlineShape(shrink, narrow, news), id = shape && shape.lay.lines.join('|')+shape.lay.size;
     if (!shape || seen.has(id)) continue;
     seen.add(id);
-    const w = Math.max(shape.width, tagged);
-    blocks.push({shape, w, h:shape.height+tag, cost:(1-shrink)*1.2+(1-narrow)*.25, xs:[left, SW-left-w]});
+    const w = shape.width;
+    blocks.push({shape, w, h:shape.height+shape.above, cost:(1-shrink)*1.2+(1-narrow)*.25, xs:[left, SW-left-w, (SW-w)/2]});
   }
-  const notice = D.disclosure, edge = ASPECT === '9x16' ? 150*k : 40*s;
-  let low = edge;
-  if (notice && notice.from < HEADLINE_UNTIL) {   // the paid-post notice holds the top of the frame
-    const el = $('disclosure'); el.style.display = 'block'; el.style.left = '32px'; el.style.width = SW-64+'px'; el.firstChild.textContent = notice.text;
-    low = Math.max(low, 80+el.offsetHeight+16*s);
-  }
-  const got = findPlace(frames, blocks, home-tag, low, ASPECT === '9x16' ? 1440*k : SH9-40*s, readTime(headlineText()));
-  if (!got) return headline = put(usual, left, home, 0);
-  return headline = put(got.shape, got.x, got.y+tag, got.n === frames.length ? HEADLINE_UNTIL : got.n/FPS, got.y < cardTurn());
+  const got = findPlace(frames, blocks, home-(news ? 0 : usual.above), ASPECT === '9x16' ? 150*k : 40*s, ASPECT === '9x16' ? 1440*k : SH9-40*s, readTime(title));
+  if (!got) return headline = {...put(usual, left, home, 0), usual:strip};
+  return headline = {...put(got.shape, got.x, got.y+got.shape.above, got.n === frames.length ? HEADLINE_UNTIL : got.n/FPS), usual:strip};
 }
+const stripFoot = h => h.top+104*h.s+h.lay.lines.length*h.lead;
 function drawHeadline(t, card, end) {
-  const {news,desk,wide,s,family,weight,x,top,lay,lead,width,height,until} = headlineLayout(), hook = $('hook'), kicker = $('kicker');
-  hook.style.opacity = !card && (news || !end && t<until) ? 1 : 0;
+  const news = STYLE === 'newsroom', own = headlineLayout(), at = news && end && own.usual || own;   // newsroom's end card has its strip back
+  const {desk,wide,s,family,weight,x,top,lay,lead,width,height,until,strip,pad,ground,above} = at, hook = $('hook'), kicker = $('kicker');
+  const on = !card && (strip || !end && t<until);
+  hook.style.opacity = on ? 1 : 0;
   hook.style.transform = 'none'; hook.style.left = '0'; hook.style.top = '0'; hook.style.width = SW+'px'; hook.style.height = SH9+'px';
   let ink = '';
-  if (news && wide) ink += `<rect width="${SW}" height="${top+104*s+lay.lines.length*lead}" fill="#000000" fill-opacity=".55"/>`;
+  if (strip && wide) ink += `<rect x="0" y="0" width="${SW}" height="${stripFoot(at)}" fill="#000000" fill-opacity=".55"/>`;
+  if (ground) ink += `<rect x="${x}" y="${top-above}" width="${width}" height="${height+above}" fill="#000000" fill-opacity=".55"/>`;
   if (desk) ink += `<rect x="${x}" y="${top}" width="${width}" height="${height}" fill="${plateFill}"/>`;
   lay.lines.forEach((line,i) => {
-    const y = desk ? top+18*s+lay.size*.728+i*lead : news && !wide ? 570*SH9/1920-(lay.lines.length-1-i)*lead
-      : top+(news ? 104*s : lay.size*.72)+i*lead;
-    ink += svgText(line, x+(desk ? 26*s : 0), y, lay.size, family, weight, desk ? plateInk : '#FFFFFF');
+    const y = desk ? top+18*s+lay.size*.728+i*lead : strip && !wide ? 570*SH9/1920-(lay.lines.length-1-i)*lead
+      : top+(strip ? 104*s : lay.size*.72+(ground ? 9*s : 0))+i*lead;
+    ink += svgText(line, x+pad, y, lay.size, family, weight, desk ? plateInk : '#FFFFFF');
   });
   hook.innerHTML = svg(ink);
-  kicker.style.display = !desk && D.sourceTag && !card && (!end || news) ? 'block' : 'none';
+  const riding = !strip && t<until, line = riding ? at.line : at.usual?.line || at.line;   // over its headline, then at its usual place
+  kicker.style.display = line && !card && (news ? on : !end) ? 'block' : 'none';
   kicker.style.left = '0'; kicker.style.top = '0';
-  const riding = !news && t<until;   // beside its headline, then at its usual place
-  const ky = wide ? riding ? top-70*s : 64*s : news ? 300*SH9/1920 : riding ? top-70*SH9/1920 : 290*SH9/1920;
-  kicker.innerHTML = svg(svgText((D.sourceTag || '').toUpperCase(), riding || news ? x : 72*SW/1080, ky+26*s, (news ? 37 : 36)*s,
-    news ? 'IBM Plex Sans' : 'ZingCaption', 700, news ? '#FFD23F' : '#FFFFFF', 'start', `letter-spacing="${3*s}" opacity="${news ? 1 : .75}"`));
+  const ky = riding ? top-(ground ? 66*s : above) : wide ? 64*s : (news ? 300 : 290)*SH9/1920;
+  kicker.innerHTML = line ? svg(svgText(line.text, riding ? x+pad : 72*SW/1080, ky+26*s, line.size,
+    news ? 'IBM Plex Sans' : 'ZingCaption', 700, news ? '#FFD23F' : '#FFFFFF', 'start', `letter-spacing="${3*s}" opacity="${news ? 1 : .75}"`)) : '';
 }
 function drawTakeaway(g, end=false) {
   const news = STYLE === 'newsroom', desk = ['desk','story'].includes(STYLE), wide = ASPECT === '16x9', s = lookScale();
@@ -1515,21 +1629,19 @@ async function seekLook(t) {
   if (shot.layout === 'split' && D.visuals[shot.visual] && t>=3 && !card) {
     const v = D.visuals[shot.visual], flat = !news && v.card;
     let b = G.top;
-    if (flat) { const head = headlineLayout();
-      b = cardBox(v, t<head.until && head.push ? head.bottom+24*s : 0); }
+    if (flat) b = cardBox(v);
     place(top,b); top.style.border = STYLE === 'editorial' && flat ? `${2*s}px solid #F2F0EB` : '0';
     place($('topWin'),{x:0,y:0,w:b.w,h:b.h});
     const frame = v.frames ? `${v.dir}/${String(visualFrame(v, shot, t)).padStart(5,'0')}.jpg` : v.src;
     await setImg($('topImg'),frame); fitVisual($('topImg'),v,b.w,b.h,1,.5,.5,flat);
     picture = flat;
-    const credit = $('credit'), domain = v.domain || '';
-    credit.textContent = (flat && domain ? 'Source: ' : '')+(domain || v.credit || '');
+    const credit = $('credit');
+    credit.textContent = creditText(v, flat);
     credit.style.font = `700 ${36*s}px ZingCaption`; credit.style.color = 'rgba(255,255,255,.85)'; credit.style.textShadow = 'none';
     credit.style.left = b.x+'px'; credit.style.right = 'auto'; credit.style.top = b.y+b.h+46*s-36*s*.76+'px';
     if (!flat) { credit.style.font = `${news ? 400 : 700} ${29*s}px ${news ? '"IBM Plex Sans"' : 'ZingCaption'}`;
       credit.style.left = 'auto'; credit.style.right = (SW-b.x-b.w+30*s)+'px'; credit.style.top = (b.y+b.h-48*s)+'px';
       credit.style.textShadow = '0 3px 6px rgba(0,0,0,.6)'; }
-    if (domain && v.credit && !v.credit.toLowerCase().includes(domain.toLowerCase())) credit.textContent += ` · ${v.credit}`;
   }
   if (!news && (card || picture)) { place(dim,G.spk); dim.style.opacity = card && STYLE === 'editorial' ? .65 : .62; }
   if (graphic) {
@@ -1547,11 +1659,10 @@ async function seekLook(t) {
   const rule = $('rule'); place(rule,news && !wide ? {x:0,y:1208*SH9/1920,w:SW,h:4*s} : null); rule.style.background = '#FFD23F';
   if (!D.scenes) drawHeadline(t,card || graphic && !end,end);
   (POP ? drawPop : drawBand)(t,!graphic);
-  const lab = $('label'), name = shot.label;
-  lab.style.display = name?.name && name.role && t-shot.from<3 && !card && !end && t>=HEADLINE_UNTIL ? 'block' : 'none';
-  if (name?.name && name.role) { lab.querySelector('.n').textContent = name.name; lab.querySelector('.r').textContent = name.role;
-    lab.style.left = 72*SW/1080+'px'; lab.style.top = (news ? G.spk.y+G.spk.h-160*s : 300*SH9/1920)+'px';
+  const lab = $('label'), named = labelled(shot, t) && !card && !end;
+  if (named) { drawLabel(shot, G);
     lab.style.background = news ? 'rgba(17,17,17,.85)' : 'transparent'; lab.style.transform = 'none'; lab.style.opacity = 1; }
+  else lab.style.display = 'none';
   $('vig').style.display = 'none'; $('prog').style.display = 'none'; $('srctag').style.display = 'none';
   const grain = $('grain'), fr = Math.floor(t*FPS); grain.style.display = LOOK.grain ? 'block' : 'none';
   if (LOOK.grain) { grain.style.opacity = LOOK.grain; grain.style.backgroundPosition = `${fr*37%240}px ${fr*91%240}px`; }
@@ -1609,9 +1720,7 @@ window.seek = async function(t) {
     fitVisual($('topBlur'), v, G.top.w, G.top.h, 1.1);
     fitVisual($('topImg'), v, BW, BH, ...visualMove(v, shot, t));
     $('credit').textContent = v.credit || '';
-    // a visual on the top half credits at its top edge: its bottom edge is the caption seam
-    const seamed = G.front || (ASPECT === '9x16' && G.top.y === 0 && G.top.h < SH9*.75);   // in front, the speaker has the foot
-    $('credit').style.top = (seamed ? G.top.y + 16 + (G.front ? 46 : 0) : G.top.y + G.top.h - (ASPECT==='9x16' ? 38 : 34)) + 'px';   // under the source tag
+    $('credit').style.top = plainCreditTop(G)+'px';
   }
   if (G.gfx) {
     const half = ASPECT==='9x16' && G.gfx.h < SH9*.75, s = Math.min(G.gfx.w/1080, (G.gfx.h - (half ? 0 : 150))/960);
@@ -1645,7 +1754,7 @@ window.seek = async function(t) {
     while ((hook.scrollHeight > 240 || hook.scrollWidth > 900) && size > 1) hook.style.fontSize = --size + 'px';
     hook.style.opacity = D.hookUntil > 0 ? easeOut(lin(t, 0, .35)) : 0; pill.style.opacity = 0; }
   else { hook.style.opacity = 0; pill.firstChild.innerHTML = D.hookHtml; pill.style.opacity = hookOn ? hp : 0;
-         const at = pillPlace(shot, G);   // hidden from the frame where it would touch a face with no other place to go
+         const at = pillPlace();   // gone from the frame where it would touch a face with no other place to go
          if (hookOn && at.until < D.hookUntil) pill.style.opacity = t < at.until ? easeOut(lin(t, 0, .35)) * (1 - lin(t, at.until-.25, at.until)) : 0;
          pill.firstChild.style.fontSize = at.shrink < 1 ? `calc(var(--pill-size,44px)*${at.shrink})` : '';
          pill.style.left = at.dx ? at.left+at.dx+'px' : ''; pill.style.right = at.dx ? at.left-at.dx+'px' : '';
@@ -1692,12 +1801,9 @@ window.seek = async function(t) {
   } else { qel.style.display = 'none'; dim.style.display = 'none'; }
 
   // name tag: who is speaking (or pictured), for the first seconds of the shot that names them
-  const lab = $('label'), LB = shot.label;
-  if (LB && LB.name && tin < 3.4 && !Q) { const x = easeOut(lin(tin, .15, .5)) * (1 - lin(tin, 3.0, 3.4));
-    lab.style.display = 'block'; lab.querySelector('.n').textContent = LB.name; lab.querySelector('.r').textContent = LB.role || '';
-    lab.querySelector('.r').style.display = LB.role ? '' : 'none';
-    lab.style.left = (ASPECT === '1x1' || ASPECT === '4x5' ? 60 : 90) + 'px';
-    lab.style.top = (ASPECT === '9x16' ? clamp(G.cap-230, 150, 1416-lab.offsetHeight) : G.cap-190) + 'px';
+  const lab = $('label');
+  if (labelled(shot, t)) { const x = easeOut(lin(tin, .15, .5)) * (1 - lin(tin, 3.0, 3.4));
+    drawLabel(shot, G);
     lab.style.opacity = x; lab.style.transform = ASPECT === '9x16' ? `translateY(${(1-x)*24}px)` : `translateX(${(1-x)*-30}px)`; }
   else lab.style.display = 'none';
 
