@@ -33,7 +33,7 @@ SAVED = {"plan.json", "plan-raw.json", "words.json", "words-heard.json", "post.j
 def load_saved(path, text: str):
     """A project file's JSON. One saved before Zing dropped broken characters is cleaned here; the file itself stays."""
     data = json.loads(text)
-    if path.name not in SAVED or not any(mark in text for mark in (BROKEN, "\\ufffd", "\\uFFFD")):
+    if path.name not in SAVED or BROKEN not in text and "\\ufffd" not in text.lower():
         return data
     return readable_all(data, ("path", "source", "media") if path.name == "words.json" else ("path",))
 

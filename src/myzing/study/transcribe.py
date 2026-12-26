@@ -232,7 +232,7 @@ def _collect_words(segments) -> list[Word]:
             raw = w.word.replace(BROKEN, "")
             text = raw.strip()
             if not text:
-                if BROKEN in w.word and len(words) > first:   # its time was still speech
+                if BROKEN in w.word and words:   # its time was still speech, whichever segment it opens
                     words[-1].end = held(words[-1].end, round(float(w.start), 3), round(float(w.end), 3))
                 continue
             word = Word(

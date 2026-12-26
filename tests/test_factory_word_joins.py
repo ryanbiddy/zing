@@ -174,3 +174,17 @@ def test_only_saved_text_is_cleaned_and_only_when_it_has_to_be(tmp_path):
     for text in (json.dumps(broken), json.dumps(broken, ensure_ascii=False)):
         assert load_saved(tmp_path / "words.json", text) == {**broken, "a": "one two"}
         assert load_saved(tmp_path / "source.json", text) == broken
+
+
+def test_a_broken_character_that_opens_a_segment_holds_the_word_before_it():
+    def seg(start, *pieces):
+        return SimpleNamespace(words=[SimpleNamespace(word=w, start=start+.4*i, end=start+.4*i+.3, probability=.9) for i, w in enumerate(pieces)])
+    assert [(w.text, w.end) for w in _collect_words([seg(0, " remember."), seg(.4, " �", " next")])] == [("remember.", .7), ("next", 1.1)]
+
+
+def test_the_dashboard_transcript_keeps_the_time_of_a_broken_line(tmp_path):
+    from myzing.factory import serve
+    rows = [{"s": 0, "e": 10, "text": "remember."}, {"s": 10.2, "e": 10.7, "text": "�"}, {"s": 12, "e": 13, "text": "later"}]
+    (tmp_path / "transcript.json").write_text(json.dumps(rows), encoding="utf-8")
+    got = serve.Studio.transcript(SimpleNamespace(project=tmp_path))
+    assert got == {"segments": [{"s": 0, "e": 10.7, "text": "remember."}, rows[2]]}

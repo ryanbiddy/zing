@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _Threadin
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from myzing.word_joins import held
+
 from . import edit, jobs, pipeline, plan, render
 from .edit import CLIP, TEXT_FIELDS
 from .judge import Judge
@@ -169,7 +171,13 @@ class Studio:
 
     def transcript(self) -> dict:
         segments = _read(self.project / "transcript.json") or []
-        return {"segments": [{"s": s["s"], "e": s["e"], "text": s["text"]} for s in segments if s["text"]]}
+        out: list[dict] = []
+        for s in segments:
+            if s["text"]:
+                out.append({"s": s["s"], "e": s["e"], "text": s["text"]})
+            elif out:                                   # only a broken character: its time was still speech
+                out[-1]["e"] = held(out[-1]["e"], s["s"], s["e"])
+        return {"segments": out}
 
     def rate(self, body: dict) -> dict:
         with self.lock, jobs.claim(self.project):
